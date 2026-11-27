@@ -23,43 +23,43 @@ describe('buildServer (MCP wiring)', () => {
     await client.close();
   });
 
-  it('lists mostrar_dashboard linked to the dashboard UI resource', async () => {
+  it('lists mostrar_dashboard linked to the panel UI resource', async () => {
     const { tools } = await client.listTools();
     const tool = tools.find((t) => t.name === 'mostrar_dashboard');
     expect(tool).toBeDefined();
-    // registerAppTool links the tool to its UI resource via _meta.
     const meta = tool?._meta as { ui?: { resourceUri?: string } } | undefined;
     expect(meta?.ui?.resourceUri).toBe(DASHBOARD_UI);
   });
 
-  it('callTool returns structuredContent computed by the domain', async () => {
+  it('callTool returns structuredContent with normalized positions', async () => {
     const result = await client.callTool({
       name: 'mostrar_dashboard',
       arguments: {
         titulo: 'Test',
-        moneda: 'USD',
         posiciones: [
-          { etiqueta: 'AAPL', categoria: 'Acciones', monto: 600 },
-          { etiqueta: 'Bono X', categoria: 'Renta fija', monto: 400 },
+          { n: 'NVIDIA', c: 'Renta variable', a: 600, g: 'EEUU', liq: 'Baja' },
+          { n: 'Bono Perú', c: 'Renta fija', a: 400, g: 'Perú', liq: 'Media', ret: [0.06, 0.07] },
         ],
       },
     });
     const sc = result.structuredContent as {
-      total: number;
-      cantidad: number;
-      porCategoria: Array<{ categoria: string; porcentaje: number }>;
+      titulo: string;
+      posiciones: Array<{ n: string; ter: number }>;
     };
-    expect(sc.total).toBe(1000);
-    expect(sc.cantidad).toBe(2);
-    expect(sc.porCategoria[0]).toMatchObject({ categoria: 'Acciones', porcentaje: 60 });
-    // Text-only hosts still get a summary.
+    expect(sc.titulo).toBe('Test');
+    expect(sc.posiciones).toHaveLength(2);
+    // Optional fields are normalized with safe defaults for the panel.
+    expect(sc.posiciones[0].ter).toBe(0);
     expect(Array.isArray(result.content)).toBe(true);
   });
 
-  it('reads the dashboard UI resource as an MCP App HTML document', async () => {
+  it('reads the panel resource as an MCP App that defers until data arrives', async () => {
     const { contents } = await client.readResource({ uri: DASHBOARD_UI });
     expect(contents).toHaveLength(1);
     expect(contents[0].mimeType).toBe(RESOURCE_MIME_TYPE);
-    expect(String(contents[0].text)).toContain('<!DOCTYPE html>');
+    const html = String(contents[0].text);
+    expect(html).toContain('view-global'); // the SABBI panel markup
+    expect(html).toContain('id="__sabbi-app"'); // app held inert until data
+    expect(html).toContain('app-with-deps.js'); // MCP App client bridge
   });
 });

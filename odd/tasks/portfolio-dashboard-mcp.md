@@ -56,7 +56,13 @@ Input tool:
 - [x] T6: README en español
 - [x] T7: refactor `buildServer()` a `src/mcp/buildServer.ts` (factory sin side effects)
 - [x] T8: test de integración MCP (in-memory client↔server): listTools+_meta, callTool structuredContent, readResource HTML
-- [x] T9: preview local — diseño compartido (DASHBOARD_STYLES/SCRIPT) reusado por MCP App y preview; `npm run preview` genera preview/index.html con datos de ejemplo
+- [x] T9: preview local inicial (dashboard base, luego reemplazado por el panel SABBI)
+- [x] T10: integrar panel SABBI real (src/ui/panel.html) como MCP App — flujo "tool inyecta datos"
+- [x] T11: dominio POS (15 campos) + normalización de defaults + validación; tests reescritos
+- [x] T12: tool `mostrar_dashboard` con esquema POS; recurso = panel MCP App (CSP cdnjs+unpkg)
+- [x] T13: panel.ts (buildMcpAppHtml difiere la app hasta ontoolresult; buildPreviewHtml/Injected)
+- [x] T14: fix charset (DOCTYPE+meta utf-8) y robustez datos parciales (clase/liqSum en 0)
+- [x] T15: verificación visual en navegador (demo 36 pos + inyectado 3 pos), consola limpia
 
 ## TDD
 Modo: enabled (config). Runner: vitest. RED antes de implementar `buildPortfolioView`.
@@ -73,4 +79,14 @@ Modo: enabled (config). Runner: vitest. RED antes de implementar `buildPortfolio
 - NO verificado en cliente real: el iframe solo renderiza en claude.ai (HTTPS público) y Claude Desktop.
 - Pendiente: aplicar el diseño visual final sobre `src/ui/dashboard.ts` (STYLES/SCRIPT compartidos).
 - Preview local: `npm run preview` → preview/index.html (3 muestras, selector). Reusa el diseño real; sin cliente MCP.
-- Commits en rama `feat/portfolio-dashboard-mcp`: `8e8b29f` (scaffold), `0dcf3bd` (test integración), + preview. Push/PR = decisión del usuario.
+- Commits en rama `feat/portfolio-dashboard-mcp`: `8e8b29f` (scaffold), `0dcf3bd` (test integración), `cbcbd83` (preview base), + integración panel SABBI. Push/PR = decisión del usuario.
+
+## UI final: panel SABBI (panel_portafolio_v5.html)
+- El panel es la MCP App definitiva. Diseño vive en `src/ui/panel.html` (editable).
+- Contrato de datos = array `POS` (posiciones). La tool inyecta `structuredContent.posiciones`.
+- `window.__SABBI_POSICIONES__` sobreescribe el demo. En la MCP App la app se difiere (text/plain) y arranca en `ontoolresult`; fallback a demo a los 4s. En preview corre inline.
+- Cirugía mínima en panel.html: (1) DOCTYPE+charset utf-8, (2) fuente de datos inyectable, (3) markers SABBI-APP, (4) clase/liqSum default 0 (datos parciales).
+- Chart.js (cdnjs) + ext-apps App (unpkg) → CSP resourceDomains ambos.
+- Build copia panel.html a dist/ui/ (`cp` tras tsc).
+- Verificado visualmente (Chrome, http local): demo 36 pos (Patrimonio 4,000) e inyectado 3 pos (1,000) renderizan OK, consola limpia.
+- Pendiente opcional: afinar detalles de diseño / probar en claude.ai real (HTTPS público).

@@ -1,31 +1,28 @@
 import { describe, it, expect } from 'vitest';
-import { buildPreviewHtml } from './preview.js';
+import { buildPreviewHtml, buildInjectedPreviewHtml, buildMcpAppHtml } from './panel.js';
+import { SAMPLE_POSICIONES } from './samples.js';
 
-/**
- * The local preview must reuse the SAME design (styles + render) that the MCP App
- * uses, driven with sample data instead of the MCP host bridge. These assertions
- * guard against drift: if the preview stops embedding the shared design, they fail.
- */
-describe('buildPreviewHtml', () => {
-  const html = buildPreviewHtml();
-
-  it('is a standalone HTML document', () => {
-    expect(html).toContain('<!DOCTYPE html>');
-    expect(html).toContain('<main id="root">');
+describe('panel rendering', () => {
+  it('preview serves the SABBI panel running inline (no MCP bridge)', () => {
+    const html = buildPreviewHtml();
+    expect(html).toContain('view-global');
+    expect(html).toContain('setView("global")');
+    expect(html).not.toContain('app-with-deps'); // plain browser, no MCP client
   });
 
-  it('embeds the shared design (styles token + render function)', () => {
-    expect(html).toContain('--accent');
-    expect(html).toContain('function renderDashboard');
+  it('injected preview sets the global positions before the app runs', () => {
+    const html = buildInjectedPreviewHtml(SAMPLE_POSICIONES);
+    expect(html).toContain('window.__SABBI_POSICIONES__ =');
+    expect(html).toContain('ETF S&P 500'); // the injected sample data
   });
 
-  it('embeds sample portfolio data and renders the first sample', () => {
-    expect(html).toContain('AAPL');
-    expect(html).toContain('renderDashboard(');
-  });
-
-  it('does NOT load the MCP host bridge (works in a plain browser)', () => {
-    expect(html).not.toContain('app.connect');
-    expect(html).not.toContain('ext-apps');
+  it('MCP App holds the app inert and boots it from the tool result', () => {
+    const html = buildMcpAppHtml();
+    expect(html).toContain('id="__sabbi-app"');
+    expect(html).toContain('type="text/plain"');
+    expect(html).toContain('ontoolresult');
+    expect(html).toContain('app-with-deps.js');
+    // The app must NOT auto-run at parse time in the MCP App build.
+    expect(html).not.toMatch(/<script>\s*\n\s*\/\/ ---------- Datos/);
   });
 });
