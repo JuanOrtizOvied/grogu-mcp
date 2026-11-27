@@ -71,4 +71,20 @@ describe('buildPortfolioView', () => {
   it('throws on a missing name', () => {
     expect(() => buildPortfolioView({ posiciones: [pos({ n: '' })] })).toThrow(/nombre/);
   });
+
+  it('preserves a valid sub', () => {
+    const view = buildPortfolioView({ posiciones: [pos({ sub: 'pub-rv-us-large' })] });
+    expect(view.posiciones[0].sub).toBe('pub-rv-us-large');
+  });
+
+  it('throws on an unknown sub', () => {
+    expect(() => buildPortfolioView({ posiciones: [pos({ sub: 'bogus' })] })).toThrow(
+      'posiciones[0].sub: subcategoría desconocida "bogus"',
+    );
+  });
+
+  it('normalizes an omitted sub to null', () => {
+    const view = buildPortfolioView({ posiciones: [pos()] });
+    expect(view.posiciones[0].sub).toBeNull();
+  });
 });

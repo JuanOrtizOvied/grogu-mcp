@@ -3,6 +3,8 @@
 // The tool receives raw positions, this module validates and normalizes them
 // (filling optional fields with safe defaults so the panel never sees undefined).
 
+import { isValidLeafId } from './taxonomy.js';
+
 export type Liquidez = 'Alta' | 'Media' | 'Baja';
 
 /** A single portfolio position as the panel consumes it. */
@@ -39,6 +41,8 @@ export interface Posicion {
   cod?: string;
   /** Description. */
   d?: string;
+  /** Classification into the taxonomy (a leaf id). */
+  sub?: string;
 }
 
 export interface PortfolioInput {
@@ -47,7 +51,7 @@ export interface PortfolioInput {
 }
 
 /** A position with every optional field resolved to a concrete value. */
-export type PosicionNormalizada = Required<Posicion>;
+export type PosicionNormalizada = Required<Omit<Posicion, 'sub'>> & { sub: string | null };
 
 export interface ClasePrincipal {
   clase: string;
@@ -84,6 +88,9 @@ function normalizar(p: Posicion, i: number): PosicionNormalizada {
   if (p.ret != null && (!Array.isArray(p.ret) || p.ret.length !== 2)) {
     throw new Error(`${donde}.ret debe ser [min, max] o null`);
   }
+  if (p.sub != null && (typeof p.sub !== 'string' || !isValidLeafId(p.sub))) {
+    throw new Error(`${donde}.sub: subcategoría desconocida "${String(p.sub)}"`);
+  }
   return {
     id: typeof p.id === 'string' && p.id ? p.id : `p${String(i + 1).padStart(2, '0')}`,
     n: p.n,
@@ -101,6 +108,7 @@ function normalizar(p: Posicion, i: number): PosicionNormalizada {
     lock: typeof p.lock === 'number' && Number.isFinite(p.lock) ? p.lock : 0,
     cod: p.cod ?? '',
     d: p.d ?? '',
+    sub: p.sub ?? null,
   };
 }
 
