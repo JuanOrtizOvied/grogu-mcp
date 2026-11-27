@@ -54,6 +54,8 @@ Input tool:
 - [x] T4: servidor MCP (tool `mostrar_dashboard` + recurso + Streamable HTTP)
 - [x] T5: package.json, tsconfig, .gitignore, scripts
 - [x] T6: README en español
+- [x] T7: refactor `buildServer()` a `src/mcp/buildServer.ts` (factory sin side effects)
+- [x] T8: test de integración MCP (in-memory client↔server): listTools+_meta, callTool structuredContent, readResource HTML
 
 ## TDD
 Modo: enabled (config). Runner: vitest. RED antes de implementar `buildPortfolioView`.
@@ -64,7 +66,9 @@ Modo: enabled (config). Runner: vitest. RED antes de implementar `buildPortfolio
 
 ## Estado
 - Creado: 2026-11-26. Implementación base COMPLETA (2026-11-26).
-- Verificado por el parent: `npm test` 9/9 verde, `npm run build` sin errores de tipos.
+- Verificado por el parent: `npm test` 12/12 verde (9 dominio + 3 integración MCP), `npm run build` sin errores.
+- Wiring MCP verificado end-to-end con cliente MCP real sobre transporte in-memory (no solo compila).
 - Writer agregó devDep `@types/express@^5` (tipar transport) y usó `zod@^3`.
 - NO verificado en cliente real: el iframe solo renderiza en claude.ai (HTTPS público) y Claude Desktop.
 - Pendiente: aplicar el diseño visual final sobre `src/ui/dashboard.ts`.
+- Commit: `8e8b29f` en rama `feat/portfolio-dashboard-mcp` (push/PR = decisión del usuario).
