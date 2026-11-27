@@ -70,7 +70,10 @@ Celdas que NO se tocan: D8/D9 (Empresas vs Portafolio), todas las de colores/enc
 - [x] T1 (TDD): `taxonomy.ts` — 33 subcategorías (id/categoria/rubro/sub/dRow) + leafById/isValidLeafId. 7 tests. RED→GREEN.
 - [x] T2: `portfolio.ts` — campo opcional `sub` validado contra la taxonomía; `PosicionNormalizada` con `sub: string|null`. 3 tests nuevos.
 - [x] T3 (TDD): `actualAllocation.ts` — `actualAllocationByDRow(posiciones)` → fracción (monto/total) por fila D; exige `sub` válido. 6 tests.
-- [ ] T4: `src/excel/` genera xlsx desde el template llenando D; build copia template a dist.
+- [x] T4: `src/excel/generate.ts` (`generarExcel`/`generarExcelBase64`) llena solo la col D con xlsx-populate;
+      template bundleado en `src/excel/plantilla.xlsx`; build lo copia a `dist/excel/`. 4 tests.
+      Verificado E2E vía dist: xlsx generado recalcula en LibreOffice (50 fórmulas, 0 errores); TOTAL 100%,
+      geo Perú/Extranjero correctos.
 - [ ] T5: tool `descargar_excel` (xlsx base64) en buildServer + test integración.
 - [ ] T6: botón "Descargar Excel" en panel.html (callServerTool+downloadFile, fallback blob).
 - [ ] T7: preview local del botón de descarga; verificación manual del xlsx generado.
