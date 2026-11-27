@@ -65,7 +65,8 @@ re-trabajo; solo se recurre a la web para lo que no está en el catálogo.
       + tests (listTools, dep falsa success, dep falsa throw → isError). Existentes sin romper.
 - [x] T4: test de integración vivo `catalogSearch.live.test.ts` (skip sin DATABASE_URL). Verificado vivo contra la BD
       real: 51/51 tests. SQL pre-validada: exacto=1.000, variante lower/acentos=1.000, sin sentido top 0.133 (<0.95).
-- [ ] T5: nota de configuración `DATABASE_URL` en README (reemplaza al `.env.example` bloqueado). PENDIENTE.
+- [x] T5: README actualizado — sección "Configuración" documenta `DATABASE_URL` (+ `PORT`, extensiones pg_trgm/unaccent,
+      nota de `.env` gitignoreado); lista las 3 tools y corrige la estructura obsoleta (dashboard.ts → panel.html/panel.ts).
 
 ## TDD
 Modo: enabled. Runner: vitest. Unit tests con ejecutor falso RED→GREEN antes de la lógica.
@@ -77,5 +78,7 @@ Modo: enabled. Runner: vitest. Unit tests con ejecutor falso RED→GREEN antes d
 
 ## Estado
 - Creado: 2026-11-27. Rama: feat/portfolio-dashboard-mcp.
-- Credenciales: NO se escriben a disco por el agente; `.env` lo crea el usuario. Para pruebas el agente
-  pasa DATABASE_URL inline.
+- COMPLETO (2026-11-27): T1–T5. `npm test` 51/51 con BD viva (50 + 1 live), build limpio.
+- Commits: 5c2bfa6 (T1–T4 pool+catalogSearch+tool+live test) + T5 (README). Push/PR = decisión del usuario.
+- Credenciales: NO se escriben a disco por el agente; `.env` lo crea el usuario (ver README). Pruebas: DATABASE_URL inline.
+- Posible T futura (fuera de alcance): mapear asset_class/underlying del catálogo a las 33 subcategorías de la taxonomía.
