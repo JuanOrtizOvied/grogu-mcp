@@ -77,8 +77,11 @@ Celdas que NO se tocan: D8/D9 (Empresas vs Portafolio), todas las de colores/enc
 - [x] T5: tool `descargar_excel` (plain `server.registerTool`, sin `_meta.ui`) devuelve xlsx en
       `structuredContent.base64` + resource blob; `sub` agregado a `posicionSchema`; `XLSX_MIME` exportado.
       Tests de integración: listTools, happy-path (base64 empieza en 'PK'), isError si falta `sub`. 36 tests.
-- [ ] T6: botón "Descargar Excel" en panel.html (callServerTool+downloadFile, fallback blob).
-- [ ] T7: preview local del botón de descarga; verificación manual del xlsx generado.
+- [x] T6: botón "Descargar Excel" en panel.html (grupo Exportar en `.top`) + handler en el app script;
+      bridge (`panel.ts`) expone `window.__sabbiDownloadExcel` (callServerTool→downloadFile, fallback blob) y
+      `window.__sabbiApp`. En preview (sin bridge) muestra hint "disponible dentro de Claude". 3 tests. 39 total.
+- [x] T7: preview regenerado; verificación visual en Chrome (http local): botón renderiza con acento SABBI,
+      alineado con los chips, consola limpia. (La descarga real solo se ejercita dentro de claude.ai.)
 
 ## TDD
 Modo: enabled (config). Runner: vitest. RED antes de implementar lógica de dominio.
@@ -90,4 +93,8 @@ Modo: enabled (config). Runner: vitest. RED antes de implementar lógica de domi
 
 ## Estado
 - Creado: 2026-11-27. Rama: feat/portfolio-dashboard-mcp (continúa sobre el panel SABBI, aún no mergeado).
-- Pendiente de iniciar: T0 spike.
+- COMPLETO (2026-11-27): T0–T7. `npm test` 39/39, `npm run build` limpio.
+- Commits: 084f881 (T1–T3 taxonomía+sub+agregación), 05cea29 (T4 generador Excel), bb2b879 (T5 tool descargar_excel),
+  + T6/T7 (botón panel + verificación). Push/PR = decisión del usuario.
+- Pendiente (fuera de alcance de esta feature): ejercitar la descarga real dentro de claude.ai (requiere HTTPS público);
+  clasificación real (Claude asigna `sub` guiado por la taxonomía) — contrato listo, falta el flujo conversacional end-to-end.

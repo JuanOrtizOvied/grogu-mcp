@@ -554,6 +554,10 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       <button class="s-chip" data-view="custodios" aria-pressed="false">Custodios</button>
       <button class="s-chip" data-view="comisiones" aria-pressed="false">Comisiones</button>
     </div>
+    <div class="chips-row" role="group" aria-label="Exportar">
+      <button class="s-btn s-btn--accent s-btn--sm" id="btn-download-excel" type="button">Descargar Excel</button>
+      <span class="s-muted" id="excel-status" aria-live="polite"></span>
+    </div>
   </div>
 
   <!-- VISTA GLOBAL -->
@@ -1397,5 +1401,14 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   document.getElementById("nav-fwd").addEventListener("click", function () { if (hpos < hist.length - 1) { hpos++; restoreState(hist[hpos]); } });
 
   setView("global");
+
+(function () {
+  var btn = document.getElementById("btn-download-excel");
+  if (!btn) return;
+  btn.addEventListener("click", function () {
+    if (typeof window.__sabbiDownloadExcel === "function") { window.__sabbiDownloadExcel(); }
+    else { var s = document.getElementById("excel-status"); if (s) s.textContent = "La descarga está disponible dentro de Claude."; }
+  });
+})();
 </script>
 <!--SABBI-APP-END-->

@@ -68,6 +68,43 @@ export function buildMcpAppHtml(): string {
   const app = new App({ name: "Panel de portafolio", version: "0.1.0" });
   app.ontoolresult = (r) => runApp(r && r.structuredContent && r.structuredContent.posiciones);
   await app.connect();
+  window.__sabbiApp = app;
+  window.__sabbiDownloadExcel = async function () {
+    const statusEl = document.getElementById("excel-status");
+    const setStatus = (t) => { if (statusEl) statusEl.textContent = t; };
+    try {
+      const posiciones = (window.__SABBI_POSICIONES__ && window.__SABBI_POSICIONES__.length) ? window.__SABBI_POSICIONES__ : [];
+      if (!posiciones.length) { setStatus("No hay posiciones para exportar."); return; }
+      setStatus("Generando Excel…");
+      const res = await app.callServerTool({ name: "descargar_excel", arguments: { posiciones } });
+      if (res && res.isError) {
+        const msg = (res.content || []).map((c) => c.text).filter(Boolean).join(" ");
+        setStatus("No se pudo generar: " + (msg || "error")); return;
+      }
+      const sc = res && res.structuredContent;
+      let b64 = sc && sc.base64;
+      let mime = (sc && sc.mimeType) || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      const filename = (sc && sc.filename) || "portafolio-sabbi.xlsx";
+      if (!b64) {
+        const r = (res.content || []).find((c) => c.type === "resource" && c.resource && c.resource.blob);
+        if (r) { b64 = r.resource.blob; mime = r.resource.mimeType || mime; }
+      }
+      if (!b64) { setStatus("No se recibió el archivo."); return; }
+      const caps = app.getHostCapabilities && app.getHostCapabilities();
+      if (caps && caps.downloadFile) {
+        await app.downloadFile({ contents: [{ type: "resource", resource: { uri: "file:///" + filename, mimeType: mime, blob: b64 } }] });
+      } else {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const blob = new Blob([bytes], { type: mime });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(a.href);
+      }
+      setStatus("Excel descargado.");
+    } catch (e) {
+      setStatus("Error al descargar: " + (e && e.message ? e.message : e));
+    }
+  };
   setTimeout(() => runApp(null), 4000); // fallback to the inline demo
 </script>`;
   return `${before}${bridge}${after}`;
