@@ -1,0 +1,70 @@
+# Feature: portfolio-dashboard-mcp
+
+## Objetivo
+Construir un servidor MCP nuevo (grogu-mcp) con una herramienta que arme y renderice
+un dashboard HTML de portafolio dentro de Claude ("al lado derecho" / MCP App iframe),
+siguiendo el patrón de la tool remota `actualizar_dashboard` de "Construir portafolio".
+
+## Problema
+El repo está vacío. Se necesita un MCP que, cuando alguien arma su portafolio, devuelva
+una vista visual (no solo texto) que Claude renderice como MCP App.
+
+## Por qué
+Una vista visual del portafolio (asignación por categoría, totales, posiciones) comunica
+mejor que texto plano y es el patrón que ya usa el conector de Sabbi.
+
+## Alcance autorizado
+- Scaffold de servidor MCP en TypeScript (ESM, Node 22).
+- 1 tool `mostrar_dashboard` que recibe posiciones y devuelve `structuredContent`.
+- Recurso UI `ui://grogu/dashboard` (MCP App) con diseño base del dashboard.
+- Función de dominio pura `buildPortfolioView` (unidad testeable, TDD).
+- README con instrucciones de run/conexión.
+- Diseño base neutro (KPIs + asignación + tabla), extensible: el diseño final se agrega después.
+
+## Fuera de alcance
+- Persistencia, auth, deploy a producción.
+- El diseño visual "final" (se itera luego sobre la base).
+
+## Contrato técnico verificado (doc oficial MCP Apps)
+- Tool: `_meta: { ui: { resourceUri: 'ui://grogu/dashboard' } }`.
+- Recurso: mimeType `text/html;profile=mcp-app`, HTML en `contents[0].text`,
+  `_meta.ui.csp.resourceDomains` para permitir el script del App desde CDN.
+- Helpers: `registerAppTool` / `registerAppResource` de `@modelcontextprotocol/ext-apps/server`.
+- Handler devuelve `{ content: [texto], structuredContent: vista }`.
+- HTML usa `App` de `@modelcontextprotocol/ext-apps` (CDN unpkg), `app.ontoolresult`, `app.connect()`.
+- Transport: Streamable HTTP stateless (`createMcpExpressApp`, POST /mcp).
+
+## Contrato de datos
+Input tool:
+- `posiciones: Array<{ etiqueta: string; categoria: string; monto: number > 0 }>` (min 1)
+- `moneda?: string` (default "USD")
+- `titulo?: string`
+`buildPortfolioView(input)` → structuredContent:
+- `total: number`
+- `moneda: string`
+- `titulo: string`
+- `cantidad: number`
+- `porCategoria: Array<{ categoria: string; monto: number; porcentaje: number }>` (desc por monto)
+- `posiciones: Array<{ etiqueta; categoria; monto; porcentaje }>` (desc por monto)
+
+## Checklist
+- [x] T1 (TDD): tests de `buildPortfolioView` — 9 tests, RED observado antes de impl
+- [x] T2: `buildPortfolioView` (dominio puro) → GREEN (9/9)
+- [x] T3: HTML del dashboard (`ui://grogu/dashboard`), responsive light/dark, XSS-safe
+- [x] T4: servidor MCP (tool `mostrar_dashboard` + recurso + Streamable HTTP)
+- [x] T5: package.json, tsconfig, .gitignore, scripts
+- [x] T6: README en español
+
+## TDD
+Modo: enabled (config). Runner: vitest. RED antes de implementar `buildPortfolioView`.
+
+## Checks aplicables
+- `npm test` (vitest) en verde.
+- `npm run build` (tsc) sin errores de tipos.
+
+## Estado
+- Creado: 2026-11-26. Implementación base COMPLETA (2026-11-26).
+- Verificado por el parent: `npm test` 9/9 verde, `npm run build` sin errores de tipos.
+- Writer agregó devDep `@types/express@^5` (tipar transport) y usó `zod@^3`.
+- NO verificado en cliente real: el iframe solo renderiza en claude.ai (HTTPS público) y Claude Desktop.
+- Pendiente: aplicar el diseño visual final sobre `src/ui/dashboard.ts`.
