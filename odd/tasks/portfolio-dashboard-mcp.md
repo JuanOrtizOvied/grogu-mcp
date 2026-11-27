@@ -56,6 +56,7 @@ Input tool:
 - [x] T6: README en español
 - [x] T7: refactor `buildServer()` a `src/mcp/buildServer.ts` (factory sin side effects)
 - [x] T8: test de integración MCP (in-memory client↔server): listTools+_meta, callTool structuredContent, readResource HTML
+- [x] T9: preview local — diseño compartido (DASHBOARD_STYLES/SCRIPT) reusado por MCP App y preview; `npm run preview` genera preview/index.html con datos de ejemplo
 
 ## TDD
 Modo: enabled (config). Runner: vitest. RED antes de implementar `buildPortfolioView`.
@@ -70,5 +71,6 @@ Modo: enabled (config). Runner: vitest. RED antes de implementar `buildPortfolio
 - Wiring MCP verificado end-to-end con cliente MCP real sobre transporte in-memory (no solo compila).
 - Writer agregó devDep `@types/express@^5` (tipar transport) y usó `zod@^3`.
 - NO verificado en cliente real: el iframe solo renderiza en claude.ai (HTTPS público) y Claude Desktop.
-- Pendiente: aplicar el diseño visual final sobre `src/ui/dashboard.ts`.
-- Commit: `8e8b29f` en rama `feat/portfolio-dashboard-mcp` (push/PR = decisión del usuario).
+- Pendiente: aplicar el diseño visual final sobre `src/ui/dashboard.ts` (STYLES/SCRIPT compartidos).
+- Preview local: `npm run preview` → preview/index.html (3 muestras, selector). Reusa el diseño real; sin cliente MCP.
+- Commits en rama `feat/portfolio-dashboard-mcp`: `8e8b29f` (scaffold), `0dcf3bd` (test integración), + preview. Push/PR = decisión del usuario.

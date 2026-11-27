@@ -1,13 +1,11 @@
-// Dashboard design (MCP App). Edit this file to refine the visual design.
-// Data arrives as `structuredContent` (PortfolioView) via app.ontoolresult.
-export const DASHBOARD_HTML = `<!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>Dashboard de portafolio</title>
-<style>
+// Dashboard design (single source of truth).
+// - DASHBOARD_STYLES and DASHBOARD_SCRIPT are the shared design (CSS + render logic).
+// - DASHBOARD_HTML is the MCP App: shared design + the MCP host bridge.
+// - The local preview (./preview.ts) reuses the same STYLES + SCRIPT with sample data.
+// Edit the design here; both the MCP App and the preview update together.
+
+/** CSS for the dashboard (without the <style> tag). */
+export const DASHBOARD_STYLES = `
   :root {
     --bg: #f6f7f9;
     --surface: #ffffff;
@@ -59,15 +57,14 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
   th { color: var(--muted); font-weight: 500; font-size: 0.8rem; }
   td.num, th.num { text-align: right; white-space: nowrap; }
   .empty { text-align: center; color: var(--muted); padding: 48px 0; }
-</style>
-</head>
-<body>
-<main id="root"><div class="empty">Esperando datos del portafolio...</div></main>
-<script type="module">
-  import { App } from "https://unpkg.com/@modelcontextprotocol/ext-apps@1.7.5/dist/src/app-with-deps.js";
+`;
 
-  const root = document.getElementById("root");
-
+/**
+ * Render logic as a browser script string. Defines a global `renderDashboard(view)`
+ * that paints a PortfolioView (or an empty state when view is null) into #root.
+ * Pure DOM building with textContent, so it is XSS-safe.
+ */
+export const DASHBOARD_SCRIPT = `
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -75,7 +72,8 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     return node;
   }
 
-  function render(view) {
+  function renderDashboard(view) {
+    const root = document.getElementById("root");
     root.replaceChildren();
     if (!view) {
       root.append(el("div", "empty", "Esperando datos del portafolio..."));
@@ -140,9 +138,26 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
 
     root.append(header, kpis, alloc, positions);
   }
+`;
 
+/** The MCP App document: shared design + the MCP host bridge (reads structuredContent). */
+export const DASHBOARD_HTML = `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Dashboard de portafolio</title>
+<style>${DASHBOARD_STYLES}</style>
+</head>
+<body>
+<main id="root"><div class="empty">Esperando datos del portafolio...</div></main>
+<script>${DASHBOARD_SCRIPT}</script>
+<script type="module">
+  import { App } from "https://unpkg.com/@modelcontextprotocol/ext-apps@1.7.5/dist/src/app-with-deps.js";
   const app = new App({ name: "Dashboard de portafolio", version: "0.1.0" });
-  app.ontoolresult = (result) => render(result.structuredContent ?? null);
+  // Set the handler before connect() so the first tool result is not missed.
+  app.ontoolresult = (result) => renderDashboard(result.structuredContent ?? null);
   await app.connect();
 </script>
 </body>
