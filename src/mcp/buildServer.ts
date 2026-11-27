@@ -8,6 +8,8 @@ import { z } from 'zod';
 import { buildPortfolioView } from '../domain/portfolio.js';
 import { buildMcpAppHtml } from '../ui/panel.js';
 import { generarExcelBase64 } from '../excel/generate.js';
+import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
+import { poolExecutor } from '../db/pool.js';
 
 /** URI of the MCP App resource that renders the portfolio panel. */
 export const DASHBOARD_UI = 'ui://grogu/dashboard';
@@ -43,7 +45,13 @@ const posicionSchema = z.object({
  * Pure factory with no I/O side effects, so it can be tested against an
  * in-memory transport without starting the HTTP server.
  */
-export function buildServer(): McpServer {
+export interface ServerDeps {
+  buscarProducto?: (opts: BuscarOpts) => Promise<CatalogSearchResult>;
+}
+
+export function buildServer(deps: ServerDeps = {}): McpServer {
+  // Lazy wiring: importing poolExecutor never connects; getPool throws only when called.
+  const buscar = deps.buscarProducto ?? ((opts: BuscarOpts) => buscarProducto(poolExecutor, opts));
   const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' });
 
   registerAppTool(
@@ -99,6 +107,33 @@ export function buildServer(): McpServer {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo generar el Excel: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'buscar_producto',
+    {
+      title: 'Buscar producto en el catálogo',
+      description:
+        'Busca un producto en el catálogo de productos ya investigados (catalog_product) por similitud de texto. ' +
+        'Si encuentra una coincidencia con similitud ≥ 0.95, devuelve el producto ya clasificado (asset_class, geographic_focus, underlying, etc.). ' +
+        'Si no, devolverá encontrado=false: en ese caso buscá el producto en la web y clasificálo con la taxonomía. ' +
+        'Pasá el nombre del producto en "consulta" y, si lo tenés, el "ticker_isin".',
+      inputSchema: {
+        consulta: z.string().min(1).describe('Nombre del producto a buscar'),
+        ticker_isin: z.string().optional().describe('Ticker o ISIN exacto, si se conoce'),
+        umbral: z.number().min(0).max(1).optional().describe('Umbral de similitud (0..1), default 0.95'),
+        limite: z.number().int().positive().optional().describe('Máximo de candidatos, default 5'),
+      },
+    },
+    async (input) => {
+      try {
+        const r = await buscar(input);
+        return { content: [{ type: 'text' as const, text: r.mensaje }], structuredContent: r as unknown as Record<string, unknown> };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo consultar el catálogo: ${msg}` }], isError: true };
       }
     },
   );

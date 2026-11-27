@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
-import { buildServer, DASHBOARD_UI, XLSX_MIME } from './buildServer.js';
+import { buildServer, DASHBOARD_UI, XLSX_MIME, type ServerDeps } from './buildServer.js';
+import type { CatalogSearchResult } from '../db/catalogSearch.js';
 
 /**
  * Integration test of the MCP wiring over an in-memory transport.
@@ -97,6 +98,14 @@ describe('buildServer (MCP wiring)', () => {
     expect(result.isError).toBe(true);
   });
 
+  it('lists buscar_producto as a plain (non-UI) tool', async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === 'buscar_producto');
+    expect(tool).toBeDefined();
+    const meta = tool?._meta as { ui?: unknown } | undefined;
+    expect(meta?.ui).toBeUndefined();
+  });
+
   it('reads the panel resource as an MCP App that defers until data arrives', async () => {
     const { contents } = await client.readResource({ uri: DASHBOARD_UI });
     expect(contents).toHaveLength(1);
@@ -105,5 +114,57 @@ describe('buildServer (MCP wiring)', () => {
     expect(html).toContain('view-global'); // the SABBI panel markup
     expect(html).toContain('id="__sabbi-app"'); // app held inert until data
     expect(html).toContain('app-with-deps.js'); // MCP App client bridge
+  });
+});
+
+describe('buscar_producto (injected search)', () => {
+  const known: CatalogSearchResult = {
+    encontrado: true,
+    umbral: 0.95,
+    consulta: 'Fondo Alpha',
+    score: 1,
+    producto: {
+      id: 1,
+      code: 'P-1',
+      name: 'Fondo Alpha',
+      ticker_isin: null,
+      manager: null,
+      asset_class: [{ name: 'Mercados Privados', slugs: ['mercados-privados'], percentage: 100 }],
+      geographic_focus: null,
+      underlying: null,
+      currency: 'USD',
+      investment_horizon: null,
+    },
+    candidatos: [],
+    mensaje: 'Producto encontrado en el catálogo con similitud 1.000.',
+  };
+
+  async function connect(deps: ServerDeps) {
+    const server = buildServer(deps);
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), c.connect(ct)]);
+    return c;
+  }
+
+  it('returns the search result as structuredContent and mensaje as text', async () => {
+    const c = await connect({ buscarProducto: async () => known });
+    const r = await c.callTool({ name: 'buscar_producto', arguments: { consulta: 'Fondo Alpha' } });
+    expect(r.isError).toBeFalsy();
+    expect(r.structuredContent).toEqual(known);
+    const content = r.content as Array<{ type: string; text?: string }>;
+    expect(content[0].text).toBe(known.mensaje);
+    await c.close();
+  });
+
+  it('reports isError when the search throws', async () => {
+    const c = await connect({
+      buscarProducto: async () => {
+        throw new Error('boom');
+      },
+    });
+    const r = await c.callTool({ name: 'buscar_producto', arguments: { consulta: 'x' } });
+    expect(r.isError).toBe(true);
+    await c.close();
   });
 });

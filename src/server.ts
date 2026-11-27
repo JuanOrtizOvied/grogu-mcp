@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createMcpExpressApp } from '@modelcontextprotocol/sdk/server/express.js';
 import { buildServer } from './mcp/buildServer.js';
