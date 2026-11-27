@@ -7,9 +7,13 @@ import {
 import { z } from 'zod';
 import { buildPortfolioView } from '../domain/portfolio.js';
 import { buildMcpAppHtml } from '../ui/panel.js';
+import { generarExcelBase64 } from '../excel/generate.js';
 
 /** URI of the MCP App resource that renders the portfolio panel. */
 export const DASHBOARD_UI = 'ui://grogu/dashboard';
+
+/** MIME type of the generated .xlsx workbook. */
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const posicionSchema = z.object({
   id: z.string().optional(),
@@ -28,6 +32,10 @@ const posicionSchema = z.object({
   lock: z.number().optional().describe('Lock-up en meses'),
   cod: z.string().optional().describe('Código en base'),
   d: z.string().optional().describe('Descripción'),
+  sub: z
+    .string()
+    .optional()
+    .describe('Subcategoría de la taxonomía Sabbi (id de leaf, p. ej. "pub-rv-us-large")'),
 });
 
 /**
@@ -62,6 +70,36 @@ export function buildServer(): McpServer {
         content: [{ type: 'text' as const, text }],
         structuredContent: { titulo: view.titulo, posiciones: view.posiciones },
       };
+    },
+  );
+
+  server.registerTool(
+    'descargar_excel',
+    {
+      title: 'Descargar Excel del portafolio',
+      description:
+        'Genera un archivo Excel idéntico a la plantilla oficial de Sabbi con la columna Actual% llena desde las posiciones. ' +
+        'Requiere que cada posición tenga su "sub" (subcategoría de la taxonomía). Devuelve el .xlsx en base64 para descargar.',
+      inputSchema: {
+        posiciones: z.array(posicionSchema).min(1),
+        titulo: z.string().optional(),
+      },
+    },
+    async (input) => {
+      try {
+        const base64 = await generarExcelBase64(input.posiciones);
+        const filename = 'portafolio-sabbi.xlsx';
+        return {
+          content: [
+            { type: 'text' as const, text: `Excel generado (${input.posiciones.length} posiciones): ${filename}` },
+            { type: 'resource' as const, resource: { uri: `file:///${filename}`, mimeType: XLSX_MIME, blob: base64 } },
+          ],
+          structuredContent: { filename, mimeType: XLSX_MIME, base64 },
+        };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo generar el Excel: ${msg}` }], isError: true };
+      }
     },
   );
 

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
-import { buildServer, DASHBOARD_UI } from './buildServer.js';
+import { buildServer, DASHBOARD_UI, XLSX_MIME } from './buildServer.js';
 
 /**
  * Integration test of the MCP wiring over an in-memory transport.
@@ -51,6 +51,50 @@ describe('buildServer (MCP wiring)', () => {
     // Optional fields are normalized with safe defaults for the panel.
     expect(sc.posiciones[0].ter).toBe(0);
     expect(Array.isArray(result.content)).toBe(true);
+  });
+
+  it('lists descargar_excel as a plain (non-UI) tool', async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === 'descargar_excel');
+    expect(tool).toBeDefined();
+    const meta = tool?._meta as { ui?: unknown } | undefined;
+    expect(meta?.ui).toBeUndefined();
+  });
+
+  it('descargar_excel returns the xlsx as structuredContent and a resource blob', async () => {
+    const result = await client.callTool({
+      name: 'descargar_excel',
+      arguments: {
+        posiciones: [
+          { n: 'ETF US', c: 'Renta variable', a: 500, g: 'EEUU', liq: 'Alta', sub: 'pub-rv-us-large' },
+          { n: 'Bono Perú', c: 'Renta fija', a: 500, g: 'Perú', liq: 'Media', sub: 'pub-rf-peru' },
+        ],
+      },
+    });
+    expect(result.isError).toBeFalsy();
+    const sc = result.structuredContent as { filename: string; mimeType: string; base64: string };
+    expect(sc.mimeType).toBe(XLSX_MIME);
+    expect(sc.filename).toBe('portafolio-sabbi.xlsx');
+    const bytes = Buffer.from(sc.base64, 'base64');
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    const content = result.content as Array<{
+      type: string;
+      resource?: { blob?: string; mimeType?: string };
+    }>;
+    const res = content.find((c) => c.type === 'resource');
+    expect(res?.resource?.blob).toBe(sc.base64);
+    expect(res?.resource?.mimeType).toBe(XLSX_MIME);
+  });
+
+  it('descargar_excel reports an error when a position lacks sub', async () => {
+    const result = await client.callTool({
+      name: 'descargar_excel',
+      arguments: {
+        posiciones: [{ n: 'ETF US', c: 'Renta variable', a: 500, g: 'EEUU', liq: 'Alta' }],
+      },
+    });
+    expect(result.isError).toBe(true);
   });
 
   it('reads the panel resource as an MCP App that defers until data arrives', async () => {

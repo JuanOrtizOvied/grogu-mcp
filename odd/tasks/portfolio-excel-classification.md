@@ -74,7 +74,9 @@ Celdas que NO se tocan: D8/D9 (Empresas vs Portafolio), todas las de colores/enc
       template bundleado en `src/excel/plantilla.xlsx`; build lo copia a `dist/excel/`. 4 tests.
       Verificado E2E vía dist: xlsx generado recalcula en LibreOffice (50 fórmulas, 0 errores); TOTAL 100%,
       geo Perú/Extranjero correctos.
-- [ ] T5: tool `descargar_excel` (xlsx base64) en buildServer + test integración.
+- [x] T5: tool `descargar_excel` (plain `server.registerTool`, sin `_meta.ui`) devuelve xlsx en
+      `structuredContent.base64` + resource blob; `sub` agregado a `posicionSchema`; `XLSX_MIME` exportado.
+      Tests de integración: listTools, happy-path (base64 empieza en 'PK'), isError si falta `sub`. 36 tests.
 - [ ] T6: botón "Descargar Excel" en panel.html (callServerTool+downloadFile, fallback blob).
 - [ ] T7: preview local del botón de descarga; verificación manual del xlsx generado.
 
