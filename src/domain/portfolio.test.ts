@@ -1,98 +1,90 @@
-import { describe, expect, it } from 'vitest';
-import { buildPortfolioView } from './portfolio.js';
+import { describe, it, expect } from 'vitest';
+import { buildPortfolioView, type PortfolioInput, type Posicion } from './portfolio.js';
+
+function pos(overrides: Partial<Posicion> = {}): Posicion {
+  return {
+    id: 'p01',
+    n: 'NVIDIA Corp.',
+    c: 'Renta variable',
+    a: 130,
+    g: 'EEUU',
+    liq: 'Baja',
+    ...overrides,
+  };
+}
 
 describe('buildPortfolioView', () => {
-  it('handles a single position as 100%', () => {
-    const view = buildPortfolioView({
-      posiciones: [{ etiqueta: 'VOO', categoria: 'Renta variable', monto: 12500 }],
-    });
-    expect(view.total).toBe(12500);
-    expect(view.cantidad).toBe(1);
-    expect(view.posiciones[0].porcentaje).toBe(100);
-    expect(view.porCategoria).toEqual([
-      { categoria: 'Renta variable', monto: 12500, porcentaje: 100 },
-    ]);
-  });
-
-  it('computes totals and percentages for multiple positions', () => {
-    const view = buildPortfolioView({
+  it('computes total, count and principal class', () => {
+    const input: PortfolioInput = {
+      titulo: 'Demo',
       posiciones: [
-        { etiqueta: 'VOO', categoria: 'Renta variable', monto: 5000 },
-        { etiqueta: 'BND', categoria: 'Renta fija', monto: 3000 },
-        { etiqueta: 'Oro', categoria: 'Commodities', monto: 2000 },
+        pos({ id: 'p01', c: 'Renta variable', a: 600 }),
+        pos({ id: 'p02', c: 'Renta fija', a: 300 }),
+        pos({ id: 'p03', c: 'Renta variable', a: 100 }),
       ],
-    });
-    expect(view.total).toBe(10000);
+    };
+    const view = buildPortfolioView(input);
+    expect(view.total).toBe(1000);
     expect(view.cantidad).toBe(3);
-    expect(view.posiciones.map((p) => p.porcentaje)).toEqual([50, 30, 20]);
+    expect(view.clasePrincipal).toEqual({ clase: 'Renta variable', monto: 700, porcentaje: 70 });
   });
 
-  it('rounds percentages to two decimals', () => {
+  it('defaults titulo and fills optional fields with safe values', () => {
+    const view = buildPortfolioView({ posiciones: [pos()] });
+    expect(view.titulo).toBe('Portafolio');
+    const p = view.posiciones[0];
+    expect(p.ter).toBe(0);
+    expect(p.cus).toBe(0);
+    expect(p.lock).toBe(0);
+    expect(p.cod).toBe('');
+    expect(p.mk).toBeNull();
+    expect(p.t).toBeNull();
+    expect(p.ret).toBeNull();
+    expect(p.min).toBeNull();
+  });
+
+  it('preserves provided optional fields', () => {
     const view = buildPortfolioView({
-      posiciones: [
-        { etiqueta: 'A', categoria: 'X', monto: 1 },
-        { etiqueta: 'B', categoria: 'Y', monto: 2 },
-      ],
+      posiciones: [pos({ ret: [0.048, 0.056], ter: 0.0059, cust: 'Core Capital', lock: 24, t: 'IG' })],
     });
-    expect(view.posiciones.map((p) => p.porcentaje)).toEqual([66.67, 33.33]);
+    const p = view.posiciones[0];
+    expect(p.ret).toEqual([0.048, 0.056]);
+    expect(p.ter).toBe(0.0059);
+    expect(p.cust).toBe('Core Capital');
+    expect(p.lock).toBe(24);
+    expect(p.t).toBe('IG');
   });
 
-  it('groups positions of the same category', () => {
-    const view = buildPortfolioView({
-      posiciones: [
-        { etiqueta: 'VOO', categoria: 'Renta variable', monto: 4000 },
-        { etiqueta: 'QQQ', categoria: 'Renta variable', monto: 2000 },
-        { etiqueta: 'BND', categoria: 'Renta fija', monto: 4000 },
-      ],
-    });
-    expect(view.porCategoria).toHaveLength(2);
-    const rv = view.porCategoria.find((c) => c.categoria === 'Renta variable');
-    expect(rv).toEqual({ categoria: 'Renta variable', monto: 6000, porcentaje: 60 });
+  it('throws on an empty portfolio', () => {
+    expect(() => buildPortfolioView({ posiciones: [] })).toThrow(/al menos una posición/);
   });
 
-  it('sorts categories and positions descending by amount', () => {
-    const view = buildPortfolioView({
-      posiciones: [
-        { etiqueta: 'Oro', categoria: 'Commodities', monto: 1000 },
-        { etiqueta: 'VOO', categoria: 'Renta variable', monto: 7000 },
-        { etiqueta: 'BND', categoria: 'Renta fija', monto: 2000 },
-      ],
-    });
-    expect(view.posiciones.map((p) => p.etiqueta)).toEqual(['VOO', 'BND', 'Oro']);
-    expect(view.porCategoria.map((c) => c.categoria)).toEqual([
-      'Renta variable',
-      'Renta fija',
-      'Commodities',
-    ]);
+  it('throws on a non-positive amount', () => {
+    expect(() => buildPortfolioView({ posiciones: [pos({ a: 0 })] })).toThrow(/monto/);
   });
 
-  it('applies defaults for moneda and titulo', () => {
-    const view = buildPortfolioView({
-      posiciones: [{ etiqueta: 'VOO', categoria: 'Renta variable', monto: 100 }],
-    });
-    expect(view.moneda).toBe('USD');
-    expect(view.titulo).toBe('Mi portafolio');
+  it('throws on an invalid liquidity bucket', () => {
+    // @ts-expect-error intentional invalid value
+    expect(() => buildPortfolioView({ posiciones: [pos({ liq: 'Baj' })] })).toThrow(/liq/);
   });
 
-  it('accepts overrides for moneda and titulo', () => {
-    const view = buildPortfolioView({
-      posiciones: [{ etiqueta: 'VOO', categoria: 'Renta variable', monto: 100 }],
-      moneda: 'EUR',
-      titulo: 'Portafolio de Ana',
-    });
-    expect(view.moneda).toBe('EUR');
-    expect(view.titulo).toBe('Portafolio de Ana');
+  it('throws on a missing name', () => {
+    expect(() => buildPortfolioView({ posiciones: [pos({ n: '' })] })).toThrow(/nombre/);
   });
 
-  it('throws on an empty positions array', () => {
-    expect(() => buildPortfolioView({ posiciones: [] })).toThrow();
+  it('preserves a valid sub', () => {
+    const view = buildPortfolioView({ posiciones: [pos({ sub: 'pub-rv-us-large' })] });
+    expect(view.posiciones[0].sub).toBe('pub-rv-us-large');
   });
 
-  it('throws when monto is zero, negative or not finite', () => {
-    for (const monto of [0, -50, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(() =>
-        buildPortfolioView({ posiciones: [{ etiqueta: 'X', categoria: 'Y', monto }] }),
-      ).toThrow();
-    }
+  it('throws on an unknown sub', () => {
+    expect(() => buildPortfolioView({ posiciones: [pos({ sub: 'bogus' })] })).toThrow(
+      'posiciones[0].sub: subcategoría desconocida "bogus"',
+    );
+  });
+
+  it('normalizes an omitted sub to null', () => {
+    const view = buildPortfolioView({ posiciones: [pos()] });
+    expect(view.posiciones[0].sub).toBeNull();
   });
 });

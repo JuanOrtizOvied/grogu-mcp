@@ -1,69 +1,142 @@
-export interface PositionInput {
-  etiqueta: string;
-  categoria: string;
-  monto: number;
+// Domain model for the SABBI portfolio panel.
+// A position (POS) is the single source of truth the panel renders from.
+// The tool receives raw positions, this module validates and normalizes them
+// (filling optional fields with safe defaults so the panel never sees undefined).
+
+import { isValidLeafId } from './taxonomy.js';
+
+export type Liquidez = 'Alta' | 'Media' | 'Baja';
+
+/** A single portfolio position as the panel consumes it. */
+export interface Posicion {
+  /** Stable id; generated from the index when omitted. */
+  id?: string;
+  /** Display name. */
+  n: string;
+  /** Asset class (clase). */
+  c: string;
+  /** Amount in USD millions (> 0). */
+  a: number;
+  /** Geography. */
+  g: string;
+  /** Liquidity / horizon bucket. */
+  liq: Liquidez;
+  /** Market (only meaningful for Renta variable). */
+  mk?: string | null;
+  /** Theme (tema). */
+  t?: string | null;
+  /** Expected annual return range [min, max], or null for market-priced. */
+  ret?: [number, number] | null;
+  /** Management fee (fraction, e.g. 0.0059). */
+  ter?: number;
+  /** Custody fee per year (fraction). */
+  cus?: number;
+  /** Custodian name. */
+  cust?: string;
+  /** Minimum ticket (USD), or null. */
+  min?: number | null;
+  /** Lock-up in months. */
+  lock?: number;
+  /** Internal product code. */
+  cod?: string;
+  /** Description. */
+  d?: string;
+  /** Classification into the taxonomy (a leaf id). */
+  sub?: string;
 }
 
 export interface PortfolioInput {
-  posiciones: PositionInput[];
-  moneda?: string;
   titulo?: string;
+  posiciones: Posicion[];
 }
 
-export interface PositionView extends PositionInput {
-  porcentaje: number;
-}
+/** A position with every optional field resolved to a concrete value. */
+export type PosicionNormalizada = Required<Omit<Posicion, 'sub'>> & { sub: string | null };
 
-export interface CategoryView {
-  categoria: string;
+export interface ClasePrincipal {
+  clase: string;
   monto: number;
   porcentaje: number;
 }
 
 export interface PortfolioView {
   titulo: string;
-  moneda: string;
   total: number;
   cantidad: number;
-  porCategoria: CategoryView[];
-  posiciones: PositionView[];
+  clasePrincipal: ClasePrincipal;
+  posiciones: PosicionNormalizada[];
 }
 
-const round2 = (value: number): number => Math.round(value * 100) / 100;
+const LIQUIDEZ_VALIDA: ReadonlySet<string> = new Set<Liquidez>(['Alta', 'Media', 'Baja']);
 
-export function buildPortfolioView(input: PortfolioInput): PortfolioView {
-  const { posiciones } = input;
-  if (posiciones.length === 0) {
-    throw new Error('El portafolio debe tener al menos una posición.');
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function normalizar(p: Posicion, i: number): PosicionNormalizada {
+  const donde = `posiciones[${i}]`;
+  if (typeof p !== 'object' || p === null) throw new Error(`${donde}: debe ser un objeto`);
+  if (typeof p.n !== 'string' || p.n.trim() === '') throw new Error(`${donde}.n (nombre) es obligatorio`);
+  if (typeof p.c !== 'string' || p.c.trim() === '') throw new Error(`${donde}.c (clase) es obligatorio`);
+  if (typeof p.g !== 'string' || p.g.trim() === '') throw new Error(`${donde}.g (geografía) es obligatorio`);
+  if (typeof p.a !== 'number' || !Number.isFinite(p.a) || p.a <= 0) {
+    throw new Error(`${donde}.a (monto) debe ser un número mayor a 0`);
   }
-  for (const p of posiciones) {
-    if (!Number.isFinite(p.monto) || p.monto <= 0) {
-      throw new Error(`Monto inválido para "${p.etiqueta}": debe ser un número positivo.`);
+  if (!LIQUIDEZ_VALIDA.has(p.liq)) {
+    throw new Error(`${donde}.liq debe ser "Alta", "Media" o "Baja"`);
+  }
+  if (p.ret != null && (!Array.isArray(p.ret) || p.ret.length !== 2)) {
+    throw new Error(`${donde}.ret debe ser [min, max] o null`);
+  }
+  if (p.sub != null && (typeof p.sub !== 'string' || !isValidLeafId(p.sub))) {
+    throw new Error(`${donde}.sub: subcategoría desconocida "${String(p.sub)}"`);
+  }
+  return {
+    id: typeof p.id === 'string' && p.id ? p.id : `p${String(i + 1).padStart(2, '0')}`,
+    n: p.n,
+    c: p.c,
+    a: p.a,
+    g: p.g,
+    liq: p.liq,
+    mk: p.mk ?? null,
+    t: p.t ?? null,
+    ret: p.ret ?? null,
+    ter: typeof p.ter === 'number' && Number.isFinite(p.ter) ? p.ter : 0,
+    cus: typeof p.cus === 'number' && Number.isFinite(p.cus) ? p.cus : 0,
+    cust: p.cust ?? '',
+    min: p.min ?? null,
+    lock: typeof p.lock === 'number' && Number.isFinite(p.lock) ? p.lock : 0,
+    cod: p.cod ?? '',
+    d: p.d ?? '',
+    sub: p.sub ?? null,
+  };
+}
+
+/**
+ * Validate and normalize a portfolio for the panel.
+ * Throws on an empty portfolio or an invalid position.
+ */
+export function buildPortfolioView(input: PortfolioInput): PortfolioView {
+  if (!input || !Array.isArray(input.posiciones) || input.posiciones.length === 0) {
+    throw new Error('El portafolio necesita al menos una posición');
+  }
+  const posiciones = input.posiciones.map(normalizar);
+  const total = posiciones.reduce((s, p) => s + p.a, 0);
+
+  const porClase = new Map<string, number>();
+  for (const p of posiciones) porClase.set(p.c, (porClase.get(p.c) ?? 0) + p.a);
+  let clasePrincipal: ClasePrincipal = { clase: posiciones[0].c, monto: 0, porcentaje: 0 };
+  for (const [clase, monto] of porClase) {
+    if (monto > clasePrincipal.monto) {
+      clasePrincipal = { clase, monto, porcentaje: round2((monto / total) * 100) };
     }
   }
 
-  const total = posiciones.reduce((sum, p) => sum + p.monto, 0);
-  const pct = (monto: number): number => round2((monto / total) * 100);
-
-  const byCategory = new Map<string, number>();
-  for (const p of posiciones) {
-    byCategory.set(p.categoria, (byCategory.get(p.categoria) ?? 0) + p.monto);
-  }
-
-  const porCategoria: CategoryView[] = [...byCategory]
-    .map(([categoria, monto]) => ({ categoria, monto, porcentaje: pct(monto) }))
-    .sort((a, b) => b.monto - a.monto);
-
-  const views: PositionView[] = posiciones
-    .map((p) => ({ ...p, porcentaje: pct(p.monto) }))
-    .sort((a, b) => b.monto - a.monto);
-
   return {
-    titulo: input.titulo ?? 'Mi portafolio',
-    moneda: input.moneda ?? 'USD',
+    titulo: (input.titulo ?? '').trim() || 'Portafolio',
     total,
     cantidad: posiciones.length,
-    porCategoria,
-    posiciones: views,
+    clasePrincipal,
+    posiciones,
   };
 }

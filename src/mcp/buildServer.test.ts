@@ -1,0 +1,170 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
+import { buildServer, DASHBOARD_UI, XLSX_MIME, type ServerDeps } from './buildServer.js';
+import type { CatalogSearchResult } from '../db/catalogSearch.js';
+
+/**
+ * Integration test of the MCP wiring over an in-memory transport.
+ * Verifies the protocol surface (tool listing, tool call, resource read)
+ * without starting the HTTP server or needing a real client.
+ */
+describe('buildServer (MCP wiring)', () => {
+  let client: Client;
+
+  beforeAll(async () => {
+    const server = buildServer();
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    client = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  });
+
+  afterAll(async () => {
+    await client.close();
+  });
+
+  it('lists mostrar_dashboard linked to the panel UI resource', async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === 'mostrar_dashboard');
+    expect(tool).toBeDefined();
+    const meta = tool?._meta as { ui?: { resourceUri?: string } } | undefined;
+    expect(meta?.ui?.resourceUri).toBe(DASHBOARD_UI);
+  });
+
+  it('callTool returns structuredContent with normalized positions', async () => {
+    const result = await client.callTool({
+      name: 'mostrar_dashboard',
+      arguments: {
+        titulo: 'Test',
+        posiciones: [
+          { n: 'NVIDIA', c: 'Renta variable', a: 600, g: 'EEUU', liq: 'Baja' },
+          { n: 'Bono Perú', c: 'Renta fija', a: 400, g: 'Perú', liq: 'Media', ret: [0.06, 0.07] },
+        ],
+      },
+    });
+    const sc = result.structuredContent as {
+      titulo: string;
+      posiciones: Array<{ n: string; ter: number }>;
+    };
+    expect(sc.titulo).toBe('Test');
+    expect(sc.posiciones).toHaveLength(2);
+    // Optional fields are normalized with safe defaults for the panel.
+    expect(sc.posiciones[0].ter).toBe(0);
+    expect(Array.isArray(result.content)).toBe(true);
+  });
+
+  it('lists descargar_excel as a plain (non-UI) tool', async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === 'descargar_excel');
+    expect(tool).toBeDefined();
+    const meta = tool?._meta as { ui?: unknown } | undefined;
+    expect(meta?.ui).toBeUndefined();
+  });
+
+  it('descargar_excel returns the xlsx as structuredContent and a resource blob', async () => {
+    const result = await client.callTool({
+      name: 'descargar_excel',
+      arguments: {
+        posiciones: [
+          { n: 'ETF US', c: 'Renta variable', a: 500, g: 'EEUU', liq: 'Alta', sub: 'pub-rv-us-large' },
+          { n: 'Bono Perú', c: 'Renta fija', a: 500, g: 'Perú', liq: 'Media', sub: 'pub-rf-peru' },
+        ],
+      },
+    });
+    expect(result.isError).toBeFalsy();
+    const sc = result.structuredContent as { filename: string; mimeType: string; base64: string };
+    expect(sc.mimeType).toBe(XLSX_MIME);
+    expect(sc.filename).toBe('portafolio-sabbi.xlsx');
+    const bytes = Buffer.from(sc.base64, 'base64');
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    const content = result.content as Array<{
+      type: string;
+      resource?: { blob?: string; mimeType?: string };
+    }>;
+    const res = content.find((c) => c.type === 'resource');
+    expect(res?.resource?.blob).toBe(sc.base64);
+    expect(res?.resource?.mimeType).toBe(XLSX_MIME);
+  });
+
+  it('descargar_excel reports an error when a position lacks sub', async () => {
+    const result = await client.callTool({
+      name: 'descargar_excel',
+      arguments: {
+        posiciones: [{ n: 'ETF US', c: 'Renta variable', a: 500, g: 'EEUU', liq: 'Alta' }],
+      },
+    });
+    expect(result.isError).toBe(true);
+  });
+
+  it('lists buscar_producto as a plain (non-UI) tool', async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === 'buscar_producto');
+    expect(tool).toBeDefined();
+    const meta = tool?._meta as { ui?: unknown } | undefined;
+    expect(meta?.ui).toBeUndefined();
+  });
+
+  it('reads the panel resource as an MCP App that defers until data arrives', async () => {
+    const { contents } = await client.readResource({ uri: DASHBOARD_UI });
+    expect(contents).toHaveLength(1);
+    expect(contents[0].mimeType).toBe(RESOURCE_MIME_TYPE);
+    const html = String(contents[0].text);
+    expect(html).toContain('view-global'); // the SABBI panel markup
+    expect(html).toContain('id="__sabbi-app"'); // app held inert until data
+    expect(html).toContain('app-with-deps.js'); // MCP App client bridge
+  });
+});
+
+describe('buscar_producto (injected search)', () => {
+  const known: CatalogSearchResult = {
+    encontrado: true,
+    umbral: 0.95,
+    consulta: 'Fondo Alpha',
+    score: 1,
+    producto: {
+      id: 1,
+      code: 'P-1',
+      name: 'Fondo Alpha',
+      ticker_isin: null,
+      manager: null,
+      asset_class: [{ name: 'Mercados Privados', slugs: ['mercados-privados'], percentage: 100 }],
+      geographic_focus: null,
+      underlying: null,
+      currency: 'USD',
+      investment_horizon: null,
+    },
+    candidatos: [],
+    mensaje: 'Producto encontrado en el catálogo con similitud 1.000.',
+  };
+
+  async function connect(deps: ServerDeps) {
+    const server = buildServer(deps);
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), c.connect(ct)]);
+    return c;
+  }
+
+  it('returns the search result as structuredContent and mensaje as text', async () => {
+    const c = await connect({ buscarProducto: async () => known });
+    const r = await c.callTool({ name: 'buscar_producto', arguments: { consulta: 'Fondo Alpha' } });
+    expect(r.isError).toBeFalsy();
+    expect(r.structuredContent).toEqual(known);
+    const content = r.content as Array<{ type: string; text?: string }>;
+    expect(content[0].text).toBe(known.mensaje);
+    await c.close();
+  });
+
+  it('reports isError when the search throws', async () => {
+    const c = await connect({
+      buscarProducto: async () => {
+        throw new Error('boom');
+      },
+    });
+    const r = await c.callTool({ name: 'buscar_producto', arguments: { consulta: 'x' } });
+    expect(r.isError).toBe(true);
+    await c.close();
+  });
+});
