@@ -34,10 +34,14 @@ export interface BuscarOpts {
   limite?: number;
 }
 
+// word_similarity (ambas direcciones) matchea un nombre corto dentro de una query larga
+// y viceversa: "fondo oportunidad" ~0.9 contra "Sabi fondo oportunidad clase A",
+// donde similarity() plano daría ~0.45. Sigue siendo léxico: no cubre cross-idioma/acrónimos.
 const SQL = `SELECT id, code, name, ticker_isin, manager, asset_class, geographic_focus, underlying,
        currency, investment_horizon,
        GREATEST(
-         similarity(unaccent(lower(name)), unaccent(lower($1))),
+         word_similarity(unaccent(lower(name)), unaccent(lower($1))),
+         word_similarity(unaccent(lower($1)), unaccent(lower(name))),
          CASE WHEN $2 <> '' AND ticker_isin IS NOT NULL AND lower(ticker_isin) = lower($2) THEN 1 ELSE 0 END
        )::float8 AS score
 FROM public.catalog_product
@@ -50,7 +54,7 @@ export async function buscarProducto(exec: QueryExecutor, opts: BuscarOpts): Pro
   const consulta = opts.consulta.trim();
   if (!consulta) throw new Error('consulta es obligatoria');
   const umbral = opts.umbral ?? 0.95;
-  const limite = opts.limite ?? 5;
+  const limite = opts.limite ?? 10;
   if (!(umbral >= 0 && umbral <= 1)) throw new Error('umbral debe estar entre 0 y 1');
   if (!(limite >= 1)) throw new Error('limite debe ser >= 1');
 
@@ -66,9 +70,22 @@ export async function buscarProducto(exec: QueryExecutor, opts: BuscarOpts): Pro
   }
 
   const score = best ? best.score : null;
-  const mensaje = encontrado
-    ? `Producto encontrado en el catálogo con similitud ${best!.score.toFixed(3)}.`
-    : `Sin coincidencia ≥ ${umbral} en el catálogo para "${consulta}". Buscá este producto en la web y clasificálo con la taxonomía.`;
+  let mensaje: string;
+  if (encontrado) {
+    mensaje = `Producto encontrado en el catálogo con alta confianza (similitud ${best!.score.toFixed(3)} ≥ ${umbral}). Usá su clasificación directamente.`;
+  } else if (candidatos.length > 0) {
+    // Trigram is only a lexical retriever: a low score does NOT mean "no match".
+    // Claude is the semantic judge over these candidates.
+    mensaje =
+      `Ningún candidato alcanza el umbral de alta confianza (≥ ${umbral}) para "${consulta}". ` +
+      `El score es solo una pista léxica por trigramas, NO semántica: un score bajo no significa que no sea el mismo producto. ` +
+      `Evaluá los ${candidatos.length} candidatos y, si alguno es plausiblemente el mismo producto, usá su clasificación. ` +
+      `Si ninguno encaja y el nombre viene en otro idioma o abreviado (ej. "EM" → "Mercados Emergentes", "Debt" → "Deuda"), ` +
+      `reintentá buscar_producto con el nombre traducido/expandido ANTES de ir a la web. ` +
+      `Solo si aun así ninguno encaja, buscá este producto en la web y clasificálo con la taxonomía.`;
+  } else {
+    mensaje = `Sin candidatos en el catálogo para "${consulta}". Buscá este producto en la web y clasificálo con la taxonomía.`;
+  }
 
   return { encontrado, umbral, consulta, score, producto, candidatos, mensaje };
 }

@@ -116,15 +116,17 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     {
       title: 'Buscar producto en el catálogo',
       description:
-        'Busca un producto en el catálogo de productos ya investigados (catalog_product) por similitud de texto. ' +
-        'Si encuentra una coincidencia con similitud ≥ 0.95, devuelve el producto ya clasificado (asset_class, geographic_focus, underlying, etc.). ' +
-        'Si no, devolverá encontrado=false: en ese caso buscá el producto en la web y clasificálo con la taxonomía. ' +
+        'Recupera los productos más parecidos del catálogo ya investigado (catalog_product). ' +
+        'La similitud de texto (trigramas) es solo un RETRIEVER léxico: devuelve los candidatos más cercanos con un "score" que es una pista, NO un veredicto. ' +
+        'Si hay una coincidencia con similitud ≥ 0.95 (o ticker/ISIN exacto), encontrado=true y podés usar ese producto directamente. ' +
+        'Si encontrado=false, NO saltes a la web de inmediato: revisá "candidatos" y, como juez semántico, decidí si alguno es plausiblemente el mismo producto (un score bajo no significa que no lo sea) y usá su clasificación. ' +
+        'Solo si ningún candidato encaja, buscá el producto en la web y clasificálo con la taxonomía. ' +
         'Pasá el nombre del producto en "consulta" y, si lo tenés, el "ticker_isin".',
       inputSchema: {
         consulta: z.string().min(1).describe('Nombre del producto a buscar'),
         ticker_isin: z.string().optional().describe('Ticker o ISIN exacto, si se conoce'),
         umbral: z.number().min(0).max(1).optional().describe('Umbral de similitud (0..1), default 0.95'),
-        limite: z.number().int().positive().optional().describe('Máximo de candidatos, default 5'),
+        limite: z.number().int().positive().optional().describe('Máximo de candidatos, default 10'),
       },
     },
     async (input) => {

@@ -29,12 +29,14 @@ describe('buscarProducto', () => {
     expect(r.score).toBe(1);
   });
 
-  it('is not found below the default threshold and points to the web', async () => {
+  it('below threshold with candidates, asks Claude to judge them instead of a blind web fallback', async () => {
     const r = await buscarProducto(fakeExec([row({ score: 0.8 })]), { consulta: 'x' });
     expect(r.encontrado).toBe(false);
     expect(r.producto).toBeNull();
     expect(r.candidatos.length).toBeGreaterThan(0);
-    expect(r.mensaje).toContain('web');
+    // Reframed contract: Claude judges the candidates; the trigram score is only a lexical hint.
+    expect(r.mensaje.toLowerCase()).toContain('candidato');
+    expect(r.mensaje.toLowerCase()).toMatch(/pista|l[eé]xic|trigrama/);
   });
 
   it('honors a custom threshold', async () => {
@@ -53,7 +55,7 @@ describe('buscarProducto', () => {
   it('passes [consulta, ticker ?? "", limite] to the executor', async () => {
     const exec = fakeExec([]);
     await buscarProducto(exec, { consulta: '  Foo  ' });
-    expect(exec.mock.calls[0][1]).toEqual(['Foo', '', 5]);
+    expect(exec.mock.calls[0][1]).toEqual(['Foo', '', 10]);
     await buscarProducto(exec, { consulta: 'Foo', ticker_isin: 'US123', limite: 3 });
     expect(exec.mock.calls[1][1]).toEqual(['Foo', 'US123', 3]);
   });
