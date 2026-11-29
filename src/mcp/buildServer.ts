@@ -10,6 +10,7 @@ import { buildMcpAppHtml } from '../ui/panel.js';
 import { generarExcelBase64 } from '../excel/generate.js';
 import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
 import { poolExecutor } from '../db/pool.js';
+import { getSeriesReturnByName, type SeriesReturn } from '../db/seriesReturns.js';
 import { consultarCanon, type CanonOpts, type CanonSearchResult } from '../db/canonSearch.js';
 import { canonExecutor } from '../db/canonPool.js';
 import { embed } from '../embeddings/openai.js';
@@ -57,12 +58,15 @@ export interface ServerDeps {
   buscarProducto?: (opts: BuscarOpts) => Promise<CatalogSearchResult>;
   consultarCanon?: (opts: CanonOpts) => Promise<CanonSearchResult>;
   persistence?: PersistenceDeps;
+  getSeriesReturn?: (name: string) => Promise<SeriesReturn | null>;
 }
 
 export function buildServer(deps: ServerDeps = {}): McpServer {
   // Lazy wiring: importing poolExecutor never connects; getPool throws only when called.
   const buscar = deps.buscarProducto ?? ((opts: BuscarOpts) => buscarProducto(poolExecutor, opts));
   const canon = deps.consultarCanon ?? ((opts: CanonOpts) => consultarCanon(canonExecutor, (t) => embed(t), opts));
+  const getSeriesReturn =
+    deps.getSeriesReturn ?? ((name: string) => getSeriesReturnByName(poolExecutor, name));
   const persistence: PersistenceDeps = deps.persistence ?? {
     upsertUser: (i) => upsertUser(groguExecutor, i),
     logInteraction: (i) => logInteraction(groguExecutor, i),
@@ -87,6 +91,19 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'mostrar_dashboard', input);
+      // Best-effort: override ret with the authoritative series return, matched by name.
+      await Promise.all(
+        input.posiciones.map(async (p) => {
+          try {
+            const sr = await getSeriesReturn(p.n);
+            if (sr && Number.isFinite(sr.return_min) && Number.isFinite(sr.return_max)) {
+              p.ret = [sr.return_min, sr.return_max];
+            }
+          } catch {
+            /* best-effort: keep whatever Claude sent */
+          }
+        }),
+      );
       const view = buildPortfolioView(input);
       if (user) {
         try {

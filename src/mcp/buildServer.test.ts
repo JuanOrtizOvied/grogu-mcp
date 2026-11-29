@@ -219,6 +219,47 @@ describe('consultar_canon (injected search)', () => {
   });
 });
 
+describe('mostrar_dashboard series-return enrichment', () => {
+  async function connect(deps: ServerDeps) {
+    const server = buildServer(deps);
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), c.connect(ct)]);
+    return c;
+  }
+  const args = {
+    posiciones: [{ n: 'Fondo Alpha', c: 'Renta variable', a: 5, g: 'EEUU', liq: 'Alta', ret: [0.01, 0.02] }],
+  };
+  const retOf = (r: { structuredContent?: unknown }) =>
+    (r.structuredContent as { posiciones: Array<{ ret: [number, number] | null }> }).posiciones[0].ret;
+
+  it('overrides ret with the series return', async () => {
+    const c = await connect({ getSeriesReturn: async () => ({ return_min: 0.1, return_max: 0.12, score: 0.9 }) });
+    const r = await c.callTool({ name: 'mostrar_dashboard', arguments: args });
+    expect(retOf(r)).toEqual([0.1, 0.12]);
+    await c.close();
+  });
+
+  it('keeps the input ret when there is no match', async () => {
+    const c = await connect({ getSeriesReturn: async () => null });
+    const r = await c.callTool({ name: 'mostrar_dashboard', arguments: args });
+    expect(retOf(r)).toEqual([0.01, 0.02]);
+    await c.close();
+  });
+
+  it('still returns a normal result when the lookup throws', async () => {
+    const c = await connect({
+      getSeriesReturn: async () => {
+        throw new Error('db down');
+      },
+    });
+    const r = await c.callTool({ name: 'mostrar_dashboard', arguments: args });
+    expect(r.isError).toBeFalsy();
+    expect(retOf(r)).toEqual([0.01, 0.02]);
+    await c.close();
+  });
+});
+
 describe('mi_portafolio + anonymous persistence', () => {
   const persistence = {
     upsertUser: vi.fn(async () => ({ id: 'u1' })),
