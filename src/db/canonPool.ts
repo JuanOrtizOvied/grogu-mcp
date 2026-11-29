@@ -1,4 +1,6 @@
-import { Pool } from 'pg';
+import pg from 'pg';
+import type { Pool } from 'pg';
+const { Pool: PgPool } = pg;
 import type { QueryExecutor } from './pool.js';
 
 let pool: Pool | undefined;
@@ -7,7 +9,7 @@ let pool: Pool | undefined;
 export function getCanonPool(): Pool {
   const url = process.env.WAN_KENOBI_DATABASE_URL;
   if (!url) throw new Error('WAN_KENOBI_DATABASE_URL no está configurada');
-  if (!pool) pool = new Pool({ connectionString: url });
+  if (!pool) pool = new PgPool({ connectionString: url });
   return pool;
 }
 
