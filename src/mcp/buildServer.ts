@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   registerAppTool,
@@ -6,7 +7,7 @@ import {
 } from '@modelcontextprotocol/ext-apps/server';
 import { z } from 'zod';
 import { buildPortfolioView } from '../domain/portfolio.js';
-import { buildMcpAppHtml } from '../ui/panel.js';
+import { buildMcpAppHtml, loadPanelHtml } from '../ui/panel.js';
 import { generarExcelBase64 } from '../excel/generate.js';
 import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
 import { poolExecutor } from '../db/pool.js';
@@ -20,8 +21,26 @@ import { logInteraction } from '../db/interactions.js';
 import { savePortfolio, getPortfolio } from '../db/portfolios.js';
 import { recordToolCall, mapPositionsToItems, type PersistenceDeps } from './userContext.js';
 
-/** URI of the MCP App resource that renders the portfolio panel. */
-export const DASHBOARD_UI = 'ui://grogu/dashboard-v2';
+/**
+ * URI of the MCP App resource that renders the portfolio panel.
+ *
+ * Content-addressed: the URI embeds a short hash of the panel HTML, so any edit
+ * to the panel changes the URI. MCP hosts cache the UI resource by URI, so a
+ * stable URI makes an already-open conversation keep showing the OLD panel even
+ * after the server restarts. Hashing the content means that after we edit the
+ * panel and restart, the connector reconnects, re-reads the tool (new URI), and
+ * the host fetches the fresh panel in the SAME chat — no new conversation needed.
+ */
+function computeDashboardUri(): string {
+  try {
+    const hash = createHash('sha1').update(loadPanelHtml()).digest('hex').slice(0, 10);
+    return `ui://grogu/dashboard-${hash}`;
+  } catch {
+    // If the panel file can't be read at import time, fall back to a static URI.
+    return 'ui://grogu/dashboard';
+  }
+}
+export const DASHBOARD_UI = computeDashboardUri();
 
 /** MIME type of the generated .xlsx workbook. */
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
