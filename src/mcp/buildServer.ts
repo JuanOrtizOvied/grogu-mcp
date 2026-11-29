@@ -64,7 +64,7 @@ const posicionSchema = z.object({
   d: z.string().optional().describe('Descripción'),
   sub: z
     .string()
-    .optional()
+    .nullish()
     .describe('Subcategoría de la taxonomía Sabbi (id de leaf, p. ej. "pub-rv-us-large")'),
 });
 

@@ -99,6 +99,17 @@ describe('buildServer (MCP wiring)', () => {
     expect(result.isError).toBe(true);
   });
 
+  it('descargar_excel returns a clean error (not a zod crash) when sub is null', async () => {
+    // The panel forwards NORMALIZED positions, where an unclassified sub is null (not undefined).
+    const result = await client.callTool({
+      name: 'descargar_excel',
+      arguments: {
+        posiciones: [{ n: 'ETF US', c: 'Renta variable', a: 500, g: 'EEUU', liq: 'Alta', sub: null }],
+      },
+    });
+    expect(result.isError).toBe(true);
+  });
+
   it('lists buscar_producto as a plain (non-UI) tool', async () => {
     const { tools } = await client.listTools();
     const tool = tools.find((t) => t.name === 'buscar_producto');

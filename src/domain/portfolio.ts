@@ -41,8 +41,8 @@ export interface Posicion {
   cod?: string;
   /** Description. */
   d?: string;
-  /** Classification into the taxonomy (a leaf id). */
-  sub?: string;
+  /** Classification into the taxonomy (a leaf id), or null when unclassified. */
+  sub?: string | null;
 }
 
 export interface PortfolioInput {
