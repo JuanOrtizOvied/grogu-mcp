@@ -1041,18 +1041,17 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   var HAS_BENCH_CLASE = CLASES.some(function (c) { return BENCH_CLASE[c] !== undefined; });
   var HAS_BENCH_GEO = GEO.some(function (g) { return BENCH_GEO[g] !== undefined; });
 
-  // Escala de monto adaptativa: carteras chicas (< USD 1 M) se muestran en miles, no en millones.
-  var SMALL = TOTAL > 0 && TOTAL < 1;
-  var SCALE = SMALL ? 1000 : 1;
-  var UNIT = SMALL ? "mil" : "M";
+  // Montos SIEMPRE en miles (directiva: nada en millones). `a` viene en millones -> x1000.
+  var SCALE = 1000;
+  var UNIT = "mil";
   function fma(vM, d) { return fm(vM * SCALE, d === undefined ? 0 : d); }
-  // Normalizar retornos que llegan como porcentaje (11.63) en vez de fracción (0.1163).
+  // Normalizar retornos que llegan como porcentaje (12) en vez de fracción (0.12).
   POS.forEach(function (p) { if (p.ret) p.ret = p.ret.map(function (r) { return Math.abs(r) >= 1 ? r / 100 : r; }); });
-  if (SMALL) {
-    document.querySelectorAll("th").forEach(function (el) { el.textContent = el.textContent.replace("(USD M)", "(USD " + UNIT + ")"); });
+  document.querySelectorAll("th").forEach(function (el) { el.textContent = el.textContent.replace("(USD M)", "(USD mil)"); });
+  (function () {
     var __kt = document.getElementById("k-total");
     if (__kt && __kt.nextElementSibling) __kt.nextElementSibling.textContent = "USD miles";
-  }
+  })();
 
   // ---------- Vista global ----------
   var clase = {}; POS.forEach(function (p) { clase[p.c] = (clase[p.c] || 0) + p.a; });

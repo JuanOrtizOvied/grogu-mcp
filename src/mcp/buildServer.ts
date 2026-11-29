@@ -20,7 +20,7 @@ import { savePortfolio, getPortfolio } from '../db/portfolios.js';
 import { recordToolCall, mapPositionsToItems, type PersistenceDeps } from './userContext.js';
 
 /** URI of the MCP App resource that renders the portfolio panel. */
-export const DASHBOARD_UI = 'ui://grogu/dashboard';
+export const DASHBOARD_UI = 'ui://grogu/dashboard-v2';
 
 /** MIME type of the generated .xlsx workbook. */
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
