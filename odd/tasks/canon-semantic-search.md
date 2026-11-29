@@ -42,11 +42,11 @@ Output (structuredContent): `{ consulta, candidatos: [{ content, estado, conflic
 own thesis, not consensus) and to surface `contraargumento` / conflicto_flag when present.
 
 ## Tasks
-- [ ] T1: `src/db/canonPool.ts` — lazy pool from WAN_KENOBI_DATABASE_URL + `canonExecutor`; unit test (throws without env).
-- [ ] T2: `src/embeddings/openai.ts` — `embed(text, deps?)` -> number[] via fetch to OpenAI, model text-embedding-3-small; injectable fetch; error handling; unit tests.
-- [ ] T3: `src/db/canonSearch.ts` — `consultarCanon(exec, embed, opts)` cosine SQL + result shape; unit tests (fakeExec + fakeEmbed): params, score, estado filter, metadata passthrough, empty, validation.
-- [ ] T4: wire `consultar_canon` in `src/mcp/buildServer.ts` (+ deps injection like buscarProducto); unit test it registers and returns structuredContent.
-- [ ] T5: `src/db/canonSearch.live.test.ts` gated on both env vars; `.env.example` lines provided to user; README note.
+- [x] T1: `src/db/canonPool.ts` — lazy pool from WAN_KENOBI_DATABASE_URL + `canonExecutor`; unit test (throws without env). ✓ canonPool.test.ts green.
+- [x] T2: `src/embeddings/openai.ts` — `embed(text, deps?)` via fetch, model text-embedding-3-small, injectable fetch/key, error handling. ✓ openai.test.ts (4) green.
+- [x] T3: `src/db/canonSearch.ts` — `consultarCanon(exec, embed, opts)` cosine SQL + result shape. ✓ canonSearch.test.ts (6) green.
+- [x] T4: `consultar_canon` wired in `buildServer.ts` (deps injection like buscarProducto, real canonExecutor + embed defaults). ✓ buildServer.test.ts +2 (register + isError).
+- [~] T5: live test `canonSearch.live.test.ts` gated on both env vars ✓; README documented (tools + env + structure) ✓; `.env`/`.env.example` lines PENDING USER (agent is permission-blocked on .env*).
 
 ## Verification
 - `npm run build`
@@ -60,4 +60,10 @@ Mode: enabled (strict). Runner: `npx vitest run`. Source: session config. RED be
 Delegated-direct writer (2+ non-trivial files). Parent creates doc + verifies.
 
 ## Progress / Evidence
-- (pending)
+- Implemented via delegated writer (sonnet), TDD RED→GREEN. Parent verified: code review of
+  cosine SQL / vector literal / embedder / wiring, plus `npm run build` + `npm test`.
+- Test suite: 64 passed, 1 skipped (canon live, no env). Files: canonPool.test, openai.test (4),
+  canonSearch.test (6), buildServer.test (11, +2).
+- NOT yet end-to-end validated: requires user to add `WAN_KENOBI_DATABASE_URL` + `OPENAI_API_KEY`
+  to `.env`, then run the live test. Cosine ranking quality unverified until then.
+- Pending user action: add the two env vars to `.env` and `.env.example`.
