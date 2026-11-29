@@ -1,0 +1,24 @@
+[Unit]
+Description=grogu-mcp (MCP server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Where you deployed the built app (contains dist/ and node_modules/).
+WorkingDirectory=/opt/grogu-mcp
+# Secrets + config live here, on the host (chmod 600, owned by the service user).
+EnvironmentFile=/etc/grogu-mcp/grogu.env
+ExecStart=/usr/bin/node dist/server.js
+Restart=on-failure
+RestartSec=3
+User=grogu
+Group=grogu
+# Hardening (optional but recommended).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/grogu-mcp
+
+[Install]
+WantedBy=multi-user.target

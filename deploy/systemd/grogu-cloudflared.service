@@ -1,0 +1,16 @@
+[Unit]
+Description=cloudflared named tunnel for grogu-mcp
+After=network-online.target grogu-mcp.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/cloudflared tunnel --config /etc/cloudflared/config.yml run
+Restart=on-failure
+RestartSec=3
+User=cloudflared
+Group=cloudflared
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

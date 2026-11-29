@@ -23,14 +23,13 @@ AUTH0_AUDIENCE. Config: PORT (default 3000), AUTH_ENABLED=true (prod), PUBLIC_UR
 Note: AUTH0_AUDIENCE and the Auth0 API identifier must equal `${PUBLIC_URL}/mcp`.
 
 ## Part B — ops (config + docs; user runs the commands with their own Cloudflare account)
-- [ ] B1: `.env.example` listing every var above with placeholders and short comments.
-- [ ] B2: cloudflared named tunnel — `deploy/cloudflared/config.yml` (ingress -> http://localhost:PORT)
-      + the `cloudflared tunnel login/create/route dns/run` commands + a systemd unit for the tunnel.
-      Stable hostname on a Cloudflare zone the user owns.
-- [ ] B3: a systemd unit for the app (`node dist/server.js`) with an EnvironmentFile, and the
-      `DEPLOY.md` runbook: build, env file, run app + tunnel as services, AUTH_ENABLED=true,
-      PUBLIC_URL=<stable>, and update the Auth0 API identifier (audience) to `<stable>/mcp`.
-      Include a short "run from your Mac for a first validation" note (same tunnel, `npm start`).
+- [x] B1: env template embedded in DEPLOY.md (a `.env.example` file is blocked by the agent's `.env*`
+      permission rule; the template lives in the runbook instead, placeholders + comments).
+- [x] B2: cloudflared named tunnel — `deploy/cloudflared/config.yml` (ingress -> http://localhost:3000)
+      + login/create/route dns commands + `deploy/systemd/grogu-cloudflared.service`.
+- [x] B3: `deploy/systemd/grogu-mcp.service` (node dist/server.js + EnvironmentFile) and `DEPLOY.md`
+      runbook: build, env file, tunnel, run both as services, AUTH_ENABLED=true, PUBLIC_URL=<stable>,
+      Auth0 audience = `<stable>/mcp`, plus a Mac/local validation note.
 
 ## Prerequisite (user)
 A domain on Cloudflare (a zone) to host the stable hostname, e.g. `grogu.<yourdomain>.com`. A named
@@ -48,4 +47,6 @@ Mac/local note. External commands run by the user against their Cloudflare accou
 ## Progress / Evidence
 - Part A (AWS Secrets Manager) implemented in f3a22c7 then reverted per the env-on-host decision
   (server.ts restored, aws-sdk removed, 119 tests green).
-- Part B: pending.
+- Part B: DONE — DEPLOY.md runbook + deploy/cloudflared/config.yml + deploy/systemd/{grogu-mcp,
+  grogu-cloudflared}.service. No app code change. Pending (user): own a Cloudflare zone, run the tunnel
+  create/route commands, fill the env file, set Auth0 audience to the stable URL, start services.
