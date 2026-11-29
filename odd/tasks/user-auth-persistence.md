@@ -45,11 +45,12 @@ separate concerns: (1) identity/profile, (2) their portfolio, (3) their tool int
       (RS256) via jose JWKS, enforcing iss + aud, mapping to AuthInfo (clientId=sub, scopes, extra.email).
       Injectable keyResolver; unit tests sign with a local RS256 key (no network). ✓ 4 tests green. Dep: jose@6.
       CAVEAT: Auth0 access tokens usually lack `email` (only `sub`); email is optional (custom action or /userinfo).
-- [ ] T6: `src/server.ts` — mount `requireBearerAuth` before `/mcp`, expose protected-resource
-      metadata, keep it behind a feature flag (`AUTH_ENABLED`) so the server still runs unauthenticated
-      in dev when Auth0 env is absent.
-- [ ] T7: make tools user-aware in `buildServer.ts` — read `extra.authInfo`, upsert the user, persist
-      the portfolio on the portfolio tool, and log every tool call to `interactions`.
+- [x] T6: `src/server.ts` — `requireBearerAuth` + `createAuth0Verifier` behind `AUTH_ENABLED`, RFC 9728
+      `/.well-known/oauth-protected-resource` endpoint; anonymous fallback unchanged when flag off. ✓ build clean.
+      (Server entrypoint not unit-tested — app.listen; compile-checked + e2e later.)
+- [x] T7: user-aware tools in `src/mcp/userContext.ts` + `buildServer.ts` — `recordToolCall` (best-effort
+      upsert+log, never throws), all 4 tools log interactions, `mostrar_dashboard` saves the portfolio,
+      new `mi_portafolio` tool reads it. ✓ userContext.test (6) + buildServer.test (+2). 96 tests green.
 - [ ] T8: docs — README (Auth0 setup: tenant, API audience, Google connection; env vars) + the exact
       `.env`/`.env.example` lines for the user to add; e2e validation plan (Auth0 + tunnel).
 

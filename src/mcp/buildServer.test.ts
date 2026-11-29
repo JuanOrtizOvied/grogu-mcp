@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
@@ -215,6 +215,44 @@ describe('consultar_canon (injected search)', () => {
     });
     const r = await c.callTool({ name: 'consultar_canon', arguments: { consulta: 'x' } });
     expect(r.isError).toBe(true);
+    await c.close();
+  });
+});
+
+describe('mi_portafolio + anonymous persistence', () => {
+  const persistence = {
+    upsertUser: vi.fn(async () => ({ id: 'u1' })),
+    logInteraction: vi.fn(async () => undefined),
+    savePortfolio: vi.fn(async () => ({})),
+    getPortfolio: vi.fn(async () => null),
+  };
+
+  async function connect() {
+    const server = buildServer({ persistence });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), c.connect(ct)]);
+    return c;
+  }
+
+  it('registers mi_portafolio', async () => {
+    const c = await connect();
+    const { tools } = await c.listTools();
+    expect(tools.some((t) => t.name === 'mi_portafolio')).toBe(true);
+    await c.close();
+  });
+
+  it('anonymous calls keep working and never touch persistence', async () => {
+    const c = await connect();
+    const d = await c.callTool({
+      name: 'mostrar_dashboard',
+      arguments: { posiciones: [{ n: 'X', c: 'Renta variable', a: 1, g: 'EEUU', liq: 'Alta' }] },
+    });
+    expect(d.isError).toBeFalsy();
+    const m = await c.callTool({ name: 'mi_portafolio', arguments: {} });
+    expect(m.isError).toBeFalsy();
+    expect((m.content as Array<{ text?: string }>)[0].text).toContain('no está autenticado');
+    for (const fn of Object.values(persistence)) expect(fn).not.toHaveBeenCalled();
     await c.close();
   });
 });
