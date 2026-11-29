@@ -1,0 +1,75 @@
+# Feature: user-auth-persistence
+
+## Objective
+Identify every person using grogu-mcp via OAuth (Auth0), and persist, per user, three
+separate concerns: (1) identity/profile, (2) their portfolio, (3) their tool interactions.
+
+## Decisions (locked by user)
+- Auth: **OAuth**, external IdP = **Auth0**. grogu is an OAuth **Resource Server** only;
+  it validates Auth0 JWTs and never stores passwords.
+- Workflow: **ODD** (not SDD).
+- Data lives in a NEW grogu-owned Postgres (env `GROGU_DATABASE_URL`), separate from
+  boba-fett (catalog) and wan-kenobi (canon).
+
+## Verified facts (SDK + architecture)
+- Installed `@modelcontextprotocol/sdk` v1 has `server/auth`: `requireBearerAuth(...)` Express
+  middleware + `OAuthTokenVerifier` interface (`verifyAccessToken(token) => AuthInfo`).
+- On success the middleware sets `req.auth: AuthInfo` ({ token, clientId, scopes, expiresAt,
+  resource, extra }). The StreamableHTTP transport forwards it to tool handlers as
+  `extra.authInfo`.
+- Auth0 validation: verify JWT signature against Auth0 JWKS, check `iss`
+  (`https://<tenant>/`) and `aud` (Auth0 API identifier). New dep: **`jose`** (JWT/JWKS).
+- OAuth needs a public HTTPS endpoint + Claude connector doing the flow; dev via tunnel.
+  grogu must expose OAuth Protected Resource Metadata pointing to Auth0 as the AS.
+
+## Scope / Privacy
+- Portfolio = sensitive financial data: consider retention; no secrets in `interactions`.
+- `interactions` can only capture what passes through tools (tool name + sanitized args +
+  timestamp), NOT the full conversation. Set this expectation in docs.
+
+## Data model (new grogu schema; identity keyed by Auth0 sub)
+- `users`: id (uuid), oauth_sub (unique), email, display_name, timestamps. No password.
+- `portfolios`: id, user_id FK, name, timestamps; unique(user_id, name).
+- `portfolio_items`: id, portfolio_id FK, producto, ticker_isin, monto, moneda, custodio,
+  metadata jsonb (full position), created_at.
+- `interactions`: id, user_id FK (null on delete), tool, args jsonb (sanitized), created_at.
+
+## Tasks (TDD, incremental)
+- [ ] T1: `src/db/groguPool.ts` (lazy pool from GROGU_DATABASE_URL) + `src/db/grogu-schema.sql`
+      (the 4 tables) + a tiny `npm run migrate:grogu` apply script. Unit test: pool throws without env.
+- [ ] T2: `src/db/users.ts` — `upsertUser({ oauth_sub, email, display_name })` returning the user row;
+      `findUserBySub`. Unit tests (fakeExec).
+- [ ] T3: `src/db/portfolios.ts` — `savePortfolio(userId, items)` (replace items) + `getPortfolio(userId)`.
+      Unit tests.
+- [ ] T4: `src/db/interactions.ts` — `logInteraction({ userId, tool, args })` with arg sanitization
+      (drop obvious secrets). Unit tests.
+- [ ] T5: `src/auth/auth0Verifier.ts` — `OAuthTokenVerifier` validating Auth0 JWT via jose JWKS,
+      mapping claims -> AuthInfo (clientId=sub, scopes, extra.email). Injectable JWKS/verify for tests.
+      Unit tests with a locally-signed test key (no network).
+- [ ] T6: `src/server.ts` — mount `requireBearerAuth` before `/mcp`, expose protected-resource
+      metadata, keep it behind a feature flag (`AUTH_ENABLED`) so the server still runs unauthenticated
+      in dev when Auth0 env is absent.
+- [ ] T7: make tools user-aware in `buildServer.ts` — read `extra.authInfo`, upsert the user, persist
+      the portfolio on the portfolio tool, and log every tool call to `interactions`.
+- [ ] T8: docs — README (Auth0 setup: tenant, API audience, Google connection; env vars) + the exact
+      `.env`/`.env.example` lines for the user to add; e2e validation plan (Auth0 + tunnel).
+
+## Env (new)
+- `GROGU_DATABASE_URL` (grogu tables)
+- `AUTH0_ISSUER` (e.g. https://<tenant>.us.auth0.com/)
+- `AUTH0_AUDIENCE` (Auth0 API identifier = this MCP's resource)
+- `AUTH_ENABLED` (true in prod; when false/unset in dev, server runs without auth)
+
+## Verification
+- `npm run build` + `npm test` per task (unit green; no DB/network in unit tests).
+- E2E (user): create Auth0 tenant/API, set env, apply schema, run behind a tunnel, connect the
+  Claude connector, confirm identity + persistence. Not achievable without the user's Auth0 setup.
+
+## TDD
+Enabled (strict). Runner `npx vitest run`. RED before GREEN per task.
+
+## Route
+Mostly delegated-direct writers per task (2+ non-trivial files each); parent defines schema/spec and verifies.
+
+## Progress / Evidence
+- (pending)
