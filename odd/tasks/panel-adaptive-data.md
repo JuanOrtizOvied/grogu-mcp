@@ -43,4 +43,9 @@ unit-testable here; verification is build + visual. Second issue ("auto-open on 
 tracked separately — it is host-controlled MCP App presentation, pending an Apps SDK capability check.
 
 ## Progress / Evidence
-- (in progress)
+- T1 committed `cf8b3b4`; T2 committed `df254a9` (both on main). Build clean, 96 tests pass,
+  `node --check` of the panel app script OK. Amount sites all routed through `fma` (15 uses, 0 left on `fm`).
+- T1 VISUALLY CONFIRMED by the user (Activos view: classes/themes/% cartera fill with real data).
+- T2 awaiting the user's visual confirmation (monto in thousands + real returns after a server restart).
+- Open: issue 2 (MCP App not auto-opening on the right) — host-controlled presentation; needs an
+  ext-apps/Apps SDK capability check for a presentation/placement hint.
