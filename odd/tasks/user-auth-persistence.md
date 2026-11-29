@@ -35,8 +35,8 @@ separate concerns: (1) identity/profile, (2) their portfolio, (3) their tool int
 - `interactions`: id, user_id FK (null on delete), tool, args jsonb (sanitized), created_at.
 
 ## Tasks (TDD, incremental)
-- [ ] T1: `src/db/groguPool.ts` (lazy pool from GROGU_DATABASE_URL) + `src/db/grogu-schema.sql`
-      (the 4 tables) + a tiny `npm run migrate:grogu` apply script. Unit test: pool throws without env.
+- [x] T1: `src/db/groguPool.ts` (lazy pool from GROGU_DATABASE_URL) + `src/db/grogu-schema.sql`
+      (4 tables, idempotent) + `src/db/migrate-grogu.ts` with `npm run migrate:grogu`. ✓ groguPool.test green, build+66 tests.
 - [ ] T2: `src/db/users.ts` — `upsertUser({ oauth_sub, email, display_name })` returning the user row;
       `findUserBySub`. Unit tests (fakeExec).
 - [ ] T3: `src/db/portfolios.ts` — `savePortfolio(userId, items)` (replace items) + `getPortfolio(userId)`.

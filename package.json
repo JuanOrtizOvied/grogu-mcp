@@ -11,6 +11,7 @@
     "build": "tsc -p tsconfig.json && cp src/ui/panel.html dist/ui/panel.html && mkdir -p dist/excel && cp src/excel/plantilla.xlsx dist/excel/plantilla.xlsx",
     "start": "node dist/server.js",
     "preview": "tsx src/ui/preview.ts",
+    "migrate:grogu": "tsx src/db/migrate-grogu.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
