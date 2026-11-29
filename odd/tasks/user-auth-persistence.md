@@ -51,8 +51,9 @@ separate concerns: (1) identity/profile, (2) their portfolio, (3) their tool int
 - [x] T7: user-aware tools in `src/mcp/userContext.ts` + `buildServer.ts` — `recordToolCall` (best-effort
       upsert+log, never throws), all 4 tools log interactions, `mostrar_dashboard` saves the portfolio,
       new `mi_portafolio` tool reads it. ✓ userContext.test (6) + buildServer.test (+2). 96 tests green.
-- [ ] T8: docs — README (Auth0 setup: tenant, API audience, Google connection; env vars) + the exact
-      `.env`/`.env.example` lines for the user to add; e2e validation plan (Auth0 + tunnel).
+- [x] T8: README documents all new tools, env vars, the Auth0 setup steps, the protected-resource
+      endpoint, migration, and the honest limits (interaction scope, email caveat, non-transactional save).
+      `.env`/`.env.example` lines provided (user adds them; agent is permission-blocked on .env*).
 
 ## Env (new)
 - `GROGU_DATABASE_URL` (grogu tables)
@@ -72,4 +73,11 @@ Enabled (strict). Runner `npx vitest run`. RED before GREEN per task.
 Mostly delegated-direct writers per task (2+ non-trivial files each); parent defines schema/spec and verifies.
 
 ## Progress / Evidence
-- (pending)
+- All 8 tasks implemented; build clean, 96 tests green (unit only; live catalog/canon tests run if env present).
+- Verified SDK auth flow: requireBearerAuth sets req.auth -> transport forwards -> tool extra.authInfo
+  (streamableHttp.js:131, protocol.d.ts:181); registerAppTool handlers also get extra.
+- Commits: 44bb678 (doc), 2c25a5a (T1), bc079a0 (T2-T4), b757efc (T5), bd8e1ff (T6-T7), + T8 docs.
+- NOT yet e2e-validated: needs the user to (1) create a `grogu` Postgres + set GROGU_DATABASE_URL +
+  `npm run migrate:grogu`; (2) set up Auth0 (tenant, API audience, Google connection) + env + a public
+  tunnel; then connect the Claude connector and confirm identity + persistence.
+- Follow-ups: wrap savePortfolio in a transaction; optionally fetch email via /userinfo or an Auth0 action.
