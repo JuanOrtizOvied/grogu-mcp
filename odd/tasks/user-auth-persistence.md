@@ -41,9 +41,10 @@ separate concerns: (1) identity/profile, (2) their portfolio, (3) their tool int
 - [x] T3: `src/db/portfolios.ts` — `savePortfolio` (upsert portfolio → replace items; non-transactional, noted)
       + `getPortfolio`. ✓ portfolios.test green.
 - [x] T4: `src/db/interactions.ts` — `logInteraction` + `sanitizeArgs` (redacts secret-looking keys, top + 1 nested level). ✓ interactions.test green.
-- [ ] T5: `src/auth/auth0Verifier.ts` — `OAuthTokenVerifier` validating Auth0 JWT via jose JWKS,
-      mapping claims -> AuthInfo (clientId=sub, scopes, extra.email). Injectable JWKS/verify for tests.
-      Unit tests with a locally-signed test key (no network).
+- [x] T5: `src/auth/auth0Verifier.ts` — `createAuth0Verifier` (OAuthTokenVerifier) validating Auth0 JWT
+      (RS256) via jose JWKS, enforcing iss + aud, mapping to AuthInfo (clientId=sub, scopes, extra.email).
+      Injectable keyResolver; unit tests sign with a local RS256 key (no network). ✓ 4 tests green. Dep: jose@6.
+      CAVEAT: Auth0 access tokens usually lack `email` (only `sub`); email is optional (custom action or /userinfo).
 - [ ] T6: `src/server.ts` — mount `requireBearerAuth` before `/mcp`, expose protected-resource
       metadata, keep it behind a feature flag (`AUTH_ENABLED`) so the server still runs unauthenticated
       in dev when Auth0 env is absent.
