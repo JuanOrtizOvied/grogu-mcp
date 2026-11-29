@@ -11,6 +11,7 @@
     "build": "tsc -p tsconfig.json && cp src/ui/panel.html dist/ui/panel.html && mkdir -p dist/excel && cp src/excel/plantilla.xlsx dist/excel/plantilla.xlsx",
     "start": "node dist/server.js",
     "preview": "tsx src/ui/preview.ts",
+    "migrate:grogu": "tsx src/db/migrate-grogu.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -18,6 +19,7 @@
     "@modelcontextprotocol/ext-apps": "^1",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "dotenv": "^16.4.7",
+    "jose": "^6.2.18",
     "pg": "^8.13.1",
     "xlsx-populate": "^1.21.0",
     "zod": "^3.23.8"

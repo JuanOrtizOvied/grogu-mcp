@@ -13,6 +13,11 @@ import { poolExecutor } from '../db/pool.js';
 import { consultarCanon, type CanonOpts, type CanonSearchResult } from '../db/canonSearch.js';
 import { canonExecutor } from '../db/canonPool.js';
 import { embed } from '../embeddings/openai.js';
+import { groguExecutor } from '../db/groguPool.js';
+import { upsertUser } from '../db/users.js';
+import { logInteraction } from '../db/interactions.js';
+import { savePortfolio, getPortfolio } from '../db/portfolios.js';
+import { recordToolCall, mapPositionsToItems, type PersistenceDeps } from './userContext.js';
 
 /** URI of the MCP App resource that renders the portfolio panel. */
 export const DASHBOARD_UI = 'ui://grogu/dashboard';
@@ -51,12 +56,19 @@ const posicionSchema = z.object({
 export interface ServerDeps {
   buscarProducto?: (opts: BuscarOpts) => Promise<CatalogSearchResult>;
   consultarCanon?: (opts: CanonOpts) => Promise<CanonSearchResult>;
+  persistence?: PersistenceDeps;
 }
 
 export function buildServer(deps: ServerDeps = {}): McpServer {
   // Lazy wiring: importing poolExecutor never connects; getPool throws only when called.
   const buscar = deps.buscarProducto ?? ((opts: BuscarOpts) => buscarProducto(poolExecutor, opts));
   const canon = deps.consultarCanon ?? ((opts: CanonOpts) => consultarCanon(canonExecutor, (t) => embed(t), opts));
+  const persistence: PersistenceDeps = deps.persistence ?? {
+    upsertUser: (i) => upsertUser(groguExecutor, i),
+    logInteraction: (i) => logInteraction(groguExecutor, i),
+    savePortfolio: (uid, items) => savePortfolio(groguExecutor, uid, items),
+    getPortfolio: (uid) => getPortfolio(groguExecutor, uid),
+  };
   const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' });
 
   registerAppTool(
@@ -73,8 +85,16 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       },
       _meta: { ui: { resourceUri: DASHBOARD_UI } },
     },
-    async (input) => {
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'mostrar_dashboard', input);
       const view = buildPortfolioView(input);
+      if (user) {
+        try {
+          await persistence.savePortfolio(user.id, mapPositionsToItems(input.posiciones));
+        } catch (e) {
+          console.error('savePortfolio error (ignored):', e instanceof Error ? e.message : e);
+        }
+      }
       const cp = view.clasePrincipal;
       const text =
         `Panel de "${view.titulo}": ${view.cantidad} posiciones, total USD ${view.total} M. ` +
@@ -98,7 +118,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         titulo: z.string().optional(),
       },
     },
-    async (input) => {
+    async (input, extra) => {
+      await recordToolCall(persistence, extra, 'descargar_excel', input);
       try {
         const base64 = await generarExcelBase64(input.posiciones);
         const filename = 'portafolio-sabbi.xlsx';
@@ -134,7 +155,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         limite: z.number().int().positive().optional().describe('Máximo de candidatos, default 10'),
       },
     },
-    async (input) => {
+    async (input, extra) => {
+      await recordToolCall(persistence, extra, 'buscar_producto', input);
       try {
         const r = await buscar(input);
         return { content: [{ type: 'text' as const, text: r.mensaje }], structuredContent: r as unknown as Record<string, unknown> };
@@ -160,13 +182,44 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         estado: z.string().optional().describe('Filtrar por estado (p. ej. CONSENSO, TESIS_SABBI, ABIERTA)'),
       },
     },
-    async (input) => {
+    async (input, extra) => {
+      await recordToolCall(persistence, extra, 'consultar_canon', input);
       try {
         const r = await canon(input);
         return { content: [{ type: 'text' as const, text: r.mensaje }], structuredContent: r as unknown as Record<string, unknown> };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo consultar el canon: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'mi_portafolio',
+    {
+      title: 'Mi portafolio guardado',
+      description:
+        'Devuelve el último portafolio que el usuario autenticado mostró en el dashboard. ' +
+        'Requiere que el usuario haya iniciado sesión.',
+      inputSchema: {},
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'mi_portafolio', input ?? {});
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      try {
+        const saved = await persistence.getPortfolio(user.id);
+        const items = saved?.items ?? [];
+        const text = items.length
+          ? `Tu portafolio guardado tiene ${items.length} posiciones.`
+          : 'Todavía no tienes un portafolio guardado.';
+        return { content: [{ type: 'text' as const, text }], structuredContent: { items } };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo leer tu portafolio: ${msg}` }], isError: true };
       }
     },
   );
