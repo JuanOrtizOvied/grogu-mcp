@@ -64,6 +64,9 @@ Delegated-direct writer (2+ non-trivial files). Parent creates doc + verifies.
   cosine SQL / vector literal / embedder / wiring, plus `npm run build` + `npm test`.
 - Test suite: 64 passed, 1 skipped (canon live, no env). Files: canonPool.test, openai.test (4),
   canonSearch.test (6), buildServer.test (11, +2).
-- NOT yet end-to-end validated: requires user to add `WAN_KENOBI_DATABASE_URL` + `OPENAI_API_KEY`
-  to `.env`, then run the live test. Cosine ranking quality unverified until then.
-- Pending user action: add the two env vars to `.env` and `.env.example`.
+- END-TO-END VALIDATED (user added env vars). Live test green (real OpenAI + canon DB).
+  Real conceptual queries ranked coherently: "diversificación de activos" -> top ficha
+  "asset allocation explica ~90% de variabilidad" (CONSENSO); a TESIS_SABBI + conflicto=true
+  ficha surfaced correctly. "market timing" -> "oportunismo paciente / el ciclo no el calendario"
+  (CONSENSO). Cosine scores ~0.5-0.6 (normal for 3-small on paraphrases); relative order correct.
+- Done. `.env.example` updated by user (agent permission-blocked on .env*).
