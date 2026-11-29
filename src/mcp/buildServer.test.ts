@@ -271,6 +271,47 @@ describe('mostrar_dashboard series-return enrichment', () => {
   });
 });
 
+describe('mostrar_dashboard sub classification from underlying', () => {
+  async function connect(deps: ServerDeps) {
+    const server = buildServer(deps);
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), c.connect(ct)]);
+    return c;
+  }
+  const pos = { n: 'Fondo Alpha', c: 'Renta variable', a: 5, g: 'EEUU', liq: 'Alta', ret: [0.01, 0.02] };
+  const subOf = (r: { structuredContent?: unknown }) =>
+    (r.structuredContent as { posiciones: Array<{ sub?: string | null }> }).posiciones[0].sub;
+
+  it('fills sub from getLeaf when unclassified', async () => {
+    const c = await connect({ getLeaf: async () => 'pub-rv-us-large' });
+    const r = await c.callTool({ name: 'mostrar_dashboard', arguments: { posiciones: [pos] } });
+    expect(subOf(r)).toBe('pub-rv-us-large');
+    await c.close();
+  });
+
+  it('does not overwrite an already valid sub', async () => {
+    const c = await connect({ getLeaf: async () => 'pub-rv-us-large' });
+    const r = await c.callTool({
+      name: 'mostrar_dashboard',
+      arguments: { posiciones: [{ ...pos, sub: 'pub-rf-peru' }] },
+    });
+    expect(subOf(r)).toBe('pub-rf-peru');
+    await c.close();
+  });
+
+  it('still returns a normal result when getLeaf throws', async () => {
+    const c = await connect({
+      getLeaf: async () => {
+        throw new Error('db down');
+      },
+    });
+    const r = await c.callTool({ name: 'mostrar_dashboard', arguments: { posiciones: [pos] } });
+    expect(r.isError).toBeFalsy();
+    await c.close();
+  });
+});
+
 describe('mi_portafolio + anonymous persistence', () => {
   const persistence = {
     upsertUser: vi.fn(async () => ({ id: 'u1' })),

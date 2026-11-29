@@ -12,6 +12,7 @@ import { generarExcelBase64 } from '../excel/generate.js';
 import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
 import { poolExecutor } from '../db/pool.js';
 import { getSeriesReturnByName, type SeriesReturn } from '../db/seriesReturns.js';
+import { getLeafByName } from '../db/classifyProduct.js';
 import { consultarCanon, type CanonOpts, type CanonSearchResult } from '../db/canonSearch.js';
 import { canonExecutor } from '../db/canonPool.js';
 import { embed } from '../embeddings/openai.js';
@@ -78,6 +79,7 @@ export interface ServerDeps {
   consultarCanon?: (opts: CanonOpts) => Promise<CanonSearchResult>;
   persistence?: PersistenceDeps;
   getSeriesReturn?: (name: string) => Promise<SeriesReturn | null>;
+  getLeaf?: (name: string) => Promise<string | null>;
 }
 
 export function buildServer(deps: ServerDeps = {}): McpServer {
@@ -86,6 +88,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   const canon = deps.consultarCanon ?? ((opts: CanonOpts) => consultarCanon(canonExecutor, (t) => embed(t), opts));
   const getSeriesReturn =
     deps.getSeriesReturn ?? ((name: string) => getSeriesReturnByName(poolExecutor, name));
+  const getLeaf = deps.getLeaf ?? ((name: string) => getLeafByName(poolExecutor, name));
   const persistence: PersistenceDeps = deps.persistence ?? {
     upsertUser: (i) => upsertUser(groguExecutor, i),
     logInteraction: (i) => logInteraction(groguExecutor, i),
@@ -120,6 +123,14 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
             }
           } catch {
             /* best-effort: keep whatever Claude sent */
+          }
+          try {
+            if (p.sub == null || p.sub === '') {
+              const leaf = await getLeaf(p.n);
+              if (leaf) p.sub = leaf;
+            }
+          } catch {
+            /* best-effort: leave unclassified */
           }
         }),
       );
