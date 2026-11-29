@@ -4,6 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { buildServer, DASHBOARD_UI, XLSX_MIME, type ServerDeps } from './buildServer.js';
 import type { CatalogSearchResult } from '../db/catalogSearch.js';
+import type { CanonSearchResult } from '../db/canonSearch.js';
 
 /**
  * Integration test of the MCP wiring over an in-memory transport.
@@ -164,6 +165,55 @@ describe('buscar_producto (injected search)', () => {
       },
     });
     const r = await c.callTool({ name: 'buscar_producto', arguments: { consulta: 'x' } });
+    expect(r.isError).toBe(true);
+    await c.close();
+  });
+});
+
+describe('consultar_canon (injected search)', () => {
+  const canon: CanonSearchResult = {
+    consulta: 'asset allocation',
+    candidatos: [
+      {
+        content: 'texto',
+        estado: 'TESIS_SABBI',
+        conflicto_flag: true,
+        score: 0.9,
+        dominio: 'asignacion',
+        contraargumento: 'ca',
+        contradice: null,
+        aplicabilidad_peru: null,
+      },
+    ],
+    mensaje: 'Se encontraron 1 fichas.',
+  };
+
+  async function connect(deps: ServerDeps) {
+    const server = buildServer(deps);
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), c.connect(ct)]);
+    return c;
+  }
+
+  it('registers the tool and returns structuredContent', async () => {
+    const c = await connect({ consultarCanon: async () => canon });
+    const { tools } = await c.listTools();
+    expect(tools.some((t) => t.name === 'consultar_canon')).toBe(true);
+    const r = await c.callTool({ name: 'consultar_canon', arguments: { consulta: 'asset allocation' } });
+    expect(r.isError).toBeFalsy();
+    expect(r.structuredContent).toEqual(canon);
+    expect((r.content as Array<{ text?: string }>)[0].text).toBe(canon.mensaje);
+    await c.close();
+  });
+
+  it('reports isError when the search throws', async () => {
+    const c = await connect({
+      consultarCanon: async () => {
+        throw new Error('boom');
+      },
+    });
+    const r = await c.callTool({ name: 'consultar_canon', arguments: { consulta: 'x' } });
     expect(r.isError).toBe(true);
     await c.close();
   });

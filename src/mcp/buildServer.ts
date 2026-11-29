@@ -10,6 +10,9 @@ import { buildMcpAppHtml } from '../ui/panel.js';
 import { generarExcelBase64 } from '../excel/generate.js';
 import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
 import { poolExecutor } from '../db/pool.js';
+import { consultarCanon, type CanonOpts, type CanonSearchResult } from '../db/canonSearch.js';
+import { canonExecutor } from '../db/canonPool.js';
+import { embed } from '../embeddings/openai.js';
 
 /** URI of the MCP App resource that renders the portfolio panel. */
 export const DASHBOARD_UI = 'ui://grogu/dashboard';
@@ -47,11 +50,13 @@ const posicionSchema = z.object({
  */
 export interface ServerDeps {
   buscarProducto?: (opts: BuscarOpts) => Promise<CatalogSearchResult>;
+  consultarCanon?: (opts: CanonOpts) => Promise<CanonSearchResult>;
 }
 
 export function buildServer(deps: ServerDeps = {}): McpServer {
   // Lazy wiring: importing poolExecutor never connects; getPool throws only when called.
   const buscar = deps.buscarProducto ?? ((opts: BuscarOpts) => buscarProducto(poolExecutor, opts));
+  const canon = deps.consultarCanon ?? ((opts: CanonOpts) => consultarCanon(canonExecutor, (t) => embed(t), opts));
   const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' });
 
   registerAppTool(
@@ -136,6 +141,32 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo consultar el catálogo: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'consultar_canon',
+    {
+      title: 'Consultar el canon de inversión',
+      description:
+        'Búsqueda semántica sobre el canon de inversión (pensamiento curado de Sabbi). ' +
+        'Devuelve las posiciones más cercanas a la consulta con su "estado" epistémico (CONSENSO, TESIS_SABBI, ABIERTA, CONSENSO_CONDICIONADO), ' +
+        '"conflicto_flag" y "contraargumento" cuando existan. Respetá el estado: una TESIS_SABBI no es consenso. ' +
+        'Pasá la pregunta o concepto en "consulta"; opcionalmente filtrá por "estado".',
+      inputSchema: {
+        consulta: z.string().min(1).describe('Pregunta o concepto a buscar en el canon'),
+        limite: z.number().int().positive().default(5).describe('Máximo de fichas, default 5'),
+        estado: z.string().optional().describe('Filtrar por estado (p. ej. CONSENSO, TESIS_SABBI, ABIERTA)'),
+      },
+    },
+    async (input) => {
+      try {
+        const r = await canon(input);
+        return { content: [{ type: 'text' as const, text: r.mensaje }], structuredContent: r as unknown as Record<string, unknown> };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo consultar el canon: ${msg}` }], isError: true };
       }
     },
   );
