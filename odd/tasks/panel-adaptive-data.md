@@ -29,7 +29,9 @@ The panel's data layer is hardcoded to the demo taxonomy and demo scale:
       - route groupList/keyOf and the GROUP_OF call sites (temas, activos drawer) through groupOf.
       - benchmark datasets: include only when at least one present class/geo has a BENCH value.
       - `volOf` default (~0.02) for unknown classes so the base-100 series never NaNs.
-- [ ] T2: adaptive money units so small real portfolios don't show "0".
+- [x] T2: adaptive money units so small real portfolios don't show "0". (implemented; also normalizes
+      `ret` that arrives as percent (11.63 -> 0.1163) and gates the "Inversionista demo." prefix to the
+      demo. Syntax-checked + demo path identical; VISUAL verification by the user pending.)
       - a `money(vMillions)` helper: ≥1M → "USD x.x M"; else "USD n mil" (thousands).
       - apply to the Vista global KPIs/labels/insight (k-total, class/liq meter metas, insight).
 - Verify: `npm run build` + the user visually confirms in Claude that the real portfolio fills the
