@@ -37,12 +37,10 @@ separate concerns: (1) identity/profile, (2) their portfolio, (3) their tool int
 ## Tasks (TDD, incremental)
 - [x] T1: `src/db/groguPool.ts` (lazy pool from GROGU_DATABASE_URL) + `src/db/grogu-schema.sql`
       (4 tables, idempotent) + `src/db/migrate-grogu.ts` with `npm run migrate:grogu`. ✓ groguPool.test green, build+66 tests.
-- [ ] T2: `src/db/users.ts` — `upsertUser({ oauth_sub, email, display_name })` returning the user row;
-      `findUserBySub`. Unit tests (fakeExec).
-- [ ] T3: `src/db/portfolios.ts` — `savePortfolio(userId, items)` (replace items) + `getPortfolio(userId)`.
-      Unit tests.
-- [ ] T4: `src/db/interactions.ts` — `logInteraction({ userId, tool, args })` with arg sanitization
-      (drop obvious secrets). Unit tests.
+- [x] T2: `src/db/users.ts` — `upsertUser` (ON CONFLICT oauth_sub) + `findUserBySub`. ✓ users.test green.
+- [x] T3: `src/db/portfolios.ts` — `savePortfolio` (upsert portfolio → replace items; non-transactional, noted)
+      + `getPortfolio`. ✓ portfolios.test green.
+- [x] T4: `src/db/interactions.ts` — `logInteraction` + `sanitizeArgs` (redacts secret-looking keys, top + 1 nested level). ✓ interactions.test green.
 - [ ] T5: `src/auth/auth0Verifier.ts` — `OAuthTokenVerifier` validating Auth0 JWT via jose JWKS,
       mapping claims -> AuthInfo (clientId=sub, scopes, extra.email). Injectable JWKS/verify for tests.
       Unit tests with a locally-signed test key (no network).
