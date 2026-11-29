@@ -8,12 +8,15 @@ import { createAuth0Verifier } from './auth/auth0Verifier.js';
 
 // Streamable HTTP entrypoint. Every MCP message arrives as a POST to /mcp.
 // Stateless: each request gets a fresh server instance (sessionIdGenerator: undefined).
-const app = createMcpExpressApp();
-
 const PORT = Number(process.env.PORT ?? 3000);
 const AUTH_ENABLED = process.env.AUTH_ENABLED === 'true';
 const PUBLIC_URL = (process.env.PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/$/, '');
 const METADATA_PATH = '/.well-known/oauth-protected-resource';
+
+// Allow the configured public host (e.g. an HTTPS tunnel) plus localhost through the SDK's
+// DNS-rebinding Host check. The SDK compares hostnames WITHOUT ports, so use .hostname.
+const allowedHosts = [new URL(PUBLIC_URL).hostname, 'localhost', '127.0.0.1', '[::1]'];
+const app = createMcpExpressApp({ allowedHosts });
 
 const mcpHandlers: RequestHandler[] = [];
 if (AUTH_ENABLED) {
