@@ -16,6 +16,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.1180.0",
     "@modelcontextprotocol/ext-apps": "^1",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "dotenv": "^16.4.7",
