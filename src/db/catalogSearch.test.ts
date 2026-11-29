@@ -77,4 +77,14 @@ describe('buscarProducto', () => {
     expect(r.producto?.geographic_focus).toEqual(src.geographic_focus);
     expect(r.producto?.underlying).toEqual(src.underlying);
   });
+
+  it('not-found message points to consultar_taxonomia for the sub leaf', async () => {
+    const r = await buscarProducto(fakeExec([]), { consulta: 'x' });
+    expect(r.mensaje).toContain('consultar_taxonomia');
+  });
+
+  it('low-confidence message points to consultar_taxonomia for the sub leaf', async () => {
+    const r = await buscarProducto(fakeExec([row({ score: 0.8 })]), { consulta: 'x' });
+    expect(r.mensaje).toContain('consultar_taxonomia');
+  });
 });

@@ -6,6 +6,7 @@ import {
   RESOURCE_MIME_TYPE,
 } from '@modelcontextprotocol/ext-apps/server';
 import { z } from 'zod';
+import { TAXONOMY } from '../domain/taxonomy.js';
 import { buildPortfolioView } from '../domain/portfolio.js';
 import { buildMcpAppHtml, loadPanelHtml } from '../ui/panel.js';
 import { generarExcelBase64 } from '../excel/generate.js';
@@ -159,7 +160,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       title: 'Descargar Excel del portafolio',
       description:
         'Genera un archivo Excel idéntico a la plantilla oficial de Sabbi con la columna Actual% llena desde las posiciones. ' +
-        'Requiere que cada posición tenga su "sub" (subcategoría de la taxonomía). Devuelve el .xlsx en base64 para descargar.',
+        'Requiere que cada posición tenga su "sub" (subcategoría de la taxonomía). Devuelve el .xlsx en base64 para descargar. ' +
+        'Las posiciones que no están en el catálogo (clasificadas desde la web) también deben llevar un "sub" válido de la taxonomía Sabbi (usá consultar_taxonomia).',
       inputSchema: {
         posiciones: z.array(posicionSchema).min(1),
         titulo: z.string().optional(),
@@ -181,6 +183,26 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo generar el Excel: ${msg}` }], isError: true };
       }
+    },
+  );
+
+  server.registerTool(
+    'consultar_taxonomia',
+    {
+      title: 'Consultar la taxonomía Sabbi',
+      description:
+        'Devuelve las hojas válidas de la taxonomía Sabbi y sus ids, que se usan como "sub" de cada posición. ' +
+        'Úsala sobre todo al clasificar un producto encontrado en la web que no está en el catálogo.',
+      inputSchema: {},
+    },
+    async () => {
+      const text = TAXONOMY.map((l) => `${l.id} — ${l.categoria} / ${l.rubro} / ${l.sub}`).join('\n');
+      return {
+        content: [{ type: 'text' as const, text }],
+        structuredContent: {
+          leaves: TAXONOMY.map((l) => ({ id: l.id, categoria: l.categoria, rubro: l.rubro, sub: l.sub })),
+        },
+      };
     },
   );
 

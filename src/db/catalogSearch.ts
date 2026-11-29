@@ -82,9 +82,11 @@ export async function buscarProducto(exec: QueryExecutor, opts: BuscarOpts): Pro
       `Evaluá los ${candidatos.length} candidatos y, si alguno es plausiblemente el mismo producto, usá su clasificación. ` +
       `Si ninguno encaja y el nombre viene en otro idioma o abreviado (ej. "EM" → "Mercados Emergentes", "Debt" → "Deuda"), ` +
       `reintentá buscar_producto con el nombre traducido/expandido ANTES de ir a la web. ` +
-      `Solo si aun así ninguno encaja, buscá este producto en la web y clasificálo con la taxonomía.`;
+      `Solo si aun así ninguno encaja, buscá este producto en la web y clasificálo con la taxonomía.` +
+      ` Al clasificar un producto encontrado en la web, asigná a cada posición una hoja válida de la taxonomía Sabbi como su "sub": llamá a consultar_taxonomia para obtener la lista de ids de hojas válidas.`;
   } else {
-    mensaje = `Sin candidatos en el catálogo para "${consulta}". Buscá este producto en la web y clasificálo con la taxonomía.`;
+    mensaje = `Sin candidatos en el catálogo para "${consulta}". Buscá este producto en la web y clasificálo con la taxonomía.` +
+      ` Al clasificar un producto encontrado en la web, asigná a cada posición una hoja válida de la taxonomía Sabbi como su "sub": llamá a consultar_taxonomia para obtener la lista de ids de hojas válidas.`;
   }
 
   return { encontrado, umbral, consulta, score, producto, candidatos, mensaje };

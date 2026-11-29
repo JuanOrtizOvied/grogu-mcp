@@ -4,6 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { buildServer, DASHBOARD_UI, XLSX_MIME, type ServerDeps } from './buildServer.js';
 import type { CatalogSearchResult } from '../db/catalogSearch.js';
+import { TAXONOMY } from '../domain/taxonomy.js';
 import type { CanonSearchResult } from '../db/canonSearch.js';
 
 /**
@@ -346,6 +347,37 @@ describe('mi_portafolio + anonymous persistence', () => {
     expect(m.isError).toBeFalsy();
     expect((m.content as Array<{ text?: string }>)[0].text).toContain('no está autenticado');
     for (const fn of Object.values(persistence)) expect(fn).not.toHaveBeenCalled();
+    await c.close();
+  });
+});
+
+describe('consultar_taxonomia', () => {
+  async function connectDefault() {
+    const server = buildServer();
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), c.connect(ct)]);
+    return c;
+  }
+
+  it('is listed as a non-UI tool', async () => {
+    const c = await connectDefault();
+    const { tools } = await c.listTools();
+    const tool = tools.find((t) => t.name === 'consultar_taxonomia');
+    expect(tool).toBeDefined();
+    const meta = tool?._meta as { ui?: unknown } | undefined;
+    expect(meta?.ui).toBeUndefined();
+    await c.close();
+  });
+
+  it('returns every taxonomy leaf with its id', async () => {
+    const c = await connectDefault();
+    const r = await c.callTool({ name: 'consultar_taxonomia', arguments: {} });
+    const leaves = (r.structuredContent as { leaves: Array<{ id: string }> }).leaves;
+    expect(leaves).toHaveLength(TAXONOMY.length);
+    const ids = leaves.map((l) => l.id);
+    expect(ids).toContain('pub-rv-us-large');
+    expect(ids).toContain('cash-depositos-mm');
     await c.close();
   });
 });
