@@ -5,8 +5,10 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "lib": ["ES2022"],
-    "types": ["@cloudflare/workers-types"]
+    "types": ["@cloudflare/workers-types", "node"],
+    "skipLibCheck": true,
+    "rootDir": "."
   },
-  "include": ["src/worker.ts", "worker-configuration.d.ts"],
-  "exclude": []
+  "include": ["src/worker.ts", "src"],
+  "exclude": ["src/**/*.test.ts", "src/server.ts"]
 }

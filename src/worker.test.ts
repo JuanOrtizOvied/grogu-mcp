@@ -1,0 +1,102 @@
+import { describe, it, expect } from 'vitest';
+import { handleFetch, type FetchDeps } from './worker.js';
+import { buildServer } from './mcp/buildServer.js';
+
+const PUBLIC_URL = 'https://grogu.example.workers.dev';
+const ISSUER = 'https://tenant.us.auth0.com/';
+
+const baseDeps = (over: Partial<FetchDeps> = {}): FetchDeps => ({
+  authEnabled: true,
+  publicUrl: PUBLIC_URL,
+  issuer: ISSUER,
+  buildServer: () => buildServer(),
+  verifyToken: async (t) => {
+    if (t !== 'good') throw new Error('bad token');
+    return { token: t, clientId: 'c', scopes: [] };
+  },
+  ...over,
+});
+
+const initBody = JSON.stringify({
+  jsonrpc: '2.0',
+  id: 1,
+  method: 'initialize',
+  params: {
+    protocolVersion: '2025-03-26',
+    capabilities: {},
+    clientInfo: { name: 'test', version: '0.0.0' },
+  },
+});
+
+const post = (headers: Record<string, string> = {}) =>
+  new Request(`${PUBLIC_URL}/mcp`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      ...headers,
+    },
+    body: initBody,
+  });
+
+describe('handleFetch', () => {
+  it('GET /health -> 200 ok', async () => {
+    const res = await handleFetch(new Request(`${PUBLIC_URL}/health`), baseDeps());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: 'ok' });
+  });
+
+  it('serves protected resource metadata', async () => {
+    const res = await handleFetch(
+      new Request(`${PUBLIC_URL}/.well-known/oauth-protected-resource`),
+      baseDeps(),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { resource: string; authorization_servers: string[] };
+    expect(body.resource).toBe(`${PUBLIC_URL}/mcp`);
+    expect(body.authorization_servers).toContain(ISSUER);
+  });
+
+  it('GET and DELETE /mcp -> 405', async () => {
+    for (const method of ['GET', 'DELETE']) {
+      const res = await handleFetch(new Request(`${PUBLIC_URL}/mcp`, { method }), baseDeps());
+      expect(res.status).toBe(405);
+    }
+  });
+
+  it('OPTIONS /mcp -> 204', async () => {
+    const res = await handleFetch(new Request(`${PUBLIC_URL}/mcp`, { method: 'OPTIONS' }), baseDeps());
+    expect(res.status).toBe(204);
+  });
+
+  it('unknown path -> 404', async () => {
+    const res = await handleFetch(new Request(`${PUBLIC_URL}/nope`), baseDeps());
+    expect(res.status).toBe(404);
+  });
+
+  it('POST /mcp without bearer when auth on -> 401 with resource_metadata', async () => {
+    const res = await handleFetch(post(), baseDeps());
+    expect(res.status).toBe(401);
+    expect(res.headers.get('WWW-Authenticate')).toContain('resource_metadata=');
+  });
+
+  it('POST /mcp with invalid token -> 401', async () => {
+    const res = await handleFetch(post({ Authorization: 'Bearer bad' }), baseDeps());
+    expect(res.status).toBe(401);
+  });
+
+  it('POST /mcp with good token completes initialize', async () => {
+    const res = await handleFetch(post({ Authorization: 'Bearer good' }), baseDeps());
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { result: { serverInfo: unknown; protocolVersion: string } };
+    expect(body.result.serverInfo).toBeDefined();
+    expect(body.result.protocolVersion).toBeTruthy();
+  });
+
+  it('POST /mcp with auth off reaches transport without a token', async () => {
+    const res = await handleFetch(post(), baseDeps({ authEnabled: false, verifyToken: undefined }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { result: { serverInfo: unknown } };
+    expect(body.result.serverInfo).toBeDefined();
+  });
+});

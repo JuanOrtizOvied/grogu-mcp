@@ -1,87 +1,159 @@
 /**
- * Cloudflare Worker entry.
+ * Cloudflare Workers entry.
  *
- * Fronts a single Cloudflare Container that runs the grogu-mcp Node/Express server unchanged.
- * The container is a SQLite-backed Durable Object; this Worker forwards every HTTP request to it.
- * Env/secrets declared in wrangler (vars) and `wrangler secret put` are passed into the container,
- * where the Node process reads them from process.env as usual.
+ * Serves the MCP server over the SDK's Web-standard Streamable HTTP transport.
+ * Stateless: every POST /mcp gets a fresh server + transport. Postgres comes from
+ * Hyperdrive bindings on `env`. Bundled by wrangler; excluded from the Node `tsc` build.
  *
- * This file is Cloudflare-runtime code (bundled by wrangler), excluded from the Node `tsc` build.
+ * `handleFetch` is pure (everything external is injected) so it is unit-testable.
  */
-import { DurableObject } from 'cloudflare:workers';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { buildServer } from './mcp/buildServer.js';
+import { createAuth0Verifier } from './auth/auth0Verifier.js';
+import { makeExecutor } from './db/pool.js';
+import { buscarProducto } from './db/catalogSearch.js';
+import { consultarCanon } from './db/canonSearch.js';
+import { embed } from './embeddings/openai.js';
+import { getSeriesReturnByName } from './db/seriesReturns.js';
+import { getLeafByName } from './db/classifyProduct.js';
+import { upsertUser } from './db/users.js';
+import { logInteraction } from './db/interactions.js';
+import { savePortfolio, getPortfolio } from './db/portfolios.js';
 
-const CONTAINER_PORT = 8080;
-// Stop the container this long after it goes idle (cold start on the next request is ~1-3s).
-const INACTIVITY_MS = 10 * 60 * 1000;
-
-export interface Env {
-  GROGU_CONTAINER: DurableObjectNamespace<GroguContainer>;
-  // Config (wrangler [vars]) + secrets (wrangler secret put) forwarded into the container:
-  PUBLIC_URL: string;
-  AUTH_ENABLED: string;
-  DATABASE_URL: string;
-  GROGU_DATABASE_URL: string;
-  WAN_KENOBI_DATABASE_URL: string;
-  OPENAI_API_KEY: string;
-  AUTH0_ISSUER: string;
-  AUTH0_AUDIENCE: string;
+export interface FetchDeps {
+  authEnabled: boolean;
+  publicUrl: string;
+  issuer?: string;
+  buildServer: () => McpServer;
+  verifyToken?: (token: string) => Promise<unknown>;
 }
 
-export class GroguContainer extends DurableObject<Env> {
-  private readonly container: NonNullable<DurableObjectState['container']>;
+const METADATA_PATH = '/.well-known/oauth-protected-resource';
 
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
-    if (!ctx.container) throw new Error('This Durable Object was not configured with a container.');
-    this.container = ctx.container;
-    // The inactivity timeout is not restored across DO restarts; re-arm it if already running.
-    if (this.container.running) this.container.setInactivityTimeout(INACTIVITY_MS);
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+
+export async function handleFetch(request: Request, deps: FetchDeps): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  const method = request.method;
+
+  if (pathname === '/health' && method === 'GET') return json({ status: 'ok' });
+
+  if (pathname === METADATA_PATH && method === 'GET') {
+    return json({
+      resource: `${deps.publicUrl}/mcp`,
+      authorization_servers: deps.issuer ? [deps.issuer] : [],
+    });
   }
 
-  async fetch(request: Request): Promise<Response> {
-    if (!this.container.running) {
-      this.container.start({
-        // Outbound TCP so `pg` can reach the external Postgres databases (public + SSL).
-        enableInternet: true,
-        env: {
-          HOST: '0.0.0.0',
-          PORT: String(CONTAINER_PORT),
-          AUTH_ENABLED: this.env.AUTH_ENABLED ?? 'true',
-          PUBLIC_URL: this.env.PUBLIC_URL,
-          DATABASE_URL: this.env.DATABASE_URL,
-          GROGU_DATABASE_URL: this.env.GROGU_DATABASE_URL,
-          WAN_KENOBI_DATABASE_URL: this.env.WAN_KENOBI_DATABASE_URL,
-          OPENAI_API_KEY: this.env.OPENAI_API_KEY,
-          AUTH0_ISSUER: this.env.AUTH0_ISSUER,
-          AUTH0_AUDIENCE: this.env.AUTH0_AUDIENCE,
+  if (pathname === '/mcp') {
+    if (method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'POST, OPTIONS',
+          'Access-Control-Allow-Headers':
+            'Content-Type, Authorization, mcp-session-id, mcp-protocol-version',
         },
       });
-      this.container.setInactivityTimeout(INACTIVITY_MS);
     }
-    await this.waitForReady();
-    return this.container.getTcpPort(CONTAINER_PORT).fetch(request);
-  }
+    if (method !== 'POST') {
+      return json(
+        { jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null },
+        405,
+      );
+    }
 
-  /** Poll until the Node server is listening. Any HTTP response proves readiness (a 403 from the
-   * SDK Host check still means the process is up), so we don't inspect the status. */
-  private async waitForReady(): Promise<void> {
-    const port = this.container.getTcpPort(CONTAINER_PORT);
-    for (let attempt = 0; attempt < 40; attempt++) {
+    let authInfo: unknown;
+    if (deps.authEnabled) {
+      const unauthorized = () =>
+        json({ error: 'invalid_token' }, 401, {
+          'WWW-Authenticate': `Bearer resource_metadata="${deps.publicUrl}${METADATA_PATH}"`,
+        });
+      const match = /^Bearer\s+(.+)$/i.exec(request.headers.get('Authorization') ?? '');
+      if (!match || !deps.verifyToken) return unauthorized();
       try {
-        await port.fetch('http://container/health');
-        return;
+        authInfo = await deps.verifyToken(match[1]);
       } catch {
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        return unauthorized();
       }
     }
-    throw new Error('grogu-mcp container did not become ready in time.');
+
+    const server = deps.buildServer();
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+    await server.connect(transport);
+    return await transport.handleRequest(
+      request,
+      deps.authEnabled ? { authInfo: authInfo as any } : undefined,
+    );
   }
+
+  return json({ error: 'not_found' }, 404);
+}
+
+export interface HyperdriveBinding {
+  connectionString: string;
+}
+
+export interface Env {
+  HYPERDRIVE_BOBA: HyperdriveBinding;
+  HYPERDRIVE_GROGU: HyperdriveBinding;
+  HYPERDRIVE_CANON: HyperdriveBinding;
+  AUTH_ENABLED: string;
+  PUBLIC_URL: string;
+  AUTH0_ISSUER: string;
+  AUTH0_AUDIENCE: string;
+  OPENAI_API_KEY: string;
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    // Stateless MCP server -> a single shared container instance is enough.
-    const id = env.GROGU_CONTAINER.idFromName('grogu-mcp');
-    return env.GROGU_CONTAINER.get(id).fetch(request);
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const authEnabled = env.AUTH_ENABLED !== 'false';
+    const publicUrl = (env.PUBLIC_URL ?? '').replace(/\/$/, '');
+
+    const boba = makeExecutor(env.HYPERDRIVE_BOBA.connectionString);
+    const grogu = makeExecutor(env.HYPERDRIVE_GROGU.connectionString);
+    const canon = makeExecutor(env.HYPERDRIVE_CANON.connectionString);
+    const apiKey = env.OPENAI_API_KEY;
+
+    const buildWired = () =>
+      buildServer({
+        buscarProducto: (o) => buscarProducto(boba.executor, o),
+        consultarCanon: (o) => consultarCanon(canon.executor, (t) => embed(t, { apiKey }), o),
+        getSeriesReturn: (n) => getSeriesReturnByName(boba.executor, n),
+        getLeaf: (n) => getLeafByName(boba.executor, n),
+        persistence: {
+          upsertUser: (i) => upsertUser(grogu.executor, i),
+          logInteraction: (i) => logInteraction(grogu.executor, i),
+          savePortfolio: (u, items) => savePortfolio(grogu.executor, u, items),
+          getPortfolio: (u) => getPortfolio(grogu.executor, u),
+        },
+      });
+
+    const verifier = authEnabled
+      ? createAuth0Verifier({ issuer: env.AUTH0_ISSUER, audience: env.AUTH0_AUDIENCE })
+      : undefined;
+
+    try {
+      return await handleFetch(request, {
+        authEnabled,
+        publicUrl,
+        issuer: env.AUTH0_ISSUER,
+        buildServer: buildWired,
+        verifyToken: verifier ? (t) => verifier.verifyAccessToken(t) : undefined,
+      });
+    } finally {
+      ctx.waitUntil(
+        Promise.allSettled([boba.close(), grogu.close(), canon.close()]).then(() => {}),
+      );
+    }
   },
 } satisfies ExportedHandler<Env>;
