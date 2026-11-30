@@ -1,128 +1,84 @@
-# Deploying grogu-mcp to production
+# Deploying grogu-mcp to Cloudflare
 
-Architecture: the app runs on a **host** (Linux box / EC2 / VM) and a **named cloudflared tunnel**
-exposes it at a **stable HTTPS URL**. Environment variables live **on the host** (a systemd
-`EnvironmentFile`). No AWS. No Cloudflare-managed env.
+grogu-mcp runs **on Cloudflare**: a Worker (`src/worker.ts`) fronts a **Cloudflare Container** that runs
+the Node/Express server unchanged (`node dist/server.js`). Cloudflare manages the env/secrets and serves
+a native HTTPS URL. No tunnel, no separate host, no AWS.
 
-Why a *named* tunnel: the ephemeral `trycloudflare` quick tunnel gives a new URL on every restart, which
-breaks Auth0 — the API audience is bound to `PUBLIC_URL`. A named tunnel gives a fixed hostname on a
-Cloudflare zone you own.
+```
+Claude  ──HTTPS──►  Worker (src/worker.ts)  ──►  Durable Object  ──►  Container (Dockerfile: node dist/server.js)
+                                                                              └─ pg over TCP ─► your Postgres (public + SSL)
+```
+
+CI/CD is GitHub Actions: **CI** builds, type-checks the Worker and runs tests; **CD** runs `wrangler deploy`
+(builds the container image on an amd64 runner and deploys the Worker + Container) after CI passes on `main`.
 
 ## Prerequisites
-- A domain on **Cloudflare** (a zone), e.g. `yourdomain.com`. You'll use a subdomain like
-  `grogu.yourdomain.com`.
-- A Linux host with Node 20+ and `cloudflared` installed.
-- Network reachability from the host to the three Postgres databases.
+- A Cloudflare account on the **Workers Paid plan** ($5/mo — required for Containers).
+- A domain on Cloudflare (a **zone**) for a stable URL, e.g. `mcp.yourdomain.com`.
+- `wrangler` (installed as a devDependency; `npx wrangler ...`).
+- Docker available wherever the image is built (GitHub Actions `ubuntu-latest` has it; the image must be
+  **linux/amd64**, which is why production deploys run from CI, not from an arm64 Mac).
 
----
+## One-time setup
 
-## 1. Build and place the app
-On the host (or build elsewhere and copy `dist/`, `package.json`, `package-lock.json`, `node_modules/`):
+### 1. Point the config at your domain
+In `wrangler.jsonc`, set `vars.PUBLIC_URL` to `https://mcp.yourdomain.com` and add the custom-domain route:
+```jsonc
+"routes": [{ "pattern": "mcp.yourdomain.com", "custom_domain": true }]
+```
 
+### 2. Authenticate wrangler and set the secrets
+Secrets live in Cloudflare (not in the repo, not in `vars`). Set each once:
 ```bash
-git clone <repo> /opt/grogu-mcp && cd /opt/grogu-mcp
+npx wrangler login          # or use CLOUDFLARE_API_TOKEN
+npx wrangler secret put DATABASE_URL
+npx wrangler secret put GROGU_DATABASE_URL
+npx wrangler secret put WAN_KENOBI_DATABASE_URL
+npx wrangler secret put OPENAI_API_KEY
+npx wrangler secret put AUTH0_ISSUER
+npx wrangler secret put AUTH0_AUDIENCE     # = https://mcp.yourdomain.com/mcp
+```
+`PORT`, `HOST`, `AUTH_ENABLED` and `PUBLIC_URL` are injected into the container by the Worker
+(`src/worker.ts`); you don't set them as secrets.
+
+### 3. First deploy
+```bash
 npm ci
-npm run build          # compiles to dist/ and copies panel.html + plantilla.xlsx
-sudo useradd --system --no-create-home grogu   # service user (once)
-sudo chown -R grogu:grogu /opt/grogu-mcp
+npm run deploy      # = wrangler deploy  (builds the image, deploys Worker + Container)
 ```
+The first deploy can take a few minutes while the image is pushed and the container rolls out.
 
-## 2. Environment file (secrets live here, on the host)
-Create `/etc/grogu-mcp/grogu.env` (root-owned, `chmod 600`). This is the production equivalent of `.env`:
+### 4. Point Auth0 at the stable URL
+In Auth0, the **API identifier (audience)** must equal `https://mcp.yourdomain.com/mcp` (exactly
+`AUTH0_AUDIENCE`). With a stable hostname you set this once.
 
-```ini
-# Databases
-DATABASE_URL=postgres://USER:PASSWORD@HOST:5432/boba_fett
-GROGU_DATABASE_URL=postgres://USER:PASSWORD@HOST:5432/grogu
-WAN_KENOBI_DATABASE_URL=postgres://USER:PASSWORD@HOST:5432/wan_kenobi
+### 5. Connect from Claude
+Add a custom MCP connector at `https://mcp.yourdomain.com/mcp`. OAuth (DCR) runs against `PUBLIC_URL`.
 
-# OpenAI (embeddings for consultar_canon)
-OPENAI_API_KEY=sk-REPLACE_ME
+## CI/CD (GitHub Actions)
+Add two repository secrets (Settings → Secrets → Actions):
+- `CLOUDFLARE_API_TOKEN` — a token from the "Edit Cloudflare Workers" template, scoped to your account.
+- `CLOUDFLARE_ACCOUNT_ID` — your account id.
 
-# Auth0 (this server is an OAuth resource server).
-# AUTH0_AUDIENCE MUST equal ${PUBLIC_URL}/mcp and match the Auth0 API identifier.
-AUTH0_ISSUER=https://YOUR_TENANT.us.auth0.com/
-AUTH0_AUDIENCE=https://grogu.yourdomain.com/mcp
+Then every push to `main` runs **CI** (`.github/workflows/ci.yml`: build + Worker type-check + tests) and,
+on success, **CD** (`.github/workflows/cd.yml`: `wrangler deploy`). PRs run CI only.
 
-# Server / public URL
-PORT=3000
-AUTH_ENABLED=true
-PUBLIC_URL=https://grogu.yourdomain.com
-```
-
+## Verify the critical path (first deploy)
+The one thing that can't be validated offline is **egress to your Postgres**. After the first deploy, tail
+the logs and exercise a tool that hits the DB:
 ```bash
-sudo mkdir -p /etc/grogu-mcp
-sudo install -o root -g root -m 600 /dev/stdin /etc/grogu-mcp/grogu.env   # then paste, or edit the file
+npx wrangler tail
 ```
+A successful `buscar_producto` / dashboard call means the container reached your databases over TCP. A
+connection error there means the DB isn't reachable (re-check it's public + SSL, not IP-allowlisted).
 
-## 3. Create the named cloudflared tunnel
-Run as the user that will own the tunnel (these commands hit YOUR Cloudflare account):
+## Operational notes
+- **Cold starts**: the container sleeps ~10 min after it goes idle (`setInactivityTimeout` in `worker.ts`);
+  the next request pays a ~1-3s cold start. Raise the timeout to keep it warmer (max 6h) at higher cost.
+- **Ephemeral disk**: container disk resets on restart. All durable state already lives in your Postgres
+  (users, portfolios, interactions), so this is fine.
+- **Billing**: Workers Paid + per-10ms active time + egress (1 TB/mo free in NA/EU, then $0.025/GB).
+- **Rollouts aren't atomic**: a new Worker can be live briefly before the new container finishes rolling out.
 
-```bash
-cloudflared tunnel login                                  # pick your zone in the browser
-cloudflared tunnel create grogu-mcp                       # prints <TUNNEL_ID>, writes ~/.cloudflared/<TUNNEL_ID>.json
-cloudflared tunnel route dns grogu-mcp grogu.yourdomain.com
-```
-
-Move the config + credentials into place:
-
-```bash
-sudo mkdir -p /etc/cloudflared
-sudo cp deploy/cloudflared/config.yml /etc/cloudflared/config.yml
-sudo cp ~/.cloudflared/<TUNNEL_ID>.json /etc/cloudflared/<TUNNEL_ID>.json
-sudo sed -i "s/<TUNNEL_ID>/<TUNNEL_ID>/; s/grogu.YOURDOMAIN.com/grogu.yourdomain.com/" /etc/cloudflared/config.yml
-```
-
-Edit `/etc/cloudflared/config.yml` and confirm `tunnel:`, `credentials-file:` and the `hostname:` are correct
-(see `deploy/cloudflared/config.yml` in this repo for the template).
-
-## 4. Run both as services
-```bash
-sudo cp deploy/systemd/grogu-mcp.service        /etc/systemd/system/
-sudo cp deploy/systemd/grogu-cloudflared.service /etc/systemd/system/
-sudo useradd --system --no-create-home cloudflared 2>/dev/null || true
-sudo chown -R cloudflared:cloudflared /etc/cloudflared
-sudo systemctl daemon-reload
-sudo systemctl enable --now grogu-mcp
-sudo systemctl enable --now grogu-cloudflared
-```
-
-Check:
-```bash
-systemctl status grogu-mcp grogu-cloudflared
-curl -s -X GET https://grogu.yourdomain.com/mcp   # expect 405 Method not allowed (server is up)
-```
-
-> Alternative to the tunnel unit: after placing `/etc/cloudflared/config.yml`, `sudo cloudflared service install`
-> installs its own systemd service that reads the same config.
-
-## 5. Point Auth0 at the stable URL
-In the Auth0 dashboard, the **API identifier (audience)** must equal `https://grogu.yourdomain.com/mcp`
-(exactly `AUTH0_AUDIENCE`). If you previously used an ephemeral tunnel URL, update it once here; with a
-stable hostname you never touch it again. See the Auth0/DCR recipe in project memory for the full
-connector config.
-
-## 6. Connect from Claude
-Add a custom MCP connector pointing at `https://grogu.yourdomain.com/mcp`. The OAuth flow (Dynamic Client
-Registration) runs against `PUBLIC_URL`; because it's stable, the connector keeps working across restarts.
-
----
-
-## Validating first from your Mac (optional)
-The tunnel steps are identical; you just run the app with `npm start` instead of systemd:
-```bash
-npm run build
-PUBLIC_URL=https://grogu.yourdomain.com AUTH_ENABLED=true PORT=3000 \
-  DATABASE_URL=... GROGU_DATABASE_URL=... WAN_KENOBI_DATABASE_URL=... OPENAI_API_KEY=... \
-  AUTH0_ISSUER=... AUTH0_AUDIENCE=https://grogu.yourdomain.com/mcp \
-  node dist/server.js
-# in another shell:
-cloudflared tunnel --config /path/to/config.yml run grogu-mcp
-```
-
-## Updating a deploy
-```bash
-cd /opt/grogu-mcp && git pull && npm ci && npm run build
-sudo systemctl restart grogu-mcp
-```
-(The tunnel keeps running; only restart `grogu-cloudflared` if you change the tunnel config.)
+## Local development (unchanged)
+`npm run dev` still runs the server directly with `.env`; the Cloudflare layer is only for production.

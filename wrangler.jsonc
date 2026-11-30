@@ -1,0 +1,33 @@
+{
+  // grogu-mcp on Cloudflare: a Worker (src/worker.ts) fronts a Container that runs the Node server.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "grogu-mcp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-10-01",
+
+  // The container image + size. The image must build for linux/amd64 (deploy from CI, which is amd64).
+  "containers": [
+    {
+      "class_name": "GroguContainer",
+      "image": "./Dockerfile",
+      "instance_type": "basic",
+      "max_instances": 2
+    }
+  ],
+
+  // The container is owned by a SQLite-backed Durable Object.
+  "durable_objects": {
+    "bindings": [{ "name": "GROGU_CONTAINER", "class_name": "GroguContainer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GroguContainer"] }],
+
+  // Non-secret config. Secrets (DATABASE_URL, GROGU_DATABASE_URL, WAN_KENOBI_DATABASE_URL,
+  // OPENAI_API_KEY, AUTH0_ISSUER, AUTH0_AUDIENCE) are set with `wrangler secret put` (see DEPLOY.md).
+  "vars": {
+    "AUTH_ENABLED": "true",
+    "PUBLIC_URL": "https://mcp.YOURDOMAIN.com"
+  }
+
+  // Stable HTTPS URL on your Cloudflare zone (uncomment and set, or add the route in the dashboard):
+  // "routes": [{ "pattern": "mcp.YOURDOMAIN.com", "custom_domain": true }]
+}

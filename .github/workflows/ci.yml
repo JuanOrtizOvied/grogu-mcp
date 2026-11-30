@@ -16,5 +16,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      # Live DB/OpenAI tests self-skip when their env vars are absent, so no secrets are needed here.
+      # Type-check the Cloudflare Worker against generated runtime types.
+      - run: npm run typecheck:worker
+      # Live DB/OpenAI tests self-skip when their env vars are absent, so CI needs no secrets.
       - run: npm test

@@ -1,5 +1,9 @@
 # ODD feature: production-deploy
 
+> SUPERSEDED (2026-11-29) by [[cloudflare-containers-deploy]]. The user's real intent was to run ON
+> Cloudflare, not behind a tunnel. This host + cloudflared + env-on-host plan was abandoned; DEPLOY.md and
+> deploy/ were replaced. Kept for history (the AWS Secrets Manager and tunnel exploration).
+
 ## Objective
 Take grogu-mcp to production on a HOST, exposed at a STABLE public URL via a named cloudflared tunnel,
 with environment variables living ON THE HOST (no AWS, no Cloudflare-managed env). The stable URL is

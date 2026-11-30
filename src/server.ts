@@ -10,6 +10,9 @@ import { createAuth0Verifier } from './auth/auth0Verifier.js';
 // Stateless: each request gets a fresh server instance (sessionIdGenerator: undefined).
 const PORT = Number(process.env.PORT ?? 3000);
 const AUTH_ENABLED = process.env.AUTH_ENABLED === 'true';
+// Bind address: 0.0.0.0 inside a container (so the fronting Cloudflare Worker can reach it),
+// 127.0.0.1 locally. DNS-rebinding protection still comes from allowedHosts below.
+const HOST = process.env.HOST ?? '127.0.0.1';
 const PUBLIC_URL = (process.env.PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/$/, '');
 const METADATA_PATH = '/.well-known/oauth-protected-resource';
 
@@ -17,6 +20,12 @@ const METADATA_PATH = '/.well-known/oauth-protected-resource';
 // DNS-rebinding Host check. The SDK compares hostnames WITHOUT ports, so use .hostname.
 const allowedHosts = [new URL(PUBLIC_URL).hostname, 'localhost', '127.0.0.1', '[::1]'];
 const app = createMcpExpressApp({ allowedHosts });
+
+// Readiness/liveness probe. The fronting Worker polls this to know the container is up; any HTTP
+// response (even a 403 from the Host check) means the process is listening.
+app.get('/health', (_req, res) => {
+  res.status(200).json({ status: 'ok' });
+});
 
 const mcpHandlers: RequestHandler[] = [];
 if (AUTH_ENABLED) {
@@ -48,10 +57,10 @@ const notAllowed = (_req: unknown, res: { status: (c: number) => { json: (b: unk
 app.get('/mcp', notAllowed);
 app.delete('/mcp', notAllowed);
 
-app.listen(PORT, '127.0.0.1', (err?: Error) => {
+app.listen(PORT, HOST, (err?: Error) => {
   if (err) {
     console.error(err.message);
     process.exit(1);
   }
-  console.log(`grogu-mcp on http://localhost:${PORT}/mcp`);
+  console.log(`grogu-mcp on http://${HOST}:${PORT}/mcp`);
 });
