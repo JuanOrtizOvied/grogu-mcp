@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 import type { Posicion } from '../domain/portfolio.js';
+import { PANEL_HTML } from './panelHtml.generated.js';
 
 // The SABBI panel design lives in panel.html (edit the design there).
 // Its main app <script> is delimited by these markers so we can either run it
@@ -9,13 +7,9 @@ import type { Posicion } from '../domain/portfolio.js';
 const APP_START = '<!--SABBI-APP-START-->';
 const APP_END = '<!--SABBI-APP-END-->';
 
-function panelPath(): string {
-  const here = dirname(fileURLToPath(import.meta.url));
-  return resolve(here, 'panel.html');
-}
-
+/** Panel HTML, bundled at build time from panel.html (see scripts/bundle-assets.mjs). */
 export function loadPanelHtml(): string {
-  return readFileSync(panelPath(), 'utf8');
+  return PANEL_HTML;
 }
 
 interface AppParts {

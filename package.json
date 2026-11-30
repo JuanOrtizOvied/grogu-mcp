@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "tsx src/server.ts",
-    "build": "tsc -p tsconfig.json && cp src/ui/panel.html dist/ui/panel.html && mkdir -p dist/excel && cp src/excel/plantilla.xlsx dist/excel/plantilla.xlsx",
+    "build": "node scripts/bundle-assets.mjs && tsc -p tsconfig.json",
+    "assets": "node scripts/bundle-assets.mjs",
     "start": "node dist/server.js",
     "preview": "tsx src/ui/preview.ts",
     "migrate:grogu": "tsx src/db/migrate-grogu.ts",
