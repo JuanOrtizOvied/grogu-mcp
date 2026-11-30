@@ -71,7 +71,11 @@ Cloudflare/Postgres accounts.
       `localConnectionString`); keep `workers_dev`, `vars`. Update `tsconfig.worker.json` includes. Delete
       `Dockerfile` + `.dockerignore`. `package.json`: `dev` → `wrangler dev`, add `assets`, keep `deploy`.
       Checks: `npm run typecheck:worker` clean; `npx wrangler deploy --dry-run` valid.
-- [ ] **T5 — Deploy docs + close** (inline). Rewrite `DEPLOY.md` for Workers+Hyperdrive (free plan,
+- [x] **T5 — Deploy docs + close** (inline). DONE. `DEPLOY.md` rewritten for Workers Free + Hyperdrive
+      (workers.dev, 3 `wrangler hyperdrive create` incl. grogu `--caching-disabled`, 3 secrets, local dev via
+      `wrangler dev` + WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_*, `wrangler tail`, and the honest 10ms-CPU
+      caveat on the Excel download). SUPERSEDED banner on cloudflare-containers-deploy.md; cd.yml comment
+      updated (Workers deploy, no container). Rewrite `DEPLOY.md` for Workers+Hyperdrive (free plan,
       workers.dev, 3 `wrangler hyperdrive create` incl. grogu `--caching-disabled`, secrets, GitHub CI/CD,
       `wrangler tail` to verify DB). Add SUPERSEDED banner to `cloudflare-containers-deploy.md`. Update Engram.
       Checks: docs consistent with final config; CI/CD workflows reviewed.
@@ -88,4 +92,11 @@ pattern for this repo). Delivery: ask-on-risk; forecast ~500-700 authored lines 
 module + handler + tests) — will note if a slice is warranted. TDD strict, vitest.
 
 ## Progress
-- (pending) T1 … T5.
+- DONE (2026-11-30). T1 3fb2555 · T2 1b358a4 · T3 acc4fc3 · T4 9bbd1c9 · T5 (this commit). Branch
+  feat/cloudflare-workers-migration. Final verification: `npm run build` clean, `npm run typecheck:worker`
+  clean, 134 tests green, `wrangler deploy --dry-run` valid (588 KiB gzip, 3 Hyperdrive bindings).
+- Unvalidated offline (user, on first real deploy): Worker→Postgres egress via Hyperdrive, and whether
+  the Excel download stays under the 10 ms Free-plan CPU budget (watch for Error 1102 via `wrangler tail`).
+- Follow-up (optional): memoize the Auth0 verifier per isolate (JWKS refetch per authenticated request).
+- User one-time setup: workers.dev subdomain + PUBLIC_URL; 3 `wrangler hyperdrive create` → paste ids;
+  3 secrets; GitHub CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID; first `npm run deploy`; Auth0 audience.
