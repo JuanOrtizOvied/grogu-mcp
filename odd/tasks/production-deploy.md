@@ -31,6 +31,17 @@ Note: AUTH0_AUDIENCE and the Auth0 API identifier must equal `${PUBLIC_URL}/mcp`
       runbook: build, env file, tunnel, run both as services, AUTH_ENABLED=true, PUBLIC_URL=<stable>,
       Auth0 audience = `<stable>/mcp`, plus a Mac/local validation note.
 
+## Part C — CI/CD (GitHub Actions)
+- [x] C1: `.github/workflows/ci.yml` — on push to main + PRs: Node 20, `npm ci`, `npm run build`,
+      `npm test`. Live DB/OpenAI tests self-skip (describe.skip) without their env vars, so CI needs no
+      secrets.
+- [ ] C2: `.github/workflows/cd.yml` — deploy on merge to main. Mechanism PENDING user decision: the
+      prod host sits behind the cloudflared tunnel (no public SSH by default). Options: (A) a self-hosted
+      GitHub Actions runner ON the host (job runs locally: pull/build/restart; no inbound access needed);
+      (B) SSH from a GitHub-hosted runner THROUGH Cloudflare Access (`cloudflared access ssh` + a
+      Cloudflare service token in GitHub Secrets). Default: prod secrets stay in the host env file, not in
+      GitHub (GitHub only triggers build+restart).
+
 ## Prerequisite (user)
 A domain on Cloudflare (a zone) to host the stable hostname, e.g. `grogu.<yourdomain>.com`. A named
 tunnel routes DNS on that zone; the quick trycloudflare tunnel can't give a stable name.
