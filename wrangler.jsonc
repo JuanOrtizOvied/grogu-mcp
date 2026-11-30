@@ -21,13 +21,19 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GroguContainer"] }],
 
+  // Free *.workers.dev URL (no custom domain needed to start). Keep this on.
+  "workers_dev": true,
+
   // Non-secret config. Secrets (DATABASE_URL, GROGU_DATABASE_URL, WAN_KENOBI_DATABASE_URL,
   // OPENAI_API_KEY, AUTH0_ISSUER, AUTH0_AUDIENCE) are set with `wrangler secret put` (see DEPLOY.md).
+  // PUBLIC_URL must equal the live URL: https://grogu-mcp.<your-subdomain>.workers.dev
+  // (first deploy prints it). AUTH0_AUDIENCE and the Auth0 API identifier = PUBLIC_URL + "/mcp".
   "vars": {
     "AUTH_ENABLED": "true",
-    "PUBLIC_URL": "https://mcp.YOURDOMAIN.com"
+    "PUBLIC_URL": "https://grogu-mcp.YOUR-SUBDOMAIN.workers.dev"
   }
 
-  // Stable HTTPS URL on your Cloudflare zone (uncomment and set, or add the route in the dashboard):
+  // Later, a custom domain (needs a Cloudflare zone): set workers_dev false, uncomment this,
+  // update PUBLIC_URL + the Auth0 audience to match.
   // "routes": [{ "pattern": "mcp.YOURDOMAIN.com", "custom_domain": true }]
 }

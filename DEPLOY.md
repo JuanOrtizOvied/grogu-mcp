@@ -14,18 +14,21 @@ CI/CD is GitHub Actions: **CI** builds, type-checks the Worker and runs tests; *
 
 ## Prerequisites
 - A Cloudflare account on the **Workers Paid plan** ($5/mo — required for Containers).
-- A domain on Cloudflare (a **zone**) for a stable URL, e.g. `mcp.yourdomain.com`.
+- No custom domain needed to start: the Worker gets a free `*.workers.dev` URL
+  (`https://grogu-mcp.<your-subdomain>.workers.dev`). A custom domain can be added later (see the end).
 - `wrangler` (installed as a devDependency; `npx wrangler ...`).
 - Docker available wherever the image is built (GitHub Actions `ubuntu-latest` has it; the image must be
   **linux/amd64**, which is why production deploys run from CI, not from an arm64 Mac).
 
 ## One-time setup
 
-### 1. Point the config at your domain
-In `wrangler.jsonc`, set `vars.PUBLIC_URL` to `https://mcp.yourdomain.com` and add the custom-domain route:
-```jsonc
-"routes": [{ "pattern": "mcp.yourdomain.com", "custom_domain": true }]
-```
+### 1. Register your workers.dev subdomain and set PUBLIC_URL
+If you haven't picked a `workers.dev` subdomain yet, choose one once in the Cloudflare dashboard
+(Workers & Pages → your subdomain). Your Worker's URL will be `https://grogu-mcp.<your-subdomain>.workers.dev`.
+
+In `wrangler.jsonc`, set `vars.PUBLIC_URL` to that exact URL (replace `YOUR-SUBDOMAIN`). The first
+`wrangler deploy` also prints the live URL, so you can deploy once, copy it, set `PUBLIC_URL`, and deploy
+again.
 
 ### 2. Authenticate wrangler and set the secrets
 Secrets live in Cloudflare (not in the repo, not in `vars`). Set each once:
@@ -36,7 +39,7 @@ npx wrangler secret put GROGU_DATABASE_URL
 npx wrangler secret put WAN_KENOBI_DATABASE_URL
 npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put AUTH0_ISSUER
-npx wrangler secret put AUTH0_AUDIENCE     # = https://mcp.yourdomain.com/mcp
+npx wrangler secret put AUTH0_AUDIENCE     # = https://grogu-mcp.<your-subdomain>.workers.dev/mcp
 ```
 `PORT`, `HOST`, `AUTH_ENABLED` and `PUBLIC_URL` are injected into the container by the Worker
 (`src/worker.ts`); you don't set them as secrets.
@@ -49,11 +52,12 @@ npm run deploy      # = wrangler deploy  (builds the image, deploys Worker + Con
 The first deploy can take a few minutes while the image is pushed and the container rolls out.
 
 ### 4. Point Auth0 at the stable URL
-In Auth0, the **API identifier (audience)** must equal `https://mcp.yourdomain.com/mcp` (exactly
-`AUTH0_AUDIENCE`). With a stable hostname you set this once.
+In Auth0, the **API identifier (audience)** must equal `https://grogu-mcp.<your-subdomain>.workers.dev/mcp`
+(exactly `AUTH0_AUDIENCE`). The `workers.dev` URL is stable, so you set this once.
 
 ### 5. Connect from Claude
-Add a custom MCP connector at `https://mcp.yourdomain.com/mcp`. OAuth (DCR) runs against `PUBLIC_URL`.
+Add a custom MCP connector at `https://grogu-mcp.<your-subdomain>.workers.dev/mcp`. OAuth (DCR) runs
+against `PUBLIC_URL`.
 
 ## CI/CD (GitHub Actions)
 Add two repository secrets (Settings → Secrets → Actions):
@@ -79,6 +83,13 @@ connection error there means the DB isn't reachable (re-check it's public + SSL,
   (users, portfolios, interactions), so this is fine.
 - **Billing**: Workers Paid + per-10ms active time + egress (1 TB/mo free in NA/EU, then $0.025/GB).
 - **Rollouts aren't atomic**: a new Worker can be live briefly before the new container finishes rolling out.
+
+## Later: switch to a custom domain
+When you own a Cloudflare zone, point a hostname (e.g. `mcp.yourdomain.com`) at the Worker:
+1. In `wrangler.jsonc`, set `"workers_dev": false` and uncomment the `routes` line with your hostname.
+2. Update `vars.PUBLIC_URL` to `https://mcp.yourdomain.com`.
+3. Re-set the `AUTH0_AUDIENCE` secret and the Auth0 API identifier to `https://mcp.yourdomain.com/mcp`.
+4. `npm run deploy` and update the Claude connector URL.
 
 ## Local development (unchanged)
 `npm run dev` still runs the server directly with `.env`; the Cloudflare layer is only for production.
