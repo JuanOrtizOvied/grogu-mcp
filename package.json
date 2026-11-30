@@ -7,10 +7,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "tsx src/server.ts",
+    "dev": "wrangler dev",
     "build": "node scripts/bundle-assets.mjs && tsc -p tsconfig.json",
     "assets": "node scripts/bundle-assets.mjs",
-    "start": "node dist/server.js",
     "preview": "tsx src/ui/preview.ts",
     "migrate:grogu": "tsx src/db/migrate-grogu.ts",
     "test": "vitest run",

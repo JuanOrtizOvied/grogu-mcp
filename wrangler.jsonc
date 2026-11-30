@@ -1,33 +1,34 @@
 {
-  // grogu-mcp on Cloudflare: a Worker (src/worker.ts) fronts a Container that runs the Node server.
+  // grogu-mcp on Cloudflare Workers (Free plan): src/worker.ts serves the MCP server over the
+  // SDK's Web-standard Streamable HTTP transport; Postgres is reached via Hyperdrive.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "grogu-mcp",
   "main": "src/worker.ts",
   "compatibility_date": "2025-10-01",
 
-  // The container image + size. The image must build for linux/amd64 (deploy from CI, which is amd64).
-  "containers": [
-    {
-      "class_name": "GroguContainer",
-      "image": "./Dockerfile",
-      "instance_type": "basic",
-      "max_instances": 2
-    }
-  ],
+  // Required so the Node Postgres driver (pg) and node:crypto/Buffer work in the Worker runtime.
+  "compatibility_flags": ["nodejs_compat"],
 
-  // The container is owned by a SQLite-backed Durable Object.
-  "durable_objects": {
-    "bindings": [{ "name": "GROGU_CONTAINER", "class_name": "GroguContainer" }]
-  },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GroguContainer"] }],
-
-  // Free *.workers.dev URL (no custom domain needed to start). Keep this on.
+  // Free *.workers.dev URL (no custom domain needed to start).
   "workers_dev": true,
 
-  // Non-secret config. Secrets (DATABASE_URL, GROGU_DATABASE_URL, WAN_KENOBI_DATABASE_URL,
-  // OPENAI_API_KEY, AUTH0_ISSUER, AUTH0_AUDIENCE) are set with `wrangler secret put` (see DEPLOY.md).
-  // PUBLIC_URL must equal the live URL: https://grogu-mcp.<your-subdomain>.workers.dev
-  // (first deploy prints it). AUTH0_AUDIENCE and the Auth0 API identifier = PUBLIC_URL + "/mcp".
+  // One Hyperdrive config per external Postgres. Create each with:
+  //   npx wrangler hyperdrive create grogu-boba  --connection-string="postgres://…boba-fett…"
+  //   npx wrangler hyperdrive create grogu-grogu --connection-string="postgres://…grogu…" --caching-disabled
+  //   npx wrangler hyperdrive create grogu-canon --connection-string="postgres://…wan-kenobi…"
+  // then paste the printed `id` below. grogu-grogu uses --caching-disabled because the app reads
+  // back what it just wrote (savePortfolio → getPortfolio). See DEPLOY.md.
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE_BOBA", "id": "REPLACE_WITH_grogu-boba_HYPERDRIVE_ID" },
+    { "binding": "HYPERDRIVE_GROGU", "id": "REPLACE_WITH_grogu-grogu_HYPERDRIVE_ID" },
+    { "binding": "HYPERDRIVE_CANON", "id": "REPLACE_WITH_grogu-canon_HYPERDRIVE_ID" }
+  ],
+
+  // Non-secret config. Secrets (OPENAI_API_KEY, AUTH0_ISSUER, AUTH0_AUDIENCE) are set with
+  // `wrangler secret put` (see DEPLOY.md). The DB connection strings live inside the Hyperdrive
+  // configs above, not as secrets. PUBLIC_URL must equal the live URL
+  // https://grogu-mcp.<your-subdomain>.workers.dev (first deploy prints it); AUTH0_AUDIENCE and the
+  // Auth0 API identifier = PUBLIC_URL + "/mcp".
   "vars": {
     "AUTH_ENABLED": "true",
     "PUBLIC_URL": "https://grogu-mcp.YOUR-SUBDOMAIN.workers.dev"

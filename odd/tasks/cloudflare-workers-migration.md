@@ -52,14 +52,21 @@ Cloudflare/Postgres accounts.
       `makeExecutor(connectionString, opts?)` to `src/db/pool.ts` returning a `{ executor, close }` built
       from a per-request `pg.Pool` (keep existing `process.env`-based exports for tests/local). Checks:
       `npm run build` + tests green; typecheck.
-- [ ] **T3 — Worker entrypoint** (delegated writer, TDD). Rewrite `src/worker.ts` as a `fetch` handler with a
+- [x] **T3 — Worker entrypoint** (delegated writer, TDD). DONE, commit acc4fc3. 9 new tests (health,
+      metadata, 405/404/OPTIONS, 401 missing/bad token, initialize round-trip auth on/off); 134 total green;
+      `tsc -p tsconfig.worker.json` clean. Follow-up noted: memoize the Auth0 verifier per isolate (currently
+      rebuilt per request → JWKS refetch each authenticated call). Rewrite `src/worker.ts` as a `fetch` handler with a
       pure, testable `handleFetch(request, env, ctx, deps)`: routes `GET /health`,
       `GET /.well-known/oauth-protected-resource` (when auth on), `POST /mcp` (jose verify → fresh
       `buildServer` wired to Hyperdrive-`env` executors → `WebStandardStreamableHTTPServerTransport`),
       405 on `GET|DELETE /mcp`; `ctx.waitUntil(pool.end())` cleanup. Delete the Container DO code.
       Checks (vitest, injected deps, no real DB/network): health 200; metadata JSON; POST without token → 401
       + WWW-Authenticate; POST with a stubbed-valid verifier reaches the transport; GET/DELETE /mcp → 405.
-- [ ] **T4 — Cloudflare config** (inline). `wrangler.jsonc`: remove `containers`/`durable_objects`/`migrations`;
+- [x] **T4 — Cloudflare config** (inline). DONE. `wrangler.jsonc` rewritten (nodejs_compat + 3 hyperdrive
+      bindings + workers_dev + vars; container/DO removed); deleted Dockerfile, .dockerignore, src/server.ts;
+      `dev`→`wrangler dev`, removed `start`. Verified: build clean, typecheck:worker clean, 134 tests green,
+      `wrangler deploy --dry-run` valid (Worker bundled 588 KiB gzip, 3 Hyperdrive bindings recognized).
+      `wrangler.jsonc`: remove `containers`/`durable_objects`/`migrations`;
       add `compatibility_flags: ["nodejs_compat"]` and `hyperdrive` array (3 bindings, placeholder ids +
       `localConnectionString`); keep `workers_dev`, `vars`. Update `tsconfig.worker.json` includes. Delete
       `Dockerfile` + `.dockerignore`. `package.json`: `dev` → `wrangler dev`, add `assets`, keep `deploy`.
