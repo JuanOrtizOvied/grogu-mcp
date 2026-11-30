@@ -39,7 +39,9 @@ tool behavior, taxonomy, panel UI, auth semantics, or DB queries. Do NOT run any
 Cloudflare/Postgres accounts.
 
 ## Tasks
-- [ ] **T1 — fs-free bundled assets** (delegated writer, TDD). Add `scripts/bundle-assets.*` + `npm run assets`
+- [x] **T1 — fs-free bundled assets** (delegated writer, TDD). DONE, commit 3fb2555. 123/123 tests green;
+      build regenerates assets deterministically; 4 new tests assert no fs/import.meta.url in generate.ts/panel.ts
+      and that `DASHBOARD_UI` == `ui://grogu/dashboard-` + sha1(PANEL_HTML)[0:10]. Add `scripts/bundle-assets.*` + `npm run assets`
       that regenerates `src/ui/panelHtml.generated.ts` (export the panel HTML string) and
       `src/excel/plantillaBase64.generated.ts` (export the template as base64). Switch `loadPanelHtml()` and
       `src/excel/generate.ts` to use the bundled modules (`XlsxPopulate.fromDataAsync(bytes)`), removing
