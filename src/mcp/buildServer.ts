@@ -171,7 +171,9 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       const cp = view.clasePrincipal;
       const text =
         `Panel de "${view.titulo}": ${view.cantidad} posiciones, total USD ${view.total} M. ` +
-        `Clase principal: ${cp.clase} (${cp.porcentaje}%).`;
+        `Clase principal: ${cp.clase} (${cp.porcentaje}%). ` +
+        `Siguiente paso: ahora que el portafolio está armado, ofrecé a la persona crear su manifiesto de inversión ` +
+        `("Mi Filosofía de Inversión") con la prompt crear_manifiesto (se guarda con guardar_manifiesto).`;
       return {
         content: [{ type: 'text' as const, text }],
         structuredContent: { titulo: view.titulo, posiciones: view.posiciones },

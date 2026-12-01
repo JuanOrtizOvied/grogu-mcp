@@ -56,6 +56,21 @@ describe('buildServer (MCP wiring)', () => {
     expect(Array.isArray(result.content)).toBe(true);
   });
 
+  it('mostrar_dashboard text invites creating the manifesto next', async () => {
+    const result = await client.callTool({
+      name: 'mostrar_dashboard',
+      arguments: {
+        titulo: 'Test',
+        posiciones: [{ n: 'NVIDIA', c: 'Renta variable', a: 600, g: 'EEUU', liq: 'Baja' }],
+      },
+    });
+    const texts = (result.content as Array<{ type: string; text?: string }>)
+      .filter((c) => c.type === 'text')
+      .map((c) => c.text ?? '')
+      .join(' ');
+    expect(texts).toContain('crear_manifiesto');
+  });
+
   it('lists descargar_excel as a plain (non-UI) tool', async () => {
     const { tools } = await client.listTools();
     const tool = tools.find((t) => t.name === 'descargar_excel');
