@@ -19,9 +19,9 @@
   // then paste the printed `id` below. grogu-grogu uses --caching-disabled because the app reads
   // back what it just wrote (savePortfolio → getPortfolio). See DEPLOY.md.
   "hyperdrive": [
-    { "binding": "HYPERDRIVE_BOBA", "id": "REPLACE_WITH_grogu-boba_HYPERDRIVE_ID" },
-    { "binding": "HYPERDRIVE_GROGU", "id": "REPLACE_WITH_grogu-grogu_HYPERDRIVE_ID" },
-    { "binding": "HYPERDRIVE_CANON", "id": "REPLACE_WITH_grogu-canon_HYPERDRIVE_ID" }
+    { "binding": "HYPERDRIVE_BOBA", "id": "ce56b943ccd6419d966c9d4c022b67bd" },
+    { "binding": "HYPERDRIVE_GROGU", "id": "ded679ddbccc4612acdad3d8e0c84909" },
+    { "binding": "HYPERDRIVE_CANON", "id": "bee41647bd1c4d61bfe21efaae6985f9" }
   ],
 
   // Non-secret config. Secrets (OPENAI_API_KEY, AUTH0_ISSUER, AUTH0_AUDIENCE) are set with
@@ -31,7 +31,7 @@
   // Auth0 API identifier = PUBLIC_URL + "/mcp".
   "vars": {
     "AUTH_ENABLED": "true",
-    "PUBLIC_URL": "https://grogu-mcp.YOUR-SUBDOMAIN.workers.dev"
+    "PUBLIC_URL": "https://grogu-mcp.sabbi-tecnologia.workers.dev"
   }
 
   // Later, a custom domain (needs a Cloudflare zone): set workers_dev false, uncomment this,
