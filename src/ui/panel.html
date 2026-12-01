@@ -563,7 +563,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   <!-- VISTA GLOBAL -->
   <section id="view-global">
     <div class="kpis">
-      <div class="s-card kpi"><span class="s-stat__l">Patrimonio total</span><span class="s-stat__v s-num" id="k-total"></span><span class="note">USD millones</span></div>
+      <div class="s-card kpi"><span class="s-stat__l">Patrimonio total</span><span class="s-stat__v s-num" id="k-total"></span><span class="note">USD</span></div>
       <div class="s-card kpi"><span class="s-stat__l">Horizonte de inversión</span><span class="s-stat__v s-num" id="k-liq"></span><span class="note" id="k-liq-n"></span><button class="s-btn s-btn--secondary s-btn--sm info-btn" id="hz-info" type="button" aria-haspopup="dialog" style="align-self: flex-start; margin-top: 6px"><span class="info-badge">i</span>Cómo se calculó</button></div>
       <div class="s-card kpi"><span class="s-stat__l">Retorno esperado</span><span class="s-stat__v s-num" id="k-ret"></span><span class="note">Ponderado, solo activos con rango</span></div>
       <div class="s-card s-card--forest kpi"><span class="s-stat__l" style="color: var(--text-on-dark-muted)">Costo anual total</span><span class="s-stat__v s-num" id="k-cost" style="color: var(--sabbi-lime)"></span><span class="note" style="color: var(--text-on-dark-muted)">Gestión y custodia, % del patrimonio</span></div>
@@ -688,7 +688,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
         <div class="card-h"><h2>Dónde está tu dinero</h2><span class="s-caption">Toca un custodio para ver por qué está ahí</span></div>
         <div class="s-table-wrap table-scroll">
           <table class="s-table">
-            <thead><tr><th>Custodio</th><th class="num">Monto (USD M)</th><th class="num">% cartera</th><th class="num">Posiciones</th><th class="num">Custodia anual (USD mil)</th></tr></thead>
+            <thead><tr><th>Custodio</th><th class="num">Monto (USD M)</th><th class="num">% cartera</th><th class="num">Posiciones</th><th class="num">Custodia anual (USD)</th></tr></thead>
             <tbody id="cust-body"></tbody>
           </table>
         </div>
@@ -730,19 +730,19 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       <button class="s-btn s-btn--secondary s-btn--sm info-btn" id="cm-info" type="button" aria-haspopup="dialog"><span class="info-badge">i</span>Qué significa cada comisión</button>
     </div>
     <div class="kpis">
-      <div class="s-card kpi"><span class="s-stat__l">Comisión de gestión</span><span class="s-stat__v s-num" id="cm-ter"></span><span class="note">USD mil al año</span></div>
-      <div class="s-card kpi"><span class="s-stat__l">Custodia</span><span class="s-stat__v s-num" id="cm-cus"></span><span class="note">USD mil al año</span></div>
+      <div class="s-card kpi"><span class="s-stat__l">Comisión de gestión</span><span class="s-stat__v s-num" id="cm-ter"></span><span class="note">USD al año</span></div>
+      <div class="s-card kpi"><span class="s-stat__l">Custodia</span><span class="s-stat__v s-num" id="cm-cus"></span><span class="note">USD al año</span></div>
       <div class="s-card kpi"><span class="s-stat__l">Total anual</span><span class="s-stat__v s-num" id="cm-tot"></span><span class="note" id="cm-tot-pct"></span></div>
       <div class="s-card s-card--forest kpi"><span class="s-stat__l" style="color: var(--text-on-dark-muted)">Mayor costo</span><span class="s-stat__v s-num" id="cm-top-v" style="color: var(--sabbi-lime)"></span><span class="note" id="cm-top-n" style="color: var(--text-on-dark-muted)"></span></div>
     </div>
 
     <div class="grid2">
       <div class="s-card">
-        <div class="card-h"><h2>Costo por grupo</h2><span class="s-caption">USD millones al año</span></div>
+        <div class="card-h"><h2>Costo por grupo</h2><span class="s-caption">USD al año</span></div>
         <div class="chart-box"><canvas id="c-com-grupo" aria-label="Costo por grupo"></canvas></div>
       </div>
       <div class="s-card">
-        <div class="card-h"><h2>Los 10 instrumentos más caros</h2><span class="s-caption">USD mil al año</span></div>
+        <div class="card-h"><h2>Los 10 instrumentos más caros</h2><span class="s-caption">USD al año</span></div>
         <div class="chart-box" style="height: 320px"><canvas id="c-com-top" aria-label="Instrumentos más caros"></canvas></div>
       </div>
     </div>
@@ -751,7 +751,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       <div class="card-h"><h2>Detalle de comisiones por instrumento</h2><span class="s-caption">Ordenado por costo anual</span></div>
       <div class="s-table-wrap table-scroll">
         <table class="s-table">
-          <thead><tr><th>Instrumento</th><th>Grupo</th><th>Custodio</th><th class="num">Monto (USD M)</th><th class="num">Gestión</th><th class="num">Custodia</th><th class="num">Costo anual (USD mil)</th></tr></thead>
+          <thead><tr><th>Instrumento</th><th>Grupo</th><th>Custodio</th><th class="num">Monto (USD M)</th><th class="num">Gestión</th><th class="num">Custodia</th><th class="num">Costo anual (USD)</th></tr></thead>
           <tbody id="cm-body"></tbody>
         </table>
       </div>
@@ -917,8 +917,8 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     return con.reduce(function (s, p) { return s + p.a * (p.ret[0] + p.ret[1]) / 2; }, 0) / sumA(con);
   }
   function retTextOf(list) { var r = retOf(list); return r === null ? "Precio de mercado" : fp(r, 2); }
-  function costTer(p) { return p.a * p.ter * 1000; }       // USD mil al año
-  function costCus(p) { return p.a * p.cus * 1000; }       // USD mil al año
+  function costTer(p) { return p.a * p.ter * 1e6; }       // USD al año (completo)
+  function costCus(p) { return p.a * p.cus * 1e6; }       // USD al año (completo)
   function costTot(p) { return costTer(p) + costCus(p); }
   function groupList(g) { return POS.filter(function (p) { return groupOf(p.c) === g; }); }
   function keyOf(p) { return groupOf(p.c) + "|" + (p.mk || "") + "|" + (p.t || ""); }
@@ -989,8 +989,6 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     }
     ch.update();
   }
-  var fmtM = function (v) { return fm(v, 0) + " M"; };
-  var fmtMil = function (v) { return fm(v, 0) + " mil"; };
   var fmtB = function (v) { return v.toFixed(1); };
   var fmtPct = function (v) { return fp(v, 1); };
   var pctOfTotal = function (v) { return fp(v / TOTAL, 1); };
@@ -1041,16 +1039,15 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   var HAS_BENCH_CLASE = CLASES.some(function (c) { return BENCH_CLASE[c] !== undefined; });
   var HAS_BENCH_GEO = GEO.some(function (g) { return BENCH_GEO[g] !== undefined; });
 
-  // Montos SIEMPRE en miles (directiva: nada en millones). `a` viene en millones -> x1000.
-  var SCALE = 1000;
-  var UNIT = "mil";
-  function fma(vM, d) { return fm(vM * SCALE, d === undefined ? 0 : d); }
+  // Montos en USD completo (directiva: sin unidades de miles/millones). `a` viene en millones -> x1e6.
+  var SCALE = 1e6;
+  function fma(vM, d) { return fm(vM * SCALE, d === undefined ? 2 : d); }
   // Normalizar retornos que llegan como porcentaje (12) en vez de fracción (0.12).
   POS.forEach(function (p) { if (p.ret) p.ret = p.ret.map(function (r) { return Math.abs(r) >= 1 ? r / 100 : r; }); });
-  document.querySelectorAll("th").forEach(function (el) { el.textContent = el.textContent.replace("(USD M)", "(USD mil)"); });
+  document.querySelectorAll("th").forEach(function (el) { el.textContent = el.textContent.replace("(USD M)", "(USD)"); });
   (function () {
     var __kt = document.getElementById("k-total");
-    if (__kt && __kt.nextElementSibling) __kt.nextElementSibling.textContent = "USD miles";
+    if (__kt && __kt.nextElementSibling) __kt.nextElementSibling.textContent = "USD";
   })();
 
   // ---------- Vista global ----------
@@ -1062,12 +1059,12 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   var cli = document.getElementById("list-clase");
   CLASES.forEach(function (c) {
     var n = POS.filter(function (p) { return p.c === c; }).length;
-    cli.appendChild(meterRow(c, "USD " + fma(clase[c]) + " " + UNIT + " · " + n + (n === 1 ? " posición" : " posiciones"), fp(clase[c] / TOTAL), clase[c] / TOTAL, function () { goActivos({ clase: c }); }));
+    cli.appendChild(meterRow(c, "USD " + fma(clase[c]) + " · " + n + (n === 1 ? " posición" : " posiciones"), fp(clase[c] / TOTAL), clase[c] / TOTAL, function () { goActivos({ clase: c }); }));
   });
   var lil = document.getElementById("list-liq");
   LIQ.forEach(function (l) {
     var n = POS.filter(function (p) { return p.liq === l; }).length;
-    lil.appendChild(meterRow(LIQ_LABEL[l], "USD " + fma(liqSum[l]) + " " + UNIT + " · " + n + (n === 1 ? " posición" : " posiciones"), fp(liqSum[l] / TOTAL), liqSum[l] / TOTAL, function () { goActivos({ liq: l }); }));
+    lil.appendChild(meterRow(LIQ_LABEL[l], "USD " + fma(liqSum[l]) + " · " + n + (n === 1 ? " posición" : " posiciones"), fp(liqSum[l] / TOTAL), liqSum[l] / TOTAL, function () { goActivos({ liq: l }); }));
   });
 
   var costAll = POS.reduce(function (s, p) { return s + costTot(p); }, 0);
@@ -1083,13 +1080,13 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   document.getElementById("k-liq-n").textContent = "";
   document.getElementById("hz-text").textContent = "Ponderado por monto. Corto 0.5, mediano 2 y largo 5 años (supuesto). Cada posición aporta su monto multiplicado por su horizonte en años, y la suma se divide entre el total del portafolio. El promedio de " + hzTxt + " años está más cerca de " + HZ_YEARS[hzTramo] + " años, por eso el horizonte es " + HZ_LABEL[hzTramo].toLowerCase() + ".";
   document.getElementById("k-ret").textContent = fp(retW, 2);
-  document.getElementById("k-cost").textContent = fp(costAll / 1000 / TOTAL, 2);
+  document.getElementById("k-cost").textContent = fp(costAll / 1e6 / TOTAL, 2);
 
   var topClase = CLASES.slice().sort(function (a, b) { return (clase[b] || 0) - (clase[a] || 0); })[0];
   document.getElementById("insight").textContent =
     "La clase más grande es " + topClase + ", con " + fp(clase[topClase] / TOTAL) + " del portafolio. " +
     "El corto plazo cubre " + fp((liqSum.Alta || 0) / TOTAL) + " del patrimonio, lo que da margen para responder a llamadas de capital sin vender club deals. " +
-    "El costo anual total es de USD " + fm(costAll) + " mil, equivalente a " + fp(costAll / 1000 / TOTAL, 2) + " del patrimonio.";
+    "El costo anual total es de USD " + fm(costAll, 2) + ", equivalente a " + fp(costAll / 1e6 / TOTAL, 2) + " del patrimonio.";
 
   function renderGlobal() {
     var claseDs = [ds(0, "Portafolio", CLASES.map(function (c) { return (clase[c] || 0) / TOTAL; }))];
@@ -1167,7 +1164,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       b.innerHTML = '<span class="row-btn__name"></span><span class="row-btn__v"></span><span class="row-btn__meta"></span><div class="meter"><span></span></div>';
       b.querySelector(".row-btn__name").textContent = labelOfKey(k);
       b.querySelector(".row-btn__v").textContent = fp(amt / TOTAL);
-      b.querySelector(".row-btn__meta").textContent = "USD " + fma(amt) + " " + UNIT;
+      b.querySelector(".row-btn__meta").textContent = "USD " + fma(amt);
       var bar = b.querySelector(".meter > span");
       bar.style.width = (amt / maxA * 100).toFixed(1) + "%";
       bar.style.background = groupColor(k.split("|")[0]);
@@ -1183,7 +1180,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     document.getElementById("tema-title").textContent = labelOfKey(selKey);
     document.getElementById("tema-sub").textContent = parts[0] + (parts[1] ? " · " + parts[1] : "");
     setKpis("tema-kpis", [
-      ["Monto (USD " + UNIT + ")", fma(amt)],
+      ["Monto (USD)", fma(amt)],
       ["% de la cartera", fp(amt / TOTAL)],
       ["Posiciones", String(mem.length)],
       ["Retorno esperado", retTextOf(mem)]
@@ -1249,7 +1246,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       maxShare = Math.max(maxShare, amt / TOTAL);
       var tr = document.createElement("tr"); tr.className = "theme-row"; tr.tabIndex = 0;
       tr.setAttribute("aria-selected", String(c === selCust));
-      cell(tr, c); cell(tr, fma(amt), true); cell(tr, fp(amt / TOTAL), true); cell(tr, String(mem.length), true); cell(tr, fm(cc), true);
+      cell(tr, c); cell(tr, fma(amt), true); cell(tr, fp(amt / TOTAL), true); cell(tr, String(mem.length), true); cell(tr, fm(cc, 2), true);
       var pick = function () { selCust = c; renderCustodios(); pushHist(); };
       tr.addEventListener("click", pick);
       tr.addEventListener("keydown", function (e) { if (e.key === "Enter") pick(); });
@@ -1271,17 +1268,17 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     document.getElementById("cust-tipo").textContent = info.tipo;
     document.getElementById("cust-motivo").textContent = info.motivo;
     setKpis("cust-kpis", [
-      ["Monto (USD " + UNIT + ")", fma(amt)],
+      ["Monto (USD)", fma(amt)],
       ["% de la cartera", fp(amt / TOTAL)],
-      ["Custodia anual (USD mil)", fm(cc)],
-      ["Comisión de gestión (USD mil)", fm(ct)]
+      ["Custodia anual (USD)", fm(cc, 2)],
+      ["Comisión de gestión (USD)", fm(ct, 2)]
     ]);
     var byC = {}; mem.forEach(function (p) { byC[p.c] = (byC[p.c] || 0) + p.a; });
     var labs = CLASES.filter(function (c) { return byC[c]; });
     draw("c-cust-clase", "doughnut", labs, [donutDs("Peso", labs.map(function (c) { return byC[c] / amt; }))], fmtPct);
     var list = document.getElementById("cust-list"); list.innerHTML = "";
     mem.slice().sort(function (a, b) { return b.a - a.a; }).forEach(function (p) {
-      list.appendChild(meterRow(p.n, p.c + " · USD " + fma(p.a) + " " + UNIT, fp(p.a / amt), p.a / amt, function () { openDrawer(p.id); }));
+      list.appendChild(meterRow(p.n, p.c + " · USD " + fma(p.a), fp(p.a / amt), p.a / amt, function () { openDrawer(p.id); }));
     });
   }
 
@@ -1290,25 +1287,25 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     var ter = POS.reduce(function (s, p) { return s + costTer(p); }, 0);
     var cus = POS.reduce(function (s, p) { return s + costCus(p); }, 0);
     var tot = ter + cus;
-    document.getElementById("cm-ter").textContent = fm(ter);
-    document.getElementById("cm-cus").textContent = fm(cus);
-    document.getElementById("cm-tot").textContent = fm(tot);
-    document.getElementById("cm-tot-pct").textContent = fp(tot / 1000 / TOTAL, 2) + " del patrimonio";
+    document.getElementById("cm-ter").textContent = fm(ter, 2);
+    document.getElementById("cm-cus").textContent = fm(cus, 2);
+    document.getElementById("cm-tot").textContent = fm(tot, 2);
+    document.getElementById("cm-tot-pct").textContent = fp(tot / 1e6 / TOTAL, 2) + " del patrimonio";
     var topP = POS.slice().sort(function (a, b) { return costTot(b) - costTot(a); })[0];
-    document.getElementById("cm-top-v").textContent = fm(costTot(topP)) + " mil";
+    document.getElementById("cm-top-v").textContent = fm(costTot(topP), 2);
     document.getElementById("cm-top-n").textContent = topP.n;
 
     var gTer = GROUPS.map(function (g) { return groupList(g).reduce(function (s, p) { return s + costTer(p); }, 0); });
     var gCus = GROUPS.map(function (g) { return groupList(g).reduce(function (s, p) { return s + costCus(p); }, 0); });
-    var fmtMM = function (v) { return fm(v, 2) + " M"; };
-    draw("c-com-grupo", "bar", GROUPS, [ds(0, "Gestión (USD M)", gTer.map(function (v) { return v / 1000; })), ds(1, "Custodia (USD M)", gCus.map(function (v) { return v / 1000; }))], fmtMM);
+    var fmtMM = function (v) { return fm(v, 2); };
+    draw("c-com-grupo", "bar", GROUPS, [ds(0, "Gestión (USD)", gTer), ds(1, "Custodia (USD)", gCus)], fmtMM);
 
     var top = POS.slice().sort(function (a, b) { return costTot(b) - costTot(a); }).slice(0, 10);
-    draw("c-com-top", "bar", top.map(function (p) { return p.n; }), [ds(0, "Costo anual (USD mil)", top.map(function (p) { return Math.round(costTot(p)); }))], fmtMil, true);
+    draw("c-com-top", "bar", top.map(function (p) { return p.n; }), [ds(0, "Costo anual (USD)", top.map(function (p) { return costTot(p); }))], fmtMM, true);
 
     var tb = document.getElementById("cm-body"); tb.innerHTML = "";
     POS.filter(function (p) { return costTot(p) > 0; }).sort(function (a, b) { return costTot(b) - costTot(a); }).forEach(function (p) {
-      tb.appendChild(prodRow(p, [[p.n], [groupOf(p.c)], [p.cust], [fma(p.a), true], [fp(p.ter, 2), true], [fp(p.cus, 2), true], [fm(costTot(p)), true]]));
+      tb.appendChild(prodRow(p, [[p.n], [groupOf(p.c)], [p.cust], [fma(p.a), true], [fp(p.ter, 2), true], [fp(p.cus, 2), true], [fm(costTot(p), 2), true]]));
     });
   }
 
@@ -1339,14 +1336,14 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     [p.t || "Sin tema", p.g, LIQ_LABEL[p.liq]].forEach(function (txt, i) {
       var s = document.createElement("span"); s.className = "s-badge " + (i === 0 ? "s-badge--lime" : "s-badge--neutral"); s.textContent = txt; badges.appendChild(s);
     });
-    document.getElementById("d-amount").textContent = "USD " + fma(p.a) + " " + UNIT;
+    document.getElementById("d-amount").textContent = "USD " + fma(p.a);
     document.getElementById("d-pct").textContent = fp(p.a / TOTAL) + " del portafolio";
     setKpis("d-metrics", [
       ["Retorno esperado", retText(p)],
       ["Comisión de gestión", fp(p.ter, 2)],
       ["Custodia anual", fp(p.cus, 2)],
-      ["Costo anual (USD mil)", fm(costTot(p))],
-      ["Monto mínimo", p.min ? "USD " + fm(p.min) : "No aplica"],
+      ["Costo anual (USD)", fm(costTot(p), 2)],
+      ["Monto mínimo", p.min ? "USD " + fm(p.min, 2) : "No aplica"],
       ["Lock-up", p.lock ? p.lock + " meses" : "Sin lock-up"],
       ["Custodio", p.cust],
       ["Código en base", p.cod || "Sin código"]
