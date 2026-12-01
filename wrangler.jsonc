@@ -12,6 +12,12 @@
   // Free *.workers.dev URL (no custom domain needed to start).
   "workers_dev": true,
 
+  // Workers Logs (observability): keeps logs on so `wrangler tail` and the dashboard logs work,
+  // and stops deploys from flipping this setting off on every upload.
+  "observability": {
+    "logs": { "enabled": true, "invocation_logs": true }
+  },
+
   // One Hyperdrive config per external Postgres. Create each with:
   //   npx wrangler hyperdrive create grogu-boba  --connection-string="postgres://…boba-fett…"
   //   npx wrangler hyperdrive create grogu-grogu --connection-string="postgres://…grogu…" --caching-disabled
