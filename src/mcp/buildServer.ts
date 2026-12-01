@@ -21,6 +21,7 @@ import { groguExecutor } from '../db/groguPool.js';
 import { upsertUser } from '../db/users.js';
 import { logInteraction } from '../db/interactions.js';
 import { savePortfolio, getPortfolio } from '../db/portfolios.js';
+import { saveManifesto, getManifesto } from '../db/manifestos.js';
 import { recordToolCall, mapPositionsToItems, type PersistenceDeps } from './userContext.js';
 
 /**
@@ -70,6 +71,28 @@ const posicionSchema = z.object({
     .describe('Subcategoría de la taxonomía Sabbi (id de leaf, p. ej. "pub-rv-us-large")'),
 });
 
+/** Server-level guidance sent to clients on initialize. */
+const SERVER_INSTRUCTIONS = `Este servidor ayuda a una persona a (1) construir y visualizar su portafolio de inversión y (2) redactar su manifiesto de inversión ("Mi Filosofía de Inversión").
+
+Flujo recomendado:
+1. PRIMERO invitá a la persona a construir su portafolio: clasificá cada posición con buscar_producto y consultar_taxonomia, y armá el portafolio con mostrar_dashboard (que además lo guarda).
+2. UNA VEZ que el portafolio esté construido, invitá a la persona a crear su manifiesto de inversión usando la prompt "crear_manifiesto". Al terminar, guardalo con guardar_manifiesto; se puede releer con mi_manifiesto.
+
+Reglas: no des asesoría financiera ni recomiendes productos; usá solo las cifras reales del portafolio; no inventes datos.`;
+
+/** Guided prompt that walks the user through writing their investment manifesto. */
+const CREAR_MANIFIESTO_PROMPT = `Vas a ayudar a la persona a escribir su manifiesto de inversión ("Mi Filosofía de Inversión") en ~10-15 minutos. Requisito: ya construyó su portafolio; si no, invitala a construirlo primero con mostrar_dashboard.
+
+Paso 1 — Revisá lo que ya sabés. Tomá el portafolio guardado (llamá a mi_portafolio) y lo que ya sepas de la persona. Marcá cuáles de estos cuatro temas ya están cubiertos: (1) Trayectoria y propósito —origen del patrimonio, desde cuándo invierte, para qué es el capital (plazo y objetivo); (2) Riesgo —qué hizo en la última caída fuerte y cómo se lleva con las pérdidas; (3) Errores y aprendizajes —una decisión de la que se arrepiente y qué aprendió; (4) Ventaja y límites —dónde entiende más que el resto, cuánto pone en una idea nueva, qué límites no cruza.
+
+Paso 2 — Preguntá solo lo que falta. Máximo una pregunta por tema no cubierto, abierta y en tono de conversación, UNA a la vez. Si la persona responde corto, seguí; no insistas.
+
+Paso 3 — Cuestioná su portafolio. Elegí 3 o 4 puntos que más llamen la atención (priorizá contradicciones y pesos fuera de lo común) y preguntá por ellos uno a la vez. No es para corregir, sino para que la persona explique sus decisiones. Qué mirar: lo que dice vs. lo que tiene; la posición o bloque más grande; concentración (activo, sector, país, moneda); liquidez; portafolio ideal vs. actual; límites; lo que más le preocupa; ventaja vs. dónde está su dinero.
+
+Paso 4 — Escribí el manifiesto. Título "Mi Filosofía de Inversión", 400-500 palabras, primera persona, prosa sin viñetas, 5 secciones: (1) Mi filosofía en una frase; (2) Lo que digo y lo que tengo —portafolio descrito vs. real con cifras, y lo que respondió al cuestionarlo; (3) Lo que me formó —1 o 2 experiencias concretas y su aprendizaje; (4) Mis principios y reglas —propósito, principios que aplica de verdad, reglas concretas; (5) Puntos ciegos y preguntas abiertas.
+
+Reglas: usá las cifras reales del portafolio (si la persona describe otra cosa, mostrá ambas); usá solo lo que la persona dijo o lo que ya sabés, no inventes; señalá contradicciones sin juzgar; no recomiendes productos ni des asesoría financiera. Al final, guardá el manifiesto con guardar_manifiesto y preguntale qué quiere ajustar (es la versión 1.0, no la definitiva).`;
+
 /**
  * Create a fully wired MCP server instance (tool + panel UI resource).
  * Pure factory with no I/O side effects, so it can be tested against an
@@ -95,8 +118,10 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     logInteraction: (i) => logInteraction(groguExecutor, i),
     savePortfolio: (uid, items) => savePortfolio(groguExecutor, uid, items),
     getPortfolio: (uid) => getPortfolio(groguExecutor, uid),
+    saveManifesto: (uid, m) => saveManifesto(groguExecutor, uid, m),
+    getManifesto: (uid) => getManifesto(groguExecutor, uid),
   };
-  const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' });
+  const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' }, { instructions: SERVER_INSTRUCTIONS });
 
   registerAppTool(
     server,
@@ -291,6 +316,77 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         return { content: [{ type: 'text' as const, text: `No se pudo leer tu portafolio: ${msg}` }], isError: true };
       }
     },
+  );
+
+  server.registerTool(
+    'guardar_manifiesto',
+    {
+      title: 'Guardar manifiesto de inversión',
+      description:
+        'Guarda (o actualiza) el manifiesto de inversión del usuario autenticado ("Mi Filosofía de Inversión"). ' +
+        'Requiere que el usuario haya iniciado sesión. Cada guardado incrementa la versión.',
+      inputSchema: {
+        contenido: z.string().min(1).describe('Texto del manifiesto (prosa, primera persona)'),
+        titulo: z.string().optional().describe('Título; por defecto "Mi Filosofía de Inversión"'),
+      },
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'guardar_manifiesto', input);
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      try {
+        const r = await persistence.saveManifesto(user.id, { titulo: input.titulo, contenido: input.contenido });
+        return {
+          content: [{ type: 'text' as const, text: `Manifiesto guardado (versión ${r.version}).` }],
+          structuredContent: { manifestoId: r.manifestoId, version: r.version },
+        };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo guardar tu manifiesto: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'mi_manifiesto',
+    {
+      title: 'Mi manifiesto guardado',
+      description:
+        'Devuelve el manifiesto de inversión guardado del usuario autenticado. ' +
+        'Requiere que el usuario haya iniciado sesión.',
+      inputSchema: {},
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'mi_manifiesto', input ?? {});
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      try {
+        const m = await persistence.getManifesto(user.id);
+        const text = m
+          ? `Tu manifiesto "${m.titulo}" (versión ${m.version}).`
+          : 'Todavía no tienes un manifiesto guardado.';
+        return { content: [{ type: 'text' as const, text }], structuredContent: { manifiesto: m } };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo leer tu manifiesto: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerPrompt(
+    'crear_manifiesto',
+    {
+      title: 'Crear manifiesto de inversión',
+      description:
+        'Guía para redactar el manifiesto de inversión ("Mi Filosofía de Inversión") a partir del portafolio ya construido.',
+    },
+    () => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: CREAR_MANIFIESTO_PROMPT } }] }),
   );
 
   registerAppResource(

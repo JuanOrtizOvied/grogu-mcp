@@ -18,6 +18,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Apply the grogu app schema (users/portfolios/interactions/manifestos) before deploy.
+      # Idempotent (CREATE ... IF NOT EXISTS); blocks the deploy if the DB can't be reached.
+      - name: Apply grogu DB schema
+        run: npm run migrate:grogu
+        env:
+          GROGU_DATABASE_URL: ${{ secrets.GROGU_DATABASE_URL }}
       - name: Deploy Worker to Cloudflare
         uses: cloudflare/wrangler-action@v4
         with:

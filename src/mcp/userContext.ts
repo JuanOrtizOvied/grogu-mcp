@@ -6,6 +6,8 @@ export interface PersistenceDeps {
   logInteraction: (input: { userId: string | null; tool: string; args?: unknown }) => Promise<void>;
   savePortfolio: (userId: string, items: PortfolioItem[]) => Promise<unknown>;
   getPortfolio: (userId: string) => Promise<{ items: PortfolioItem[] } | null>;
+  saveManifesto: (userId: string, m: { titulo?: string | null; contenido: string; metadata?: unknown }) => Promise<{ manifestoId: string; version: number }>;
+  getManifesto: (userId: string) => Promise<{ titulo: string; contenido: string; version: number } | null>;
 }
 
 /** Minimal view of an MCP tool handler's `extra` argument that we rely on. */
