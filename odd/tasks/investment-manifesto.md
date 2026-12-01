@@ -58,7 +58,11 @@ instructions string, with tests. Do NOT touch unrelated tools, the dashboard, or
       `src/db/manifestos.test.ts` with a fake executor (mirror portfolios.test.ts): validates
       userId/contenido required, upsert SQL shape, version bump on second save, null when none.
       Checks: `npm test` green; `npm run build`.
-- [ ] **T2 — Tools + prompt + onboarding** (delegated writer, TDD). Extend `PersistenceDeps`
+- [x] **T2 — Tools + prompt + onboarding** (delegated writer, TDD). DONE. RED→GREEN observed
+      (getInstructions undefined → set); buildServer.test.ts 27 green; full suite 147 tests (25
+      files) green; build + typecheck:worker OK. Registered `guardar_manifiesto`/`mi_manifiesto`
+      tools, `crear_manifiesto` prompt, server `instructions`; PersistenceDeps extended and wired
+      in buildServer.ts (groguExecutor) + worker.ts (grogu Hyperdrive executor). Extend `PersistenceDeps`
       (userContext.ts) with `saveManifesto`/`getManifesto`. Default-wire in buildServer.ts to
       `groguExecutor`; real-wire in worker.ts to the grogu Hyperdrive executor. Register tools
       `guardar_manifiesto` + `mi_manifiesto`, the `crear_manifiesto` prompt (registerPrompt),
@@ -82,6 +86,11 @@ feature branch `feat/investment-manifesto` (branched from main). Delivery: ask-o
 ~250-400 authored lines (two small modules + tool/prompt wiring + tests). TDD strict, vitest.
 
 ## Progress
+- DONE (2026-12-01). T1 f3f6daa (manifestos table + persistence layer, 8 tests). T2 (this commit:
+  tools + prompt + instructions + wiring). Final: `npm run build` clean, `npm run typecheck:worker`
+  clean, full suite 147 tests (25 files) green. Branch `feat/investment-manifesto`.
+- User one-time step: run `npm run migrate:grogu` once to create the `manifestos` table in the
+  grogu DB (idempotent). Then the manifesto round-trips against the real DB on deploy.
 - Branch `feat/investment-manifesto` created from main (2026-12-01).
 - Map (Explore agent): no `instructions`/prompts today; portfolio built via tools and persisted
   per user; `manifiesto` concept did not exist. Patterns to mirror: portfolios.ts (persistence),

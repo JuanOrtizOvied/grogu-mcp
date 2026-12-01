@@ -319,6 +319,8 @@ describe('mi_portafolio + anonymous persistence', () => {
     logInteraction: vi.fn(async () => undefined),
     savePortfolio: vi.fn(async () => ({})),
     getPortfolio: vi.fn(async () => null),
+    saveManifesto: vi.fn(async () => ({ manifestoId: 'm1', version: 1 })),
+    getManifesto: vi.fn(async () => null),
   };
 
   async function connect() {
@@ -379,5 +381,54 @@ describe('consultar_taxonomia', () => {
     expect(ids).toContain('pub-rv-us-large');
     expect(ids).toContain('cash-depositos-mm');
     await c.close();
+  });
+});
+
+describe('manifesto tools, prompt and instructions', () => {
+  const NO_IDENTITY = 'No hay identidad disponible: el usuario no está autenticado.';
+  let client: Client;
+
+  beforeAll(async () => {
+    const server = buildServer();
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    client = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), client.connect(ct)]);
+  });
+
+  afterAll(async () => {
+    await client.close();
+  });
+
+  it('lists guardar_manifiesto and mi_manifiesto', async () => {
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name);
+    expect(names).toContain('guardar_manifiesto');
+    expect(names).toContain('mi_manifiesto');
+  });
+
+  it('mi_manifiesto returns the no-identity message when anonymous', async () => {
+    const r = await client.callTool({ name: 'mi_manifiesto', arguments: {} });
+    expect((r.content as Array<{ text?: string }>)[0].text).toBe(NO_IDENTITY);
+  });
+
+  it('guardar_manifiesto returns the no-identity message when anonymous', async () => {
+    const r = await client.callTool({ name: 'guardar_manifiesto', arguments: { contenido: 'x' } });
+    expect((r.content as Array<{ text?: string }>)[0].text).toBe(NO_IDENTITY);
+  });
+
+  it('exposes the crear_manifiesto prompt with the guided steps', async () => {
+    const { prompts } = await client.listPrompts();
+    expect(prompts.some((p) => p.name === 'crear_manifiesto')).toBe(true);
+    const p = await client.getPrompt({ name: 'crear_manifiesto' });
+    const content = p.messages[0].content as { type: string; text: string };
+    expect(content.text).toContain('Mi Filosofía de Inversión');
+    expect(content.text).toContain('Paso 4');
+  });
+
+  it('exposes server instructions that order portfolio before manifesto', () => {
+    const ins = client.getInstructions();
+    expect(typeof ins).toBe('string');
+    expect(ins).toContain('manifiesto');
+    expect(ins).toContain('mostrar_dashboard');
   });
 });

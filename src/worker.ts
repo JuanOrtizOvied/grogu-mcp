@@ -20,6 +20,7 @@ import { getLeafByName } from './db/classifyProduct.js';
 import { upsertUser } from './db/users.js';
 import { logInteraction } from './db/interactions.js';
 import { savePortfolio, getPortfolio } from './db/portfolios.js';
+import { saveManifesto, getManifesto } from './db/manifestos.js';
 
 export interface FetchDeps {
   authEnabled: boolean;
@@ -135,6 +136,8 @@ export default {
           logInteraction: (i) => logInteraction(grogu.executor, i),
           savePortfolio: (u, items) => savePortfolio(grogu.executor, u, items),
           getPortfolio: (u) => getPortfolio(grogu.executor, u),
+          saveManifesto: (u, m) => saveManifesto(grogu.executor, u, m),
+          getManifesto: (u) => getManifesto(grogu.executor, u),
         },
       });
 
