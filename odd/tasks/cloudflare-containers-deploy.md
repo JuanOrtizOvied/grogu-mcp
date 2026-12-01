@@ -1,5 +1,10 @@
 # ODD feature: cloudflare-containers-deploy
 
+> SUPERSEDED (2026-11-30) by [[cloudflare-workers-migration]]. grogu now runs on Cloudflare **Workers
+> (Free, $0)** via the SDK's Web-standard transport + Hyperdrive — no Containers, no Workers Paid, no
+> Docker. The Container path (this doc, Dockerfile, worker.ts DO, wrangler containers config) was removed.
+> Kept for history as the paid fallback if the Workers CPU budget ever proves insufficient.
+
 ## Objective
 Run grogu-mcp ON Cloudflare (not behind a tunnel, not on a separate host, no AWS) with CI/CD on GitHub
 Actions. The Node/Express/pg server runs unchanged inside a Cloudflare Container fronted by a Worker;

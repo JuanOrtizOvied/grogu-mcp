@@ -7,9 +7,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "tsx src/server.ts",
-    "build": "tsc -p tsconfig.json && cp src/ui/panel.html dist/ui/panel.html && mkdir -p dist/excel && cp src/excel/plantilla.xlsx dist/excel/plantilla.xlsx",
-    "start": "node dist/server.js",
+    "dev": "wrangler dev",
+    "build": "node scripts/bundle-assets.mjs && tsc -p tsconfig.json",
+    "assets": "node scripts/bundle-assets.mjs",
     "preview": "tsx src/ui/preview.ts",
     "migrate:grogu": "tsx src/db/migrate-grogu.ts",
     "test": "vitest run",
@@ -23,7 +23,7 @@
     "@modelcontextprotocol/sdk": "^1.0.0",
     "dotenv": "^16.4.7",
     "jose": "^6.2.18",
-    "pg": "^8.13.1",
+    "pg": "^8.16.3",
     "xlsx-populate": "^1.21.0",
     "zod": "^3.23.8"
   },
@@ -31,7 +31,7 @@
     "@cloudflare/workers-types": "^5.20261129.1",
     "@types/express": "^5.0.6",
     "@types/node": "^22.0.0",
-    "@types/pg": "^8.11.10",
+    "@types/pg": "^8.13.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0",
