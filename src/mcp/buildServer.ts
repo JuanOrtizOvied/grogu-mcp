@@ -152,18 +152,39 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       title: 'Mostrar dashboard de portafolio',
       description:
         'Muestra el panel visual del portafolio (vistas global, temas, activos, custodios y comisiones). ' +
-        'Úsala cuando el portafolio ya esté armado y clasificado, enviando todas las posiciones con sus campos.',
+        'Envía las posiciones para construirlo; o llamala SIN posiciones para abrir el portafolio ya guardado ' +
+        'del usuario autenticado (p. ej. "muéstrame mi portafolio").',
       inputSchema: {
-        posiciones: z.array(posicionSchema).min(1).describe('Posiciones del portafolio'),
+        posiciones: z
+          .array(posicionSchema)
+          .optional()
+          .describe('Posiciones del portafolio. Si se omite, se usa el portafolio guardado del usuario autenticado.'),
         titulo: z.string().optional().describe('Título del portafolio'),
       },
       _meta: { ui: { resourceUri: DASHBOARD_UI } },
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'mostrar_dashboard', input);
+      let posiciones = (input.posiciones ?? []) as Posicion[];
+      const fromSaved = posiciones.length === 0;
+      // No positions supplied: fall back to the authenticated user's saved portfolio.
+      if (fromSaved && user) {
+        try {
+          const saved = await persistence.getPortfolio(user.id);
+          posiciones = itemsToPosiciones(saved?.items ?? []);
+        } catch (e) {
+          console.error('getPortfolio error (ignored):', e instanceof Error ? e.message : e);
+        }
+      }
+      if (posiciones.length === 0) {
+        const text = user
+          ? 'Todavía no tienes un portafolio guardado. Enviá tus posiciones para construirlo.'
+          : 'No se enviaron posiciones y no hay sesión iniciada. Inicia sesión para ver tu portafolio guardado, o envía las posiciones.';
+        return { content: [{ type: 'text' as const, text }] };
+      }
       // Best-effort: override ret with the authoritative series return, matched by name.
       await Promise.all(
-        input.posiciones.map(async (p) => {
+        posiciones.map(async (p) => {
           try {
             const sr = await getSeriesReturn(p.n);
             if (sr && Number.isFinite(sr.return_min) && Number.isFinite(sr.return_max)) {
@@ -182,10 +203,11 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           }
         }),
       );
-      const view = buildPortfolioView(input);
-      if (user) {
+      const view = buildPortfolioView({ posiciones, titulo: input.titulo });
+      // Persist only fresh positions; viewing the saved portfolio does not re-save.
+      if (user && !fromSaved) {
         try {
-          await persistence.savePortfolio(user.id, mapPositionsToItems(input.posiciones));
+          await persistence.savePortfolio(user.id, mapPositionsToItems(posiciones));
         } catch (e) {
           console.error('savePortfolio error (ignored):', e instanceof Error ? e.message : e);
         }

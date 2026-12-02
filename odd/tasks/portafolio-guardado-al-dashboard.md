@@ -36,7 +36,10 @@ is NOT lost. But:
 
 ## Tasks
 - [x] T1 — `itemsToPosiciones` helper + `mi_portafolio` returns posiciones (TDD; RED 4→GREEN, tsc OK)
-- [ ] T2 — `mostrar_dashboard` optional posiciones + saved fallback.
+- [x] T2 — `mostrar_dashboard` optional posiciones + saved fallback (RED→GREEN 168 pass, tsc main+worker OK)
+  - Schema `posiciones` now optional; handler loads saved portfolio when omitted
+    and the user is authed; graceful message when there's nothing to show; viewing
+    saved does not re-save. ✓
 
 ## Acceptance criteria
 - `itemsToPosiciones` maps valid metadata to positions and skips invalid ones.
@@ -50,3 +53,6 @@ is NOT lost. But:
 
 ## Progress log
 - 2026-12-02: feature doc created. Next: T1 (RED first).
+- 2026-12-02: T1 (7c0184b) and T2 done. 168 tests + tsc main/worker green.
+  Acceptance met. No DB/schema change (reuses existing metadata). Deploy = push
+  (user's call). Branch not merged/pushed.
