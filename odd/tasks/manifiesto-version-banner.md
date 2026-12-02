@@ -37,8 +37,8 @@ for the panel to compare against its baked one.
 - TDD ENABLED (vitest). Checks per task: `npm test` + tsc (main + worker).
 
 ## Tasks
-- [ ] T1 — version plumbing: `manifiestoVersion()`, inject global, `version_manifiesto` tool (TDD).
-- [ ] T2 — banner UI in manifiesto.html + regen bundle.
+- [x] T1 — version plumbing: manifiestoVersion(), inject global, version_manifiesto tool (RED 3→GREEN, 178 pass, tsc main+worker OK)
+- [x] T2 — banner UI in manifiesto.html + regen bundle (RED 2→GREEN, 180 pass, tsc main+worker OK). JS-injected, dismissible, no-op in preview.
 
 ## Acceptance criteria
 - `version_manifiesto` returns `{ version }` == `manifiestoVersion()`.
@@ -52,3 +52,4 @@ for the panel to compare against its baked one.
 
 ## Progress log
 - 2026-12-02: feature doc created (mirror of dashboard-version-banner). Next: T1 (RED).
+- 2026-12-02: T1 (ab3a1ca) + T2 done. 180 tests + tsc main/worker green. Mirror of dashboard banner. No DB change. Deploy = push (user decision).
