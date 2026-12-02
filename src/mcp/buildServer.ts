@@ -29,7 +29,8 @@ import {
   getManifestoVersion,
   restoreManifestoVersion,
 } from '../db/manifestos.js';
-import { recordToolCall, mapPositionsToItems, type PersistenceDeps } from './userContext.js';
+import { recordToolCall, mapPositionsToItems, itemsToPosiciones, type PersistenceDeps } from './userContext.js';
+import type { Posicion } from '../domain/portfolio.js';
 
 /**
  * URI of the MCP App resource that renders the portfolio panel.
@@ -330,10 +331,11 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       try {
         const saved = await persistence.getPortfolio(user.id);
         const items = saved?.items ?? [];
+        const posiciones = itemsToPosiciones(items);
         const text = items.length
-          ? `Tu portafolio guardado tiene ${items.length} posiciones.`
+          ? `Tu portafolio guardado tiene ${items.length} posiciones. Podés abrirlo con mostrar_dashboard (sin argumentos).`
           : 'Todavía no tienes un portafolio guardado.';
-        return { content: [{ type: 'text' as const, text }], structuredContent: { items } };
+        return { content: [{ type: 'text' as const, text }], structuredContent: { items, posiciones } };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo leer tu portafolio: ${msg}` }], isError: true };
