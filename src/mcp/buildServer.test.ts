@@ -425,13 +425,32 @@ describe('manifesto tools, prompt and instructions', () => {
     puntos_ciegos: 'c',
   };
 
-  it('lists the manifesto tools (save, read, history, restore)', async () => {
+  it('lists the manifesto tools (save, read, history, restore, view, show)', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
     expect(names).toContain('guardar_manifiesto');
     expect(names).toContain('mi_manifiesto');
     expect(names).toContain('historial_manifiesto');
     expect(names).toContain('restaurar_manifiesto');
+    expect(names).toContain('ver_version_manifiesto');
+    expect(names).toContain('mostrar_manifiesto');
+  });
+
+  it('mostrar_manifiesto is a UI tool bound to the manifesto resource', async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === 'mostrar_manifiesto');
+    const meta = tool?._meta as { ui?: { resourceUri?: string } } | undefined;
+    expect(meta?.ui?.resourceUri).toMatch(/^ui:\/\/grogu\/manifiesto-/);
+  });
+
+  it('ver_version_manifiesto returns the no-identity message when anonymous', async () => {
+    const r = await client.callTool({ name: 'ver_version_manifiesto', arguments: { version: 1 } });
+    expect((r.content as Array<{ text?: string }>)[0].text).toBe(NO_IDENTITY);
+  });
+
+  it('mostrar_manifiesto returns the no-identity message when anonymous', async () => {
+    const r = await client.callTool({ name: 'mostrar_manifiesto', arguments: {} });
+    expect((r.content as Array<{ text?: string }>)[0].text).toBe(NO_IDENTITY);
   });
 
   it('mi_manifiesto returns the no-identity message when anonymous', async () => {

@@ -12,6 +12,12 @@ writeFileSync(
   `${BANNER}export const PANEL_HTML = ${JSON.stringify(html)};\n`,
 );
 
+const manifiesto = readFileSync(root('src/ui/manifiesto.html'), 'utf8');
+writeFileSync(
+  root('src/ui/manifiestoHtml.generated.ts'),
+  `${BANNER}export const MANIFIESTO_HTML = ${JSON.stringify(manifiesto)};\n`,
+);
+
 const xlsx = readFileSync(root('src/excel/plantilla.xlsx'));
 writeFileSync(
   root('src/excel/plantillaBase64.generated.ts'),

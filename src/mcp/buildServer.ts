@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { TAXONOMY } from '../domain/taxonomy.js';
 import { buildPortfolioView } from '../domain/portfolio.js';
 import { buildMcpAppHtml, loadPanelHtml } from '../ui/panel.js';
+import { buildManifiestoAppHtml, loadManifiestoHtml } from '../ui/manifiesto.js';
 import { generarExcelBase64 } from '../excel/generate.js';
 import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
 import { poolExecutor } from '../db/pool.js';
@@ -50,6 +51,17 @@ function computeDashboardUri(): string {
   }
 }
 export const DASHBOARD_UI = computeDashboardUri();
+
+/** URI of the MCP App resource that renders the manifesto panel (content-addressed, like DASHBOARD_UI). */
+function computeManifiestoUri(): string {
+  try {
+    const hash = createHash('sha1').update(loadManifiestoHtml()).digest('hex').slice(0, 10);
+    return `ui://grogu/manifiesto-${hash}`;
+  } catch {
+    return 'ui://grogu/manifiesto';
+  }
+}
+export const MANIFESTO_UI = computeManifiestoUri();
 
 /** MIME type of the generated .xlsx workbook. */
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -460,6 +472,71 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     },
   );
 
+  registerAppTool(
+    server,
+    'mostrar_manifiesto',
+    {
+      title: 'Mostrar manifiesto de inversión',
+      description:
+        'Abre el panel visual del manifiesto ("Mi Filosofía de Inversión") con sus 5 secciones y el historial de versiones. ' +
+        'Requiere que el usuario haya iniciado sesión.',
+      inputSchema: {},
+      _meta: { ui: { resourceUri: MANIFESTO_UI } },
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'mostrar_manifiesto', input ?? {});
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      try {
+        const [manifiesto, versiones] = await Promise.all([
+          persistence.getManifesto(user.id),
+          persistence.listManifestoVersions(user.id),
+        ]);
+        const text = manifiesto
+          ? `Tu manifiesto "${manifiesto.titulo}" (versión ${manifiesto.version}, ${versiones.length} versión(es)).`
+          : 'Todavía no tienes un manifiesto. Usá la guía crear_manifiesto para escribirlo.';
+        return { content: [{ type: 'text' as const, text }], structuredContent: { manifiesto, versiones } };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo abrir tu manifiesto: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'ver_version_manifiesto',
+    {
+      title: 'Ver una versión del manifiesto',
+      description:
+        'Devuelve el contenido de una versión específica del manifiesto (solo lectura). ' +
+        'Requiere que el usuario haya iniciado sesión.',
+      inputSchema: {
+        version: z.number().int().positive().describe('Número de versión a leer'),
+      },
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'ver_version_manifiesto', input);
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      try {
+        const manifiesto = await persistence.getManifestoVersion(user.id, input.version);
+        const text = manifiesto
+          ? `Versión ${manifiesto.version} de tu manifiesto "${manifiesto.titulo}".`
+          : `No existe la versión ${input.version}.`;
+        return { content: [{ type: 'text' as const, text }], structuredContent: { manifiesto } };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo leer la versión: ${msg}` }], isError: true };
+      }
+    },
+  );
+
   server.registerPrompt(
     'crear_manifiesto',
     {
@@ -483,6 +560,24 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           text: buildMcpAppHtml(),
           // Chart.js (cdnjs) + the MCP App client (unpkg) load inside the sandbox.
           _meta: { ui: { csp: { resourceDomains: ['https://unpkg.com', 'https://cdnjs.cloudflare.com'] } } },
+        },
+      ],
+    }),
+  );
+
+  registerAppResource(
+    server,
+    'Manifiesto de inversión',
+    MANIFESTO_UI,
+    { description: 'Panel del manifiesto de inversión ("Mi Filosofía de Inversión") con historial de versiones.' },
+    async () => ({
+      contents: [
+        {
+          uri: MANIFESTO_UI,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: buildManifiestoAppHtml(),
+          // Only the MCP App client (unpkg) loads inside the sandbox.
+          _meta: { ui: { csp: { resourceDomains: ['https://unpkg.com'] } } },
         },
       ],
     }),

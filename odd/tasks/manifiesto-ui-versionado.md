@@ -58,12 +58,15 @@ User wants: (1) a dedicated manifesto UI showing its full structure (5 sections)
     structured; new `historial_manifiesto`, `restaurar_manifiesto`. Prompt step 4
     writes the 5 sections to the `secciones` object. ✓
   - Tests updated in `buildServer.test.ts` (listing, anonymous no-identity, prompt). ✓
-- [ ] T3 — UI panel + bundle + resource
-  - `src/ui/manifiesto.html` (title, 5 section cards, version list, restore),
-    App bootstrap like `panel.ts`.
-  - Extend `scripts/bundle-assets.mjs`; register `mostrar_manifiesto` resource
-    with content-hashed URI in `buildServer.ts`.
-  - Tests: bundle/preview assertions.
+- [x] T3 — UI panel + bundle + resource (route: inline; GREEN 163 pass, tsc + worker-tsc OK)
+  - `src/ui/manifiesto.html` (title, 5 section cards, version list with ver/restaurar),
+    self-contained (no Chart.js/fonts). `src/ui/manifiesto.ts` App bootstrap. ✓
+  - `scripts/bundle-assets.mjs` emits `manifiestoHtml.generated.ts`. ✓
+  - `buildServer.ts`: `MANIFESTO_UI` content-hashed, `mostrar_manifiesto` (App tool
+    + resource) and `ver_version_manifiesto` (read a version for the UI's "Ver"). ✓
+  - Tests: `manifiesto.preview.test.ts`, `bundledAssets.test.ts`, `buildServer.test.ts`. ✓
+  - Note: added `ver_version_manifiesto` beyond the original plan — the approved
+    UI preview had a "Ver" action that needs a read-only per-version fetch.
 
 ## Acceptance criteria
 - Saving twice yields versions 1 and 2, both retrievable; nothing overwritten.
@@ -78,3 +81,7 @@ User wants: (1) a dedicated manifesto UI showing its full structure (5 sections)
 
 ## Progress log
 - 2026-12-02: feature doc created. Next: T1 (RED tests first).
+- 2026-12-02: T1 done (66c53f4), T2 done (a1bf55b), T3 done. All checks green
+  (163 tests, tsc + worker-tsc). Acceptance criteria met. Remaining: DB migration
+  must be applied in prod (`npm run migrate:grogu`) and deploy; both are the
+  user's call. Push/PR/merge pending user decision.
