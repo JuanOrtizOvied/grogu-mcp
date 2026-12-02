@@ -50,8 +50,8 @@ signal that what they see is stale.
 - TDD ENABLED (vitest). Checks per task: `npm test` + tsc (main + worker).
 
 ## Tasks
-- [ ] T1 — version plumbing: `dashboardVersion()`, inject global, `version_dashboard` tool (TDD).
-- [ ] T2 — banner UI in panel.html + regen bundle.
+- [x] T1 — version plumbing: dashboardVersion(), inject global, version_dashboard tool (RED 3→GREEN, 172 pass, tsc main+worker OK)
+- [x] T2 — banner UI in panel.html + regen bundle (RED 2→GREEN, 174 pass, tsc main+worker OK). Banner injected by JS, dismissible, no-op in preview.
 
 ## Acceptance criteria
 - `version_dashboard` returns `{ version }` equal to `dashboardVersion()`.
@@ -65,3 +65,4 @@ signal that what they see is stale.
 
 ## Progress log
 - 2026-12-02: feature doc created; button = informative (user choice). Next: T1 (RED).
+- 2026-12-02: T1 (8aef968) + T2 done. 174 tests + tsc main/worker green. Acceptance met. Deploy = push (user decision); no DB change.
