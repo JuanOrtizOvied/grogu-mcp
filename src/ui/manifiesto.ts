@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { MANIFIESTO_HTML } from './manifiestoHtml.generated.js';
 
 // The manifesto design lives in manifiesto.html (edit the design there). Its app
@@ -9,6 +10,19 @@ const APP_END = '<!--SABBI-MANIFIESTO-APP-END-->';
 /** Manifesto HTML, bundled at build time from manifiesto.html (see scripts/bundle-assets.mjs). */
 export function loadManifiestoHtml(): string {
   return MANIFIESTO_HTML;
+}
+
+/**
+ * Content version of the manifesto panel: short hash of the raw HTML. Single
+ * source for MANIFESTO_UI and the baked version the running panel compares
+ * against the live `version_manifiesto` tool to detect a newer deploy.
+ */
+export function manifiestoVersion(): string {
+  try {
+    return createHash('sha1').update(loadManifiestoHtml()).digest('hex').slice(0, 10);
+  } catch {
+    return 'dev';
+  }
 }
 
 interface AppParts {
@@ -42,6 +56,7 @@ export function buildManifiestoAppHtml(): string {
   const { before, appCode, after } = splitManifiesto(loadManifiestoHtml());
   const bridge = `
 <script id="__sabbi-manifiesto-app" type="text/plain">${appCode}</script>
+<script>window.__SABBI_MANIFIESTO_VERSION__ = ${JSON.stringify(manifiestoVersion())};</script>
 <script type="module">
   import { App } from "https://unpkg.com/@modelcontextprotocol/ext-apps@1.7.5/dist/src/app-with-deps.js";
   var booted = false; var lastData = null;
