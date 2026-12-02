@@ -1,4 +1,9 @@
 import type { PortfolioItem } from '../db/portfolios.js';
+import type {
+  ManifestoSections,
+  ManifestoSnapshot,
+  ManifestoVersionSummary,
+} from '../db/manifestos.js';
 
 /** Persistence operations the MCP tools need, injectable for tests. */
 export interface PersistenceDeps {
@@ -6,8 +11,14 @@ export interface PersistenceDeps {
   logInteraction: (input: { userId: string | null; tool: string; args?: unknown }) => Promise<void>;
   savePortfolio: (userId: string, items: PortfolioItem[]) => Promise<unknown>;
   getPortfolio: (userId: string) => Promise<{ items: PortfolioItem[] } | null>;
-  saveManifesto: (userId: string, m: { titulo?: string | null; contenido: string; metadata?: unknown }) => Promise<{ manifestoId: string; version: number }>;
-  getManifesto: (userId: string) => Promise<{ titulo: string; contenido: string; version: number } | null>;
+  saveManifesto: (
+    userId: string,
+    m: { titulo?: string | null; secciones: ManifestoSections },
+  ) => Promise<{ manifestoId: string; version: number }>;
+  getManifesto: (userId: string) => Promise<ManifestoSnapshot | null>;
+  listManifestoVersions: (userId: string) => Promise<ManifestoVersionSummary[]>;
+  getManifestoVersion: (userId: string, version: number) => Promise<ManifestoSnapshot | null>;
+  restoreManifesto: (userId: string, version: number) => Promise<{ version: number }>;
 }
 
 /** Minimal view of an MCP tool handler's `extra` argument that we rely on. */

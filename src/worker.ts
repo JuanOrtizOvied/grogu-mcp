@@ -20,7 +20,13 @@ import { getLeafByName } from './db/classifyProduct.js';
 import { upsertUser } from './db/users.js';
 import { logInteraction } from './db/interactions.js';
 import { savePortfolio, getPortfolio } from './db/portfolios.js';
-import { saveManifesto, getManifesto } from './db/manifestos.js';
+import {
+  saveManifestoVersion,
+  getLatestManifesto,
+  listManifestoVersions,
+  getManifestoVersion,
+  restoreManifestoVersion,
+} from './db/manifestos.js';
 
 export interface FetchDeps {
   authEnabled: boolean;
@@ -136,8 +142,11 @@ export default {
           logInteraction: (i) => logInteraction(grogu.executor, i),
           savePortfolio: (u, items) => savePortfolio(grogu.executor, u, items),
           getPortfolio: (u) => getPortfolio(grogu.executor, u),
-          saveManifesto: (u, m) => saveManifesto(grogu.executor, u, m),
-          getManifesto: (u) => getManifesto(grogu.executor, u),
+          saveManifesto: (u, m) => saveManifestoVersion(grogu.executor, u, m),
+          getManifesto: (u) => getLatestManifesto(grogu.executor, u),
+          listManifestoVersions: (u) => listManifestoVersions(grogu.executor, u),
+          getManifestoVersion: (u, v) => getManifestoVersion(grogu.executor, u, 'default', v),
+          restoreManifesto: (u, v) => restoreManifestoVersion(grogu.executor, u, 'default', v),
         },
       });
 

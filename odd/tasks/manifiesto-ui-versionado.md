@@ -51,11 +51,13 @@ User wants: (1) a dedicated manifesto UI showing its full structure (5 sections)
     `listManifestoVersions`, `getManifestoVersion`, `restoreManifestoVersion`. ✓
     (old `saveManifesto`/`getManifesto` kept until T2 rewires callers)
   - RED→GREEN in `src/db/manifestos.test.ts` (SQL + params + append semantics). ✓
-- [ ] T2 — MCP tools + prompt + deps
-  - Update `userContext.ts` deps, `worker.ts` + `buildServer.ts` wiring.
-  - Rework `guardar_manifiesto` (secciones), `mi_manifiesto`; add
-    `historial_manifiesto`, `restaurar_manifiesto`. Update prompt step 4.
-  - Tests in `buildServer.test.ts`.
+- [x] T2 — MCP tools + prompt + deps (route: inline; RED→GREEN 154 pass, tsc OK)
+  - `PersistenceDeps` reworked (structured save, latest get, list/getVersion/restore);
+    `worker.ts` + `buildServer.ts` wiring to the new DB layer. Old prose API removed. ✓
+  - `guardar_manifiesto` now takes `secciones`; `mi_manifiesto` returns latest
+    structured; new `historial_manifiesto`, `restaurar_manifiesto`. Prompt step 4
+    writes the 5 sections to the `secciones` object. ✓
+  - Tests updated in `buildServer.test.ts` (listing, anonymous no-identity, prompt). ✓
 - [ ] T3 — UI panel + bundle + resource
   - `src/ui/manifiesto.html` (title, 5 section cards, version list, restore),
     App bootstrap like `panel.ts`.

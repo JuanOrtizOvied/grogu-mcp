@@ -336,6 +336,9 @@ describe('mi_portafolio + anonymous persistence', () => {
     getPortfolio: vi.fn(async () => null),
     saveManifesto: vi.fn(async () => ({ manifestoId: 'm1', version: 1 })),
     getManifesto: vi.fn(async () => null),
+    listManifestoVersions: vi.fn(async () => []),
+    getManifestoVersion: vi.fn(async () => null),
+    restoreManifesto: vi.fn(async () => ({ version: 2 })),
   };
 
   async function connect() {
@@ -414,11 +417,21 @@ describe('manifesto tools, prompt and instructions', () => {
     await client.close();
   });
 
-  it('lists guardar_manifiesto and mi_manifiesto', async () => {
+  const SECC = {
+    filosofia: 'f',
+    digo_vs_tengo: 'd',
+    me_formo: 'm',
+    principios: 'p',
+    puntos_ciegos: 'c',
+  };
+
+  it('lists the manifesto tools (save, read, history, restore)', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
     expect(names).toContain('guardar_manifiesto');
     expect(names).toContain('mi_manifiesto');
+    expect(names).toContain('historial_manifiesto');
+    expect(names).toContain('restaurar_manifiesto');
   });
 
   it('mi_manifiesto returns the no-identity message when anonymous', async () => {
@@ -426,18 +439,30 @@ describe('manifesto tools, prompt and instructions', () => {
     expect((r.content as Array<{ text?: string }>)[0].text).toBe(NO_IDENTITY);
   });
 
-  it('guardar_manifiesto returns the no-identity message when anonymous', async () => {
-    const r = await client.callTool({ name: 'guardar_manifiesto', arguments: { contenido: 'x' } });
+  it('guardar_manifiesto accepts structured sections and returns no-identity when anonymous', async () => {
+    const r = await client.callTool({ name: 'guardar_manifiesto', arguments: { secciones: SECC } });
+    expect(r.isError).toBeFalsy();
     expect((r.content as Array<{ text?: string }>)[0].text).toBe(NO_IDENTITY);
   });
 
-  it('exposes the crear_manifiesto prompt with the guided steps', async () => {
+  it('historial_manifiesto returns the no-identity message when anonymous', async () => {
+    const r = await client.callTool({ name: 'historial_manifiesto', arguments: {} });
+    expect((r.content as Array<{ text?: string }>)[0].text).toBe(NO_IDENTITY);
+  });
+
+  it('restaurar_manifiesto returns the no-identity message when anonymous', async () => {
+    const r = await client.callTool({ name: 'restaurar_manifiesto', arguments: { version: 1 } });
+    expect((r.content as Array<{ text?: string }>)[0].text).toBe(NO_IDENTITY);
+  });
+
+  it('exposes the crear_manifiesto prompt that writes structured sections', async () => {
     const { prompts } = await client.listPrompts();
     expect(prompts.some((p) => p.name === 'crear_manifiesto')).toBe(true);
     const p = await client.getPrompt({ name: 'crear_manifiesto' });
     const content = p.messages[0].content as { type: string; text: string };
     expect(content.text).toContain('Mi Filosofía de Inversión');
     expect(content.text).toContain('Paso 4');
+    expect(content.text).toContain('secciones');
   });
 
   it('exposes server instructions that order portfolio before manifesto', () => {
