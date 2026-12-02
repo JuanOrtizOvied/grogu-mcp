@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
-import { buildServer, DASHBOARD_UI, XLSX_MIME, type ServerDeps } from './buildServer.js';
+import { buildServer, DASHBOARD_UI, DASHBOARD_VERSION, XLSX_MIME, type ServerDeps } from './buildServer.js';
 import type { CatalogSearchResult } from '../db/catalogSearch.js';
 import { TAXONOMY } from '../domain/taxonomy.js';
 import type { CanonSearchResult } from '../db/canonSearch.js';
@@ -32,6 +32,17 @@ describe('buildServer (MCP wiring)', () => {
     expect(tool).toBeDefined();
     const meta = tool?._meta as { ui?: { resourceUri?: string } } | undefined;
     expect(meta?.ui?.resourceUri).toBe(DASHBOARD_UI);
+  });
+
+  it('version_dashboard returns the current content version', async () => {
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === 'version_dashboard')).toBeDefined();
+    const r = await client.callTool({ name: 'version_dashboard', arguments: {} });
+    expect(r.isError).toBeFalsy();
+    const version = (r.structuredContent as { version?: string } | undefined)?.version;
+    expect(version).toBe(DASHBOARD_VERSION);
+    expect(version).toMatch(/^[0-9a-f]{10}$/);
+    expect(DASHBOARD_UI).toContain(DASHBOARD_VERSION);
   });
 
   it('callTool returns structuredContent with normalized positions', async () => {

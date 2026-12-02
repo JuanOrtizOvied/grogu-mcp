@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Posicion } from '../domain/portfolio.js';
 import { PANEL_HTML } from './panelHtml.generated.js';
 
@@ -10,6 +11,21 @@ const APP_END = '<!--SABBI-APP-END-->';
 /** Panel HTML, bundled at build time from panel.html (see scripts/bundle-assets.mjs). */
 export function loadPanelHtml(): string {
   return PANEL_HTML;
+}
+
+/**
+ * Content version of the panel: a short hash of the raw panel HTML. It is the
+ * single source of truth for both the dashboard resource URI and the baked
+ * version the running panel compares against the live `version_dashboard` tool
+ * to detect a newer deploy. Hashing the RAW html (not the served wrapper) keeps
+ * this stable regardless of the MCP App bridge we inject around it.
+ */
+export function dashboardVersion(): string {
+  try {
+    return createHash('sha1').update(loadPanelHtml()).digest('hex').slice(0, 10);
+  } catch {
+    return 'dev';
+  }
 }
 
 interface AppParts {
@@ -44,6 +60,7 @@ export function buildMcpAppHtml(): string {
   const { before, appCode, after } = splitPanel(loadPanelHtml());
   const bridge = `
 <script id="__sabbi-app" type="text/plain">${appCode}</script>
+<script>window.__SABBI_DASHBOARD_VERSION__ = ${JSON.stringify(dashboardVersion())};</script>
 <script type="module">
   import { App } from "https://unpkg.com/@modelcontextprotocol/ext-apps@1.7.5/dist/src/app-with-deps.js";
   let booted = false;

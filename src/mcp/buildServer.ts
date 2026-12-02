@@ -8,7 +8,7 @@ import {
 import { z } from 'zod';
 import { TAXONOMY } from '../domain/taxonomy.js';
 import { buildPortfolioView } from '../domain/portfolio.js';
-import { buildMcpAppHtml, loadPanelHtml } from '../ui/panel.js';
+import { buildMcpAppHtml, dashboardVersion } from '../ui/panel.js';
 import { buildManifiestoAppHtml, loadManifiestoHtml } from '../ui/manifiesto.js';
 import { generarExcelBase64 } from '../excel/generate.js';
 import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
@@ -42,16 +42,9 @@ import type { Posicion } from '../domain/portfolio.js';
  * panel and restart, the connector reconnects, re-reads the tool (new URI), and
  * the host fetches the fresh panel in the SAME chat — no new conversation needed.
  */
-function computeDashboardUri(): string {
-  try {
-    const hash = createHash('sha1').update(loadPanelHtml()).digest('hex').slice(0, 10);
-    return `ui://grogu/dashboard-${hash}`;
-  } catch {
-    // If the panel file can't be read at import time, fall back to a static URI.
-    return 'ui://grogu/dashboard';
-  }
-}
-export const DASHBOARD_UI = computeDashboardUri();
+/** Current content version of the panel (short hash); single source in panel.ts. */
+export const DASHBOARD_VERSION = dashboardVersion();
+export const DASHBOARD_UI = `ui://grogu/dashboard-${DASHBOARD_VERSION}`;
 
 /** URI of the MCP App resource that renders the manifesto panel (content-addressed, like DASHBOARD_UI). */
 function computeManifiestoUri(): string {
@@ -223,6 +216,21 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         structuredContent: { titulo: view.titulo, posiciones: view.posiciones },
       };
     },
+  );
+
+  server.registerTool(
+    'version_dashboard',
+    {
+      title: 'Versión del dashboard',
+      description:
+        'Devuelve la versión actual (hash de contenido) del panel desplegado. La usa el propio panel ' +
+        'para avisar, con un banner, si hay una versión más reciente que la que se está viendo.',
+      inputSchema: {},
+    },
+    async () => ({
+      content: [{ type: 'text' as const, text: `Versión del dashboard: ${DASHBOARD_VERSION}.` }],
+      structuredContent: { version: DASHBOARD_VERSION },
+    }),
   );
 
   server.registerTool(
