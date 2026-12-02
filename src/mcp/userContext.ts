@@ -1,4 +1,5 @@
 import type { PortfolioItem } from '../db/portfolios.js';
+import type { Posicion } from '../domain/portfolio.js';
 import type {
   ManifestoSections,
   ManifestoSnapshot,
@@ -38,6 +39,34 @@ export function mapPositionsToItems(
     custodio: p.cust ?? null,
     metadata: p,
   }));
+}
+
+const LIQ_VALUES = new Set(['Alta', 'Media', 'Baja']);
+
+/**
+ * Rebuild full dashboard positions from saved portfolio items. The complete
+ * position object is stored in each item's `metadata` (see mapPositionsToItems),
+ * so this is the inverse. Items whose metadata lacks a field the dashboard
+ * requires (n, c, a, g, liq) are skipped, since the panel cannot render them.
+ */
+export function itemsToPosiciones(items: PortfolioItem[]): Posicion[] {
+  const out: Posicion[] = [];
+  for (const it of items) {
+    const m = it.metadata as Record<string, unknown> | null | undefined;
+    if (
+      m &&
+      typeof m === 'object' &&
+      typeof m.n === 'string' &&
+      typeof m.c === 'string' &&
+      typeof m.a === 'number' &&
+      typeof m.g === 'string' &&
+      typeof m.liq === 'string' &&
+      LIQ_VALUES.has(m.liq)
+    ) {
+      out.push(m as unknown as Posicion);
+    }
+  }
+  return out;
 }
 
 /** Extract the authenticated identity (Auth0 sub + email) from a handler's extra, if any. */

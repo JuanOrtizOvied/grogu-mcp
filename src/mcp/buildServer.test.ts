@@ -356,6 +356,16 @@ describe('mi_portafolio + anonymous persistence', () => {
     await c.close();
   });
 
+  it('mostrar_dashboard without posiciones returns a helpful message (no crash)', async () => {
+    const c = await connect();
+    const r = await c.callTool({ name: 'mostrar_dashboard', arguments: {} });
+    expect(r.isError).toBeFalsy();
+    const text = (r.content as Array<{ text?: string }>)[0].text ?? '';
+    expect(text.toLowerCase()).toMatch(/posiciones|sesión|inicia/);
+    expect(persistence.savePortfolio).not.toHaveBeenCalled();
+    await c.close();
+  });
+
   it('anonymous calls keep working and never touch persistence', async () => {
     const c = await connect();
     const d = await c.callTool({
