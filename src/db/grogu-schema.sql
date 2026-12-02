@@ -59,6 +59,36 @@ CREATE TABLE IF NOT EXISTS manifestos (
   UNIQUE (user_id, name)
 );
 
+-- 4b) Manifesto version history: append-only, structured sections. Each save is an
+-- immutable snapshot; "current" = MAX(version). Restore appends a copy of a past
+-- version, so history stays linear and nothing is overwritten.
+CREATE TABLE IF NOT EXISTS manifesto_versions (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name       text NOT NULL DEFAULT 'default',
+  titulo     text NOT NULL DEFAULT 'Mi Filosofía de Inversión',
+  secciones  jsonb NOT NULL,
+  version    integer NOT NULL,
+  metadata   jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, name, version)
+);
+
+-- Best-effort, idempotent seed: carry any pre-existing prose manifesto into the new
+-- table as version 1. Sections start empty; the legacy prose is preserved in metadata
+-- so nothing is lost (the user can re-run crear_manifiesto to fill the sections).
+INSERT INTO manifesto_versions (user_id, name, titulo, secciones, version, metadata)
+SELECT m.user_id, m.name, m.titulo,
+       jsonb_build_object('filosofia', '', 'digo_vs_tengo', '', 'me_formo', '',
+                          'principios', '', 'puntos_ciegos', ''),
+       1,
+       jsonb_build_object('legacy_contenido', m.contenido)
+FROM manifestos m
+WHERE NOT EXISTS (
+  SELECT 1 FROM manifesto_versions v WHERE v.user_id = m.user_id AND v.name = m.name
+);
+
 CREATE INDEX IF NOT EXISTS idx_portfolio_items_portfolio ON portfolio_items(portfolio_id);
 CREATE INDEX IF NOT EXISTS idx_interactions_user ON interactions(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_manifestos_user ON manifestos(user_id);
+CREATE INDEX IF NOT EXISTS idx_manifesto_versions_user ON manifesto_versions(user_id, name, version DESC);

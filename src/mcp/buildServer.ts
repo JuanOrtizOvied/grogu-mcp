@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { TAXONOMY } from '../domain/taxonomy.js';
 import { buildPortfolioView } from '../domain/portfolio.js';
 import { buildMcpAppHtml, loadPanelHtml } from '../ui/panel.js';
+import { buildManifiestoAppHtml, loadManifiestoHtml } from '../ui/manifiesto.js';
 import { generarExcelBase64 } from '../excel/generate.js';
 import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
 import { poolExecutor } from '../db/pool.js';
@@ -21,7 +22,13 @@ import { groguExecutor } from '../db/groguPool.js';
 import { upsertUser } from '../db/users.js';
 import { logInteraction } from '../db/interactions.js';
 import { savePortfolio, getPortfolio } from '../db/portfolios.js';
-import { saveManifesto, getManifesto } from '../db/manifestos.js';
+import {
+  saveManifestoVersion,
+  getLatestManifesto,
+  listManifestoVersions,
+  getManifestoVersion,
+  restoreManifestoVersion,
+} from '../db/manifestos.js';
 import { recordToolCall, mapPositionsToItems, type PersistenceDeps } from './userContext.js';
 
 /**
@@ -44,6 +51,17 @@ function computeDashboardUri(): string {
   }
 }
 export const DASHBOARD_UI = computeDashboardUri();
+
+/** URI of the MCP App resource that renders the manifesto panel (content-addressed, like DASHBOARD_UI). */
+function computeManifiestoUri(): string {
+  try {
+    const hash = createHash('sha1').update(loadManifiestoHtml()).digest('hex').slice(0, 10);
+    return `ui://grogu/manifiesto-${hash}`;
+  } catch {
+    return 'ui://grogu/manifiesto';
+  }
+}
+export const MANIFESTO_UI = computeManifiestoUri();
 
 /** MIME type of the generated .xlsx workbook. */
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -91,7 +109,7 @@ Paso 3 — Cuestioná su portafolio. Elegí 3 o 4 puntos que más llamen la aten
 
 Paso 4 — Escribí el manifiesto. Título "Mi Filosofía de Inversión", 400-500 palabras, primera persona, prosa sin viñetas, 5 secciones: (1) Mi filosofía en una frase; (2) Lo que digo y lo que tengo —portafolio descrito vs. real con cifras, y lo que respondió al cuestionarlo; (3) Lo que me formó —1 o 2 experiencias concretas y su aprendizaje; (4) Mis principios y reglas —propósito, principios que aplica de verdad, reglas concretas; (5) Puntos ciegos y preguntas abiertas.
 
-Reglas: usá las cifras reales del portafolio (si la persona describe otra cosa, mostrá ambas); usá solo lo que la persona dijo o lo que ya sabés, no inventes; señalá contradicciones sin juzgar; no recomiendes productos ni des asesoría financiera. Al final, guardá el manifiesto con guardar_manifiesto y preguntale qué quiere ajustar (es la versión 1.0, no la definitiva).`;
+Reglas: usá las cifras reales del portafolio (si la persona describe otra cosa, mostrá ambas); usá solo lo que la persona dijo o lo que ya sabés, no inventes; señalá contradicciones sin juzgar; no recomiendes productos ni des asesoría financiera. Al final, guardá el manifiesto con guardar_manifiesto pasando las 5 secciones en el objeto "secciones" con estas claves: filosofia, digo_vs_tengo, me_formo, principios, puntos_ciegos. Cada guardado crea una versión nueva (no sobrescribe): la persona puede ver el historial con historial_manifiesto y volver a una versión anterior con restaurar_manifiesto. Preguntale qué quiere ajustar (es la versión 1.0, no la definitiva).`;
 
 /**
  * Create a fully wired MCP server instance (tool + panel UI resource).
@@ -118,8 +136,11 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     logInteraction: (i) => logInteraction(groguExecutor, i),
     savePortfolio: (uid, items) => savePortfolio(groguExecutor, uid, items),
     getPortfolio: (uid) => getPortfolio(groguExecutor, uid),
-    saveManifesto: (uid, m) => saveManifesto(groguExecutor, uid, m),
-    getManifesto: (uid) => getManifesto(groguExecutor, uid),
+    saveManifesto: (uid, m) => saveManifestoVersion(groguExecutor, uid, m),
+    getManifesto: (uid) => getLatestManifesto(groguExecutor, uid),
+    listManifestoVersions: (uid) => listManifestoVersions(groguExecutor, uid),
+    getManifestoVersion: (uid, v) => getManifestoVersion(groguExecutor, uid, 'default', v),
+    restoreManifesto: (uid, v) => restoreManifestoVersion(groguExecutor, uid, 'default', v),
   };
   const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' }, { instructions: SERVER_INSTRUCTIONS });
 
@@ -328,7 +349,15 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         'Guarda (o actualiza) el manifiesto de inversión del usuario autenticado ("Mi Filosofía de Inversión"). ' +
         'Requiere que el usuario haya iniciado sesión. Cada guardado incrementa la versión.',
       inputSchema: {
-        contenido: z.string().min(1).describe('Texto del manifiesto (prosa, primera persona)'),
+        secciones: z
+          .object({
+            filosofia: z.string().describe('Sección 1: mi filosofía en una frase'),
+            digo_vs_tengo: z.string().describe('Sección 2: lo que digo y lo que tengo (descrito vs. real)'),
+            me_formo: z.string().describe('Sección 3: lo que me formó'),
+            principios: z.string().describe('Sección 4: mis principios y reglas'),
+            puntos_ciegos: z.string().describe('Sección 5: puntos ciegos y preguntas abiertas'),
+          })
+          .describe('Las 5 secciones del manifiesto (prosa, primera persona)'),
         titulo: z.string().optional().describe('Título; por defecto "Mi Filosofía de Inversión"'),
       },
     },
@@ -340,7 +369,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         };
       }
       try {
-        const r = await persistence.saveManifesto(user.id, { titulo: input.titulo, contenido: input.contenido });
+        const r = await persistence.saveManifesto(user.id, { titulo: input.titulo, secciones: input.secciones });
         return {
           content: [{ type: 'text' as const, text: `Manifiesto guardado (versión ${r.version}).` }],
           structuredContent: { manifestoId: r.manifestoId, version: r.version },
@@ -357,7 +386,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     {
       title: 'Mi manifiesto guardado',
       description:
-        'Devuelve el manifiesto de inversión guardado del usuario autenticado. ' +
+        'Devuelve la última versión del manifiesto de inversión del usuario autenticado, con sus 5 secciones. ' +
         'Requiere que el usuario haya iniciado sesión.',
       inputSchema: {},
     },
@@ -377,6 +406,133 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo leer tu manifiesto: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'historial_manifiesto',
+    {
+      title: 'Historial de versiones del manifiesto',
+      description:
+        'Lista las versiones guardadas del manifiesto del usuario autenticado (más reciente primero). ' +
+        'Requiere que el usuario haya iniciado sesión.',
+      inputSchema: {},
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'historial_manifiesto', input ?? {});
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      try {
+        const versiones = await persistence.listManifestoVersions(user.id);
+        const text = versiones.length
+          ? `Tu manifiesto tiene ${versiones.length} versión(es). La más reciente es la ${versiones[0].version}.`
+          : 'Todavía no tienes versiones guardadas de tu manifiesto.';
+        return { content: [{ type: 'text' as const, text }], structuredContent: { versiones } };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo leer el historial: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'restaurar_manifiesto',
+    {
+      title: 'Restaurar una versión del manifiesto',
+      description:
+        'Restaura una versión anterior creando una versión nueva con ese contenido (no borra el historial). ' +
+        'Requiere que el usuario haya iniciado sesión.',
+      inputSchema: {
+        version: z.number().int().positive().describe('Número de versión a restaurar'),
+      },
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'restaurar_manifiesto', input);
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      try {
+        const r = await persistence.restoreManifesto(user.id, input.version);
+        return {
+          content: [
+            { type: 'text' as const, text: `Restauré la versión ${input.version} como nueva versión ${r.version}.` },
+          ],
+          structuredContent: { version: r.version, restoredFrom: input.version },
+        };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo restaurar: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  registerAppTool(
+    server,
+    'mostrar_manifiesto',
+    {
+      title: 'Mostrar manifiesto de inversión',
+      description:
+        'Abre el panel visual del manifiesto ("Mi Filosofía de Inversión") con sus 5 secciones y el historial de versiones. ' +
+        'Requiere que el usuario haya iniciado sesión.',
+      inputSchema: {},
+      _meta: { ui: { resourceUri: MANIFESTO_UI } },
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'mostrar_manifiesto', input ?? {});
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      try {
+        const [manifiesto, versiones] = await Promise.all([
+          persistence.getManifesto(user.id),
+          persistence.listManifestoVersions(user.id),
+        ]);
+        const text = manifiesto
+          ? `Tu manifiesto "${manifiesto.titulo}" (versión ${manifiesto.version}, ${versiones.length} versión(es)).`
+          : 'Todavía no tienes un manifiesto. Usá la guía crear_manifiesto para escribirlo.';
+        return { content: [{ type: 'text' as const, text }], structuredContent: { manifiesto, versiones } };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo abrir tu manifiesto: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'ver_version_manifiesto',
+    {
+      title: 'Ver una versión del manifiesto',
+      description:
+        'Devuelve el contenido de una versión específica del manifiesto (solo lectura). ' +
+        'Requiere que el usuario haya iniciado sesión.',
+      inputSchema: {
+        version: z.number().int().positive().describe('Número de versión a leer'),
+      },
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'ver_version_manifiesto', input);
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      try {
+        const manifiesto = await persistence.getManifestoVersion(user.id, input.version);
+        const text = manifiesto
+          ? `Versión ${manifiesto.version} de tu manifiesto "${manifiesto.titulo}".`
+          : `No existe la versión ${input.version}.`;
+        return { content: [{ type: 'text' as const, text }], structuredContent: { manifiesto } };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo leer la versión: ${msg}` }], isError: true };
       }
     },
   );
@@ -404,6 +560,24 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           text: buildMcpAppHtml(),
           // Chart.js (cdnjs) + the MCP App client (unpkg) load inside the sandbox.
           _meta: { ui: { csp: { resourceDomains: ['https://unpkg.com', 'https://cdnjs.cloudflare.com'] } } },
+        },
+      ],
+    }),
+  );
+
+  registerAppResource(
+    server,
+    'Manifiesto de inversión',
+    MANIFESTO_UI,
+    { description: 'Panel del manifiesto de inversión ("Mi Filosofía de Inversión") con historial de versiones.' },
+    async () => ({
+      contents: [
+        {
+          uri: MANIFESTO_UI,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: buildManifiestoAppHtml(),
+          // Only the MCP App client (unpkg) loads inside the sandbox.
+          _meta: { ui: { csp: { resourceDomains: ['https://unpkg.com'] } } },
         },
       ],
     }),
