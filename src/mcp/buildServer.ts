@@ -27,6 +27,8 @@ import {
   listManifestoVersions,
   getManifestoVersion,
   restoreManifestoVersion,
+  MANIFESTO_SECTION_KEYS,
+  type ManifestoSections,
 } from '../db/manifestos.js';
 import {
   getInterview,
@@ -528,12 +530,52 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       title: 'Mostrar manifiesto de inversión',
       description:
         'Abre el panel visual del manifiesto ("Mi Filosofía de Inversión") con sus 5 secciones y el historial de versiones. ' +
-        'Requiere que el usuario haya iniciado sesión.',
-      inputSchema: {},
+        'Sin argumentos muestra el manifiesto GUARDADO (requiere sesión iniciada). Pasá "secciones" (parciales) para ' +
+        'previsualizar un BORRADOR en el panel ANTES de guardarlo (espejo de mostrar_dashboard).',
+      inputSchema: {
+        secciones: z
+          .object({
+            filosofia: z.string(),
+            digo_vs_tengo: z.string(),
+            me_formo: z.string(),
+            principios: z.string(),
+            puntos_ciegos: z.string(),
+          })
+          .partial()
+          .optional()
+          .describe('Secciones del borrador (parciales). Si se pasan, el panel muestra el borrador sin guardarlo.'),
+        titulo: z.string().optional().describe('Título del borrador'),
+      },
       _meta: { ui: { resourceUri: MANIFESTO_UI } },
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'mostrar_manifiesto', input ?? {});
+      const draft = input?.secciones;
+      // Draft preview: render the sections passed in, without reading or writing the saved manifesto.
+      if (draft) {
+        let versiones: Awaited<ReturnType<typeof persistence.listManifestoVersions>> = [];
+        if (user) {
+          try {
+            versiones = await persistence.listManifestoVersions(user.id);
+          } catch (e) {
+            console.error('listManifestoVersions error (ignored):', e instanceof Error ? e.message : e);
+          }
+        }
+        const secciones = MANIFESTO_SECTION_KEYS.reduce((acc, k) => {
+          acc[k] = typeof draft[k] === 'string' ? (draft[k] as string) : '';
+          return acc;
+        }, {} as ManifestoSections);
+        const manifiesto = {
+          titulo: (input.titulo ?? '').trim() || 'Mi Filosofía de Inversión',
+          secciones,
+          version: (versiones[0]?.version ?? 0) + 1,
+          createdAt: new Date().toISOString(),
+        };
+        return {
+          content: [{ type: 'text' as const, text: `Borrador del manifiesto "${manifiesto.titulo}" (sin guardar).` }],
+          structuredContent: { manifiesto, versiones },
+        };
+      }
       if (!user) {
         return {
           content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],

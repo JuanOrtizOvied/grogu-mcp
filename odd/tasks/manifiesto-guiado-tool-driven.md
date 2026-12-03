@@ -54,7 +54,7 @@ Hacer que la redacción del manifiesto ("Mi Filosofía de Inversión") sea
 ## Tasks
 - [x] T1 — BD: migración `manifesto_interview` + capa de datos (get/record/reset) con tests. (RED 10→GREEN, 190 pass, tsc main+worker OK)
 - [x] T2 — Guion `manifiestoGuia.ts` (8 preguntas, 5 secciones) + tool `entrevista_manifiesto` (gated por cursor en BD) + wiring de persistencia (PersistenceDeps + worker + default). (RED 6→GREEN, 197 pass, tsc main+worker OK)
-- [ ] T3 — `mostrar_manifiesto` acepta borrador (secciones/titulo) y lo previsualiza; fallback a guardado.
+- [x] T3 — `mostrar_manifiesto` acepta borrador (secciones/titulo) y lo previsualiza; fallback a guardado. (RED 1→GREEN, 198 pass, tsc main+worker OK). Sin rebuild de assets: el panel ya renderiza desde structuredContent.manifiesto.
 - [ ] T4 — Reescribir prompt `crear_manifiesto` (tool-driven: una pregunta a la vez → preview → guardar → reset).
 
 ## Acceptance criteria

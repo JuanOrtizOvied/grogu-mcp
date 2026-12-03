@@ -56,6 +56,25 @@ describe('buildServer (MCP wiring)', () => {
     expect(MANIFESTO_UI).toContain(MANIFESTO_VERSION);
   });
 
+  it('mostrar_manifiesto previews a draft when secciones are provided (no auth needed)', async () => {
+    const r = await client.callTool({
+      name: 'mostrar_manifiesto',
+      arguments: { secciones: { filosofia: 'Preservar capital primero.' }, titulo: 'Borrador' },
+    });
+    expect(r.isError).toBeFalsy();
+    const sc = r.structuredContent as {
+      manifiesto?: { titulo: string; secciones: Record<string, string> };
+      versiones?: unknown[];
+    };
+    expect(sc.manifiesto?.titulo).toBe('Borrador');
+    expect(sc.manifiesto?.secciones.filosofia).toBe('Preservar capital primero.');
+    // Missing sections default to empty strings so the panel still renders all 5.
+    expect(sc.manifiesto?.secciones.puntos_ciegos).toBe('');
+    expect(sc.versiones).toEqual([]);
+    const text = (r.content as Array<{ text?: string }>)[0].text ?? '';
+    expect(text.toLowerCase()).toContain('borrador');
+  });
+
   it('callTool returns structuredContent with normalized positions', async () => {
     const result = await client.callTool({
       name: 'mostrar_dashboard',
