@@ -88,6 +88,19 @@ WHERE NOT EXISTS (
   SELECT 1 FROM manifesto_versions v WHERE v.user_id = m.user_id AND v.name = m.name
 );
 
+-- 4c) Manifesto interview progress (tool-driven, one question at a time). The
+-- cursor + answers live here so the NEXT question can only be handed out after
+-- the previous answer is recorded: the server gates the cadence, not the model.
+-- One in-progress interview per (user, name); cleared when the manifesto is saved.
+CREATE TABLE IF NOT EXISTS manifesto_interview (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name       text NOT NULL DEFAULT 'default',
+  answers    jsonb NOT NULL DEFAULT '[]'::jsonb, -- [{questionId, seccion, respuesta}]
+  cursor     integer NOT NULL DEFAULT 0,          -- answers recorded = next question index
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, name)
+);
+
 CREATE INDEX IF NOT EXISTS idx_portfolio_items_portfolio ON portfolio_items(portfolio_id);
 CREATE INDEX IF NOT EXISTS idx_interactions_user ON interactions(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_manifestos_user ON manifestos(user_id);
