@@ -361,6 +361,9 @@ describe('mi_portafolio + anonymous persistence', () => {
     listManifestoVersions: vi.fn(async () => []),
     getManifestoVersion: vi.fn(async () => null),
     restoreManifesto: vi.fn(async () => ({ version: 2 })),
+    getInterview: vi.fn(async () => null),
+    recordInterviewAnswer: vi.fn(async () => ({ answers: [], cursor: 0, updatedAt: 't' })),
+    resetInterview: vi.fn(async () => undefined),
   };
 
   async function connect() {
@@ -375,6 +378,16 @@ describe('mi_portafolio + anonymous persistence', () => {
     const c = await connect();
     const { tools } = await c.listTools();
     expect(tools.some((t) => t.name === 'mi_portafolio')).toBe(true);
+    await c.close();
+  });
+
+  it('registers entrevista_manifiesto and is anonymous-safe', async () => {
+    const c = await connect();
+    const { tools } = await c.listTools();
+    expect(tools.some((t) => t.name === 'entrevista_manifiesto')).toBe(true);
+    const r = await c.callTool({ name: 'entrevista_manifiesto', arguments: {} });
+    expect(r.isError).toBeFalsy();
+    expect((r.content as Array<{ text?: string }>)[0].text).toContain('no está autenticado');
     await c.close();
   });
 

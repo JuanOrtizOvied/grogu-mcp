@@ -53,7 +53,7 @@ Hacer que la redacción del manifiesto ("Mi Filosofía de Inversión") sea
 
 ## Tasks
 - [x] T1 — BD: migración `manifesto_interview` + capa de datos (get/record/reset) con tests. (RED 10→GREEN, 190 pass, tsc main+worker OK)
-- [ ] T2 — Guion `manifiestoGuia.ts` + tool `entrevista_manifiesto` (gated por cursor en BD) + wiring de persistencia.
+- [x] T2 — Guion `manifiestoGuia.ts` (8 preguntas, 5 secciones) + tool `entrevista_manifiesto` (gated por cursor en BD) + wiring de persistencia (PersistenceDeps + worker + default). (RED 6→GREEN, 197 pass, tsc main+worker OK)
 - [ ] T3 — `mostrar_manifiesto` acepta borrador (secciones/titulo) y lo previsualiza; fallback a guardado.
 - [ ] T4 — Reescribir prompt `crear_manifiesto` (tool-driven: una pregunta a la vez → preview → guardar → reset).
 

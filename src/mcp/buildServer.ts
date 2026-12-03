@@ -28,6 +28,12 @@ import {
   getManifestoVersion,
   restoreManifestoVersion,
 } from '../db/manifestos.js';
+import {
+  getInterview,
+  recordInterviewAnswer,
+  resetInterview,
+} from '../db/manifestoInterview.js';
+import { preguntaEn, totalPreguntas } from '../domain/manifiestoGuia.js';
 import { recordToolCall, mapPositionsToItems, itemsToPosiciones, type PersistenceDeps } from './userContext.js';
 import type { Posicion } from '../domain/portfolio.js';
 
@@ -128,6 +134,9 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     listManifestoVersions: (uid) => listManifestoVersions(groguExecutor, uid),
     getManifestoVersion: (uid, v) => getManifestoVersion(groguExecutor, uid, 'default', v),
     restoreManifesto: (uid, v) => restoreManifestoVersion(groguExecutor, uid, 'default', v),
+    getInterview: (uid) => getInterview(groguExecutor, uid),
+    recordInterviewAnswer: (uid, a) => recordInterviewAnswer(groguExecutor, uid, a),
+    resetInterview: (uid) => resetInterview(groguExecutor, uid),
   };
   const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' }, { instructions: SERVER_INSTRUCTIONS });
 
@@ -573,6 +582,70 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo leer la versión: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'entrevista_manifiesto',
+    {
+      title: 'Entrevista guiada del manifiesto',
+      description:
+        'Conduce la entrevista del manifiesto UNA pregunta a la vez. Llamala SIN "respuesta" para obtener la pregunta ' +
+        'pendiente; y CON "respuesta" (lo que dijo la persona) para registrarla y recibir la SIGUIENTE pregunta. ' +
+        'El progreso se guarda en el servidor: no entrega la siguiente pregunta hasta registrar la anterior, así que ' +
+        'hacé UNA sola pregunta por turno y esperá la respuesta antes de volver a llamarla. Cuando devuelve ' +
+        'completo=true, ya tenés todas las respuestas para redactar las 5 secciones. Requiere sesión iniciada.',
+      inputSchema: {
+        respuesta: z
+          .string()
+          .optional()
+          .describe('La respuesta de la persona a la pregunta actual. Omitir para (re)ver la pregunta pendiente.'),
+      },
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'entrevista_manifiesto', input ?? {});
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      const total = totalPreguntas();
+      try {
+        const state = await persistence.getInterview(user.id);
+        let cursor = state?.cursor ?? 0;
+        let answers = state?.answers ?? [];
+        const respuesta = input?.respuesta?.trim();
+        // Record the answer to the CURRENT pending question, then advance the cursor.
+        if (respuesta && cursor < total) {
+          const q = preguntaEn(cursor)!;
+          const updated = await persistence.recordInterviewAnswer(user.id, {
+            questionId: q.id,
+            seccion: q.seccion,
+            respuesta,
+          });
+          cursor = updated.cursor;
+          answers = updated.answers;
+        }
+        const siguiente = preguntaEn(cursor);
+        if (!siguiente) {
+          return {
+            content: [
+              {
+                type: 'text' as const,
+                text: 'Entrevista completa. Ya tengo tus respuestas para redactar las 5 secciones del manifiesto.',
+              },
+            ],
+            structuredContent: { completo: true, total, respondidas: answers.length, respuestas: answers },
+          };
+        }
+        return {
+          content: [{ type: 'text' as const, text: siguiente.texto }],
+          structuredContent: { completo: false, pregunta: siguiente, numero: cursor + 1, total },
+        };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo continuar la entrevista: ${msg}` }], isError: true };
       }
     },
   );
