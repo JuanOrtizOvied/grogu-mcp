@@ -544,8 +544,12 @@ describe('manifesto tools, prompt and instructions', () => {
     const p = await client.getPrompt({ name: 'crear_manifiesto' });
     const content = p.messages[0].content as { type: string; text: string };
     expect(content.text).toContain('Mi Filosofía de Inversión');
-    expect(content.text).toContain('Paso 4');
     expect(content.text).toContain('secciones');
+    // Tool-driven: the prompt must drive the interview one question at a time and
+    // preview the draft in the panel before saving.
+    expect(content.text).toContain('entrevista_manifiesto');
+    expect(content.text).toContain('mostrar_manifiesto');
+    expect(content.text.toLowerCase()).toContain('una pregunta a la vez');
   });
 
   it('exposes server instructions that order portfolio before manifesto', () => {

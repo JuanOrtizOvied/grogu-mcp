@@ -55,7 +55,7 @@ Hacer que la redacción del manifiesto ("Mi Filosofía de Inversión") sea
 - [x] T1 — BD: migración `manifesto_interview` + capa de datos (get/record/reset) con tests. (RED 10→GREEN, 190 pass, tsc main+worker OK)
 - [x] T2 — Guion `manifiestoGuia.ts` (8 preguntas, 5 secciones) + tool `entrevista_manifiesto` (gated por cursor en BD) + wiring de persistencia (PersistenceDeps + worker + default). (RED 6→GREEN, 197 pass, tsc main+worker OK)
 - [x] T3 — `mostrar_manifiesto` acepta borrador (secciones/titulo) y lo previsualiza; fallback a guardado. (RED 1→GREEN, 198 pass, tsc main+worker OK). Sin rebuild de assets: el panel ya renderiza desde structuredContent.manifiesto.
-- [ ] T4 — Reescribir prompt `crear_manifiesto` (tool-driven: una pregunta a la vez → preview → guardar → reset).
+- [x] T4 — Reescribir prompt `crear_manifiesto` (tool-driven: una pregunta a la vez → preview → guardar) + `guardar_manifiesto` resetea la entrevista al guardar. (RED 1→GREEN, 198 pass, tsc main+worker OK)
 
 ## Acceptance criteria
 - `entrevista_manifiesto` devuelve exactamente UNA pregunta por llamada y no avanza
@@ -74,3 +74,10 @@ Push/merge = decisión del usuario.
 ## Progress log
 - 2026-12-03: doc creado. Usuario eligió enforcement robusto con BD. Rama creada
   desde `feat/manifiesto-version-banner` (banner aún sin mergear a main). Próximo: T1 (RED).
+- 2026-12-03: T1 (467ad6c) tabla manifesto_interview + capa datos. T2 (9ad797c)
+  guion + tool entrevista_manifiesto gated. T3 (03973a3) mostrar_manifiesto
+  previsualiza borrador. T4 (pending commit) prompt tool-driven + reset al guardar.
+  198 tests + tsc main/worker verdes. Sin rebuild de assets (no cambió HTML).
+  Limitación conocida: el gate de BD garantiza el ORDEN (no se obtiene la pregunta
+  N+1 sin registrar la N), lo que impide batchear; "esperar al humano entre
+  preguntas" sigue guiado por el prompt. Rama sin mergear ni pushear.

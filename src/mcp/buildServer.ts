@@ -94,17 +94,23 @@ Flujo recomendado:
 Reglas: no des asesoría financiera ni recomiendes productos; usá solo las cifras reales del portafolio; no inventes datos.`;
 
 /** Guided prompt that walks the user through writing their investment manifesto. */
-const CREAR_MANIFIESTO_PROMPT = `Vas a ayudar a la persona a escribir su manifiesto de inversión ("Mi Filosofía de Inversión") en ~10-15 minutos. Requisito: ya construyó su portafolio; si no, invitala a construirlo primero con mostrar_dashboard.
+const CREAR_MANIFIESTO_PROMPT = `Vas a ayudar a la persona a escribir su manifiesto de inversión ("Mi Filosofía de Inversión") en ~10-15 minutos, UNA pregunta a la vez. Requisito: ya construyó su portafolio; si no, invitala a construirlo primero con mostrar_dashboard.
 
-Paso 1 — Revisá lo que ya sabés. Tomá el portafolio guardado (llamá a mi_portafolio) y lo que ya sepas de la persona. Marcá cuáles de estos cuatro temas ya están cubiertos: (1) Trayectoria y propósito —origen del patrimonio, desde cuándo invierte, para qué es el capital (plazo y objetivo); (2) Riesgo —qué hizo en la última caída fuerte y cómo se lleva con las pérdidas; (3) Errores y aprendizajes —una decisión de la que se arrepiente y qué aprendió; (4) Ventaja y límites —dónde entiende más que el resto, cuánto pone en una idea nueva, qué límites no cruza.
+Paso 1 — Contexto. Llamá a mi_portafolio para traer las cifras reales (las vas a usar en la sección "Lo que digo y lo que tengo"). Si la persona ya tiene un manifiesto guardado y solo quiere ajustarlo, saltá al Paso 4: editá el texto y previsualizá, sin repetir la entrevista.
 
-Paso 2 — Preguntá solo lo que falta. Máximo una pregunta por tema no cubierto, abierta y en tono de conversación, UNA a la vez. Si la persona responde corto, seguí; no insistas.
+Paso 2 — Entrevista guiada, UNA pregunta a la vez (tool entrevista_manifiesto). ESTA es la regla central: NUNCA muestres más de una pregunta ni adelantes las siguientes.
+- Llamá a entrevista_manifiesto SIN "respuesta" para recibir la pregunta pendiente. Hacé EXACTAMENTE esa pregunta, en tus palabras, y PARÁ. Esperá a que la persona responda.
+- Cuando responda, volvé a llamar a entrevista_manifiesto pasando lo que dijo en "respuesta". Eso registra su respuesta y te devuelve la SIGUIENTE pregunta. Repetí.
+- El servidor controla el orden: no te entrega la próxima pregunta hasta registrar la anterior. No llames la tool dos veces seguidas sin una respuesta real de la persona en el medio.
+- Si responde corto, seguí; no insistas. Cuando la tool devuelva completo=true, ya tenés todas las respuestas (campo "respuestas").
 
-Paso 3 — Cuestioná su portafolio. Elegí 3 o 4 puntos que más llamen la atención (priorizá contradicciones y pesos fuera de lo común) y preguntá por ellos uno a la vez. No es para corregir, sino para que la persona explique sus decisiones. Qué mirar: lo que dice vs. lo que tiene; la posición o bloque más grande; concentración (activo, sector, país, moneda); liquidez; portafolio ideal vs. actual; límites; lo que más le preocupa; ventaja vs. dónde está su dinero.
+Paso 3 — Cuestioná su portafolio (opcional, 2 o 3 puntos, UNA pregunta a la vez). Con las cifras de mi_portafolio, preguntá por lo que más llame la atención: contradicciones (lo que dice vs. lo que tiene), la posición más grande, concentración (activo, país, moneda), liquidez, límites, lo que más le preocupa. No es para corregir, sino para que explique sus decisiones.
 
-Paso 4 — Escribí el manifiesto. Título "Mi Filosofía de Inversión", 400-500 palabras, primera persona, prosa sin viñetas, 5 secciones: (1) Mi filosofía en una frase; (2) Lo que digo y lo que tengo —portafolio descrito vs. real con cifras, y lo que respondió al cuestionarlo; (3) Lo que me formó —1 o 2 experiencias concretas y su aprendizaje; (4) Mis principios y reglas —propósito, principios que aplica de verdad, reglas concretas; (5) Puntos ciegos y preguntas abiertas.
+Paso 4 — Redactá y PREVISUALIZÁ el borrador. Escribí las 5 secciones en prosa, primera persona, sin viñetas, ~400-500 palabras en total, con estas claves: filosofia (tu filosofía en una frase); digo_vs_tengo (portafolio descrito vs. real con cifras, y lo que respondió al cuestionarlo); me_formo (1 o 2 experiencias concretas y su aprendizaje); principios (propósito, principios que aplica de verdad, reglas concretas); puntos_ciegos (puntos ciegos y preguntas abiertas). Antes de guardar, llamá a mostrar_manifiesto pasando esas "secciones" para que la persona VEA el borrador en el panel de la derecha.
 
-Reglas: usá las cifras reales del portafolio (si la persona describe otra cosa, mostrá ambas); usá solo lo que la persona dijo o lo que ya sabés, no inventes; señalá contradicciones sin juzgar; no recomiendes productos ni des asesoría financiera. Al final, guardá el manifiesto con guardar_manifiesto pasando las 5 secciones en el objeto "secciones" con estas claves: filosofia, digo_vs_tengo, me_formo, principios, puntos_ciegos. Cada guardado crea una versión nueva (no sobrescribe): la persona puede ver el historial con historial_manifiesto y volver a una versión anterior con restaurar_manifiesto. Preguntale qué quiere ajustar (es la versión 1.0, no la definitiva).`;
+Paso 5 — Guardá. Preguntale si lo guarda así o quiere ajustar algo (es la versión 1.0, no la definitiva). Cuando confirme, guardá con guardar_manifiesto pasando las 5 secciones en "secciones". Cada guardado crea una versión nueva (no sobrescribe); puede ver el historial con historial_manifiesto y volver a una versión anterior con restaurar_manifiesto. Al guardar se cierra la entrevista; para otra ronda, empieza de nuevo.
+
+Reglas: usá las cifras reales del portafolio (si la persona describe otra cosa, mostrá ambas); usá solo lo que la persona dijo o lo que ya sabés, no inventes; señalá contradicciones sin juzgar; no recomiendes productos ni des asesoría financiera.`;
 
 /**
  * Create a fully wired MCP server instance (tool + panel UI resource).
@@ -421,6 +427,12 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       }
       try {
         const r = await persistence.saveManifesto(user.id, { titulo: input.titulo, secciones: input.secciones });
+        // The manifesto is saved: close the guided interview so a new round starts fresh.
+        try {
+          await persistence.resetInterview(user.id);
+        } catch (e) {
+          console.error('resetInterview error (ignored):', e instanceof Error ? e.message : e);
+        }
         return {
           content: [{ type: 'text' as const, text: `Manifiesto guardado (versión ${r.version}).` }],
           structuredContent: { manifestoId: r.manifestoId, version: r.version },
