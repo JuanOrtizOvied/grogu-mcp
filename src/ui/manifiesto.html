@@ -204,6 +204,51 @@
   var injected = (typeof window !== "undefined" && window.__SABBI_MANIFIESTO__) ? window.__SABBI_MANIFIESTO__ : null;
   window.__renderManifiesto(injected || DEMO);
 })();
+
+// ---------- Aviso de versión nueva del panel ----------
+// Igual que en el dashboard: el panel servido trae su versión horneada
+// (window.__SABBI_MANIFIESTO_VERSION__). Al cargar le pregunta al Worker vivo
+// (tool version_manifiesto) la versión actual; si difiere, esta sesión ve un
+// panel desactualizado. Sin app (preview) o ante error: no-op silencioso.
+(function () {
+  function showUpdateBanner() {
+    if (document.getElementById("sabbi-manifiesto-update-banner")) return;
+    var bar = document.createElement("div");
+    bar.id = "sabbi-manifiesto-update-banner";
+    bar.setAttribute("role", "status");
+    bar.style.cssText =
+      "position:fixed;left:0;right:0;top:0;z-index:9999;display:flex;align-items:center;gap:12px;" +
+      "padding:10px 16px;font-size:14px;line-height:1.4;" +
+      "background:var(--surface-card,#fff);color:var(--text-body,#1a1a1a);" +
+      "border-bottom:1px solid var(--border,rgba(0,0,0,.12));box-shadow:0 2px 8px rgba(0,0,0,.12)";
+    var msg = document.createElement("span");
+    msg.style.flex = "1";
+    msg.innerHTML =
+      "<strong>Hay una versión más reciente del panel.</strong> " +
+      "Pídele a Grogu que te muestre tu manifiesto de nuevo (o abre un chat nuevo) para cargarla.";
+    var close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "✕";
+    close.setAttribute("aria-label", "Cerrar aviso");
+    close.style.cssText =
+      "flex:0 0 auto;cursor:pointer;border:0;background:transparent;color:inherit;font-size:16px;line-height:1;padding:4px 8px";
+    close.addEventListener("click", function () { bar.remove(); });
+    bar.appendChild(msg); bar.appendChild(close);
+    document.body.appendChild(bar);
+  }
+  async function checkManifiestoVersion() {
+    try {
+      var app = window.__manifiestoApp;
+      var baked = window.__SABBI_MANIFIESTO_VERSION__;
+      if (!app || !baked || typeof app.callServerTool !== "function") return;
+      var res = await app.callServerTool({ name: "version_manifiesto", arguments: {} });
+      if (!res || res.isError) return;
+      var current = res.structuredContent && res.structuredContent.version;
+      if (current && current !== baked) showUpdateBanner();
+    } catch (e) { /* silencioso: el aviso es best-effort */ }
+  }
+  checkManifiestoVersion();
+})();
 </script>
 <!--SABBI-MANIFIESTO-APP-END-->
 </body>

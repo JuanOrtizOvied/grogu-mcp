@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   registerAppTool,
@@ -9,7 +8,7 @@ import { z } from 'zod';
 import { TAXONOMY } from '../domain/taxonomy.js';
 import { buildPortfolioView } from '../domain/portfolio.js';
 import { buildMcpAppHtml, dashboardVersion } from '../ui/panel.js';
-import { buildManifiestoAppHtml, loadManifiestoHtml } from '../ui/manifiesto.js';
+import { buildManifiestoAppHtml, manifiestoVersion } from '../ui/manifiesto.js';
 import { generarExcelBase64 } from '../excel/generate.js';
 import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
 import { poolExecutor } from '../db/pool.js';
@@ -46,16 +45,10 @@ import type { Posicion } from '../domain/portfolio.js';
 export const DASHBOARD_VERSION = dashboardVersion();
 export const DASHBOARD_UI = `ui://grogu/dashboard-${DASHBOARD_VERSION}`;
 
+/** Current content version of the manifesto panel (short hash); single source in manifiesto.ts. */
+export const MANIFESTO_VERSION = manifiestoVersion();
 /** URI of the MCP App resource that renders the manifesto panel (content-addressed, like DASHBOARD_UI). */
-function computeManifiestoUri(): string {
-  try {
-    const hash = createHash('sha1').update(loadManifiestoHtml()).digest('hex').slice(0, 10);
-    return `ui://grogu/manifiesto-${hash}`;
-  } catch {
-    return 'ui://grogu/manifiesto';
-  }
-}
-export const MANIFESTO_UI = computeManifiestoUri();
+export const MANIFESTO_UI = `ui://grogu/manifiesto-${MANIFESTO_VERSION}`;
 
 /** MIME type of the generated .xlsx workbook. */
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -230,6 +223,21 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     async () => ({
       content: [{ type: 'text' as const, text: `Versión del dashboard: ${DASHBOARD_VERSION}.` }],
       structuredContent: { version: DASHBOARD_VERSION },
+    }),
+  );
+
+  server.registerTool(
+    'version_manifiesto',
+    {
+      title: 'Versión del manifiesto',
+      description:
+        'Devuelve la versión actual (hash de contenido) del panel del manifiesto desplegado. La usa el ' +
+        'propio panel para avisar, con un banner, si hay una versión más reciente que la que se está viendo.',
+      inputSchema: {},
+    },
+    async () => ({
+      content: [{ type: 'text' as const, text: `Versión del manifiesto: ${MANIFESTO_VERSION}.` }],
+      structuredContent: { version: MANIFESTO_VERSION },
     }),
   );
 
