@@ -27,7 +27,15 @@ import {
   listManifestoVersions,
   getManifestoVersion,
   restoreManifestoVersion,
+  MANIFESTO_SECTION_KEYS,
+  type ManifestoSections,
 } from '../db/manifestos.js';
+import {
+  getInterview,
+  recordInterviewAnswer,
+  resetInterview,
+} from '../db/manifestoInterview.js';
+import { preguntaEn, totalPreguntas } from '../domain/manifiestoGuia.js';
 import { recordToolCall, mapPositionsToItems, itemsToPosiciones, type PersistenceDeps } from './userContext.js';
 import type { Posicion } from '../domain/portfolio.js';
 
@@ -86,17 +94,23 @@ Flujo recomendado:
 Reglas: no des asesoría financiera ni recomiendes productos; usá solo las cifras reales del portafolio; no inventes datos.`;
 
 /** Guided prompt that walks the user through writing their investment manifesto. */
-const CREAR_MANIFIESTO_PROMPT = `Vas a ayudar a la persona a escribir su manifiesto de inversión ("Mi Filosofía de Inversión") en ~10-15 minutos. Requisito: ya construyó su portafolio; si no, invitala a construirlo primero con mostrar_dashboard.
+const CREAR_MANIFIESTO_PROMPT = `Vas a ayudar a la persona a escribir su manifiesto de inversión ("Mi Filosofía de Inversión") en ~10-15 minutos, UNA pregunta a la vez. Requisito: ya construyó su portafolio; si no, invitala a construirlo primero con mostrar_dashboard.
 
-Paso 1 — Revisá lo que ya sabés. Tomá el portafolio guardado (llamá a mi_portafolio) y lo que ya sepas de la persona. Marcá cuáles de estos cuatro temas ya están cubiertos: (1) Trayectoria y propósito —origen del patrimonio, desde cuándo invierte, para qué es el capital (plazo y objetivo); (2) Riesgo —qué hizo en la última caída fuerte y cómo se lleva con las pérdidas; (3) Errores y aprendizajes —una decisión de la que se arrepiente y qué aprendió; (4) Ventaja y límites —dónde entiende más que el resto, cuánto pone en una idea nueva, qué límites no cruza.
+Paso 1 — Contexto. Llamá a mi_portafolio para traer las cifras reales (las vas a usar en la sección "Lo que digo y lo que tengo"). Si la persona ya tiene un manifiesto guardado y solo quiere ajustarlo, saltá al Paso 4: editá el texto y previsualizá, sin repetir la entrevista.
 
-Paso 2 — Preguntá solo lo que falta. Máximo una pregunta por tema no cubierto, abierta y en tono de conversación, UNA a la vez. Si la persona responde corto, seguí; no insistas.
+Paso 2 — Entrevista guiada, UNA pregunta a la vez (tool entrevista_manifiesto). ESTA es la regla central: NUNCA muestres más de una pregunta ni adelantes las siguientes.
+- Llamá a entrevista_manifiesto SIN "respuesta" para recibir la pregunta pendiente. Hacé EXACTAMENTE esa pregunta, en tus palabras, y PARÁ. Esperá a que la persona responda.
+- Cuando responda, volvé a llamar a entrevista_manifiesto pasando lo que dijo en "respuesta". Eso registra su respuesta y te devuelve la SIGUIENTE pregunta. Repetí.
+- El servidor controla el orden: no te entrega la próxima pregunta hasta registrar la anterior. No llames la tool dos veces seguidas sin una respuesta real de la persona en el medio.
+- Si responde corto, seguí; no insistas. Cuando la tool devuelva completo=true, ya tenés todas las respuestas (campo "respuestas").
 
-Paso 3 — Cuestioná su portafolio. Elegí 3 o 4 puntos que más llamen la atención (priorizá contradicciones y pesos fuera de lo común) y preguntá por ellos uno a la vez. No es para corregir, sino para que la persona explique sus decisiones. Qué mirar: lo que dice vs. lo que tiene; la posición o bloque más grande; concentración (activo, sector, país, moneda); liquidez; portafolio ideal vs. actual; límites; lo que más le preocupa; ventaja vs. dónde está su dinero.
+Paso 3 — Cuestioná su portafolio (opcional, 2 o 3 puntos, UNA pregunta a la vez). Con las cifras de mi_portafolio, preguntá por lo que más llame la atención: contradicciones (lo que dice vs. lo que tiene), la posición más grande, concentración (activo, país, moneda), liquidez, límites, lo que más le preocupa. No es para corregir, sino para que explique sus decisiones.
 
-Paso 4 — Escribí el manifiesto. Título "Mi Filosofía de Inversión", 400-500 palabras, primera persona, prosa sin viñetas, 5 secciones: (1) Mi filosofía en una frase; (2) Lo que digo y lo que tengo —portafolio descrito vs. real con cifras, y lo que respondió al cuestionarlo; (3) Lo que me formó —1 o 2 experiencias concretas y su aprendizaje; (4) Mis principios y reglas —propósito, principios que aplica de verdad, reglas concretas; (5) Puntos ciegos y preguntas abiertas.
+Paso 4 — Redactá y PREVISUALIZÁ el borrador. Escribí las 5 secciones en prosa, primera persona, sin viñetas, ~400-500 palabras en total, con estas claves: filosofia (tu filosofía en una frase); digo_vs_tengo (portafolio descrito vs. real con cifras, y lo que respondió al cuestionarlo); me_formo (1 o 2 experiencias concretas y su aprendizaje); principios (propósito, principios que aplica de verdad, reglas concretas); puntos_ciegos (puntos ciegos y preguntas abiertas). Antes de guardar, llamá a mostrar_manifiesto pasando esas "secciones" para que la persona VEA el borrador en el panel de la derecha.
 
-Reglas: usá las cifras reales del portafolio (si la persona describe otra cosa, mostrá ambas); usá solo lo que la persona dijo o lo que ya sabés, no inventes; señalá contradicciones sin juzgar; no recomiendes productos ni des asesoría financiera. Al final, guardá el manifiesto con guardar_manifiesto pasando las 5 secciones en el objeto "secciones" con estas claves: filosofia, digo_vs_tengo, me_formo, principios, puntos_ciegos. Cada guardado crea una versión nueva (no sobrescribe): la persona puede ver el historial con historial_manifiesto y volver a una versión anterior con restaurar_manifiesto. Preguntale qué quiere ajustar (es la versión 1.0, no la definitiva).`;
+Paso 5 — Guardá. Preguntale si lo guarda así o quiere ajustar algo (es la versión 1.0, no la definitiva). Cuando confirme, guardá con guardar_manifiesto pasando las 5 secciones en "secciones". Cada guardado crea una versión nueva (no sobrescribe); puede ver el historial con historial_manifiesto y volver a una versión anterior con restaurar_manifiesto. Al guardar se cierra la entrevista; para otra ronda, empieza de nuevo.
+
+Reglas: usá las cifras reales del portafolio (si la persona describe otra cosa, mostrá ambas); usá solo lo que la persona dijo o lo que ya sabés, no inventes; señalá contradicciones sin juzgar; no recomiendes productos ni des asesoría financiera.`;
 
 /**
  * Create a fully wired MCP server instance (tool + panel UI resource).
@@ -128,6 +142,9 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     listManifestoVersions: (uid) => listManifestoVersions(groguExecutor, uid),
     getManifestoVersion: (uid, v) => getManifestoVersion(groguExecutor, uid, 'default', v),
     restoreManifesto: (uid, v) => restoreManifestoVersion(groguExecutor, uid, 'default', v),
+    getInterview: (uid) => getInterview(groguExecutor, uid),
+    recordInterviewAnswer: (uid, a) => recordInterviewAnswer(groguExecutor, uid, a),
+    resetInterview: (uid) => resetInterview(groguExecutor, uid),
   };
   const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' }, { instructions: SERVER_INSTRUCTIONS });
 
@@ -410,6 +427,12 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       }
       try {
         const r = await persistence.saveManifesto(user.id, { titulo: input.titulo, secciones: input.secciones });
+        // The manifesto is saved: close the guided interview so a new round starts fresh.
+        try {
+          await persistence.resetInterview(user.id);
+        } catch (e) {
+          console.error('resetInterview error (ignored):', e instanceof Error ? e.message : e);
+        }
         return {
           content: [{ type: 'text' as const, text: `Manifiesto guardado (versión ${r.version}).` }],
           structuredContent: { manifestoId: r.manifestoId, version: r.version },
@@ -519,12 +542,52 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       title: 'Mostrar manifiesto de inversión',
       description:
         'Abre el panel visual del manifiesto ("Mi Filosofía de Inversión") con sus 5 secciones y el historial de versiones. ' +
-        'Requiere que el usuario haya iniciado sesión.',
-      inputSchema: {},
+        'Sin argumentos muestra el manifiesto GUARDADO (requiere sesión iniciada). Pasá "secciones" (parciales) para ' +
+        'previsualizar un BORRADOR en el panel ANTES de guardarlo (espejo de mostrar_dashboard).',
+      inputSchema: {
+        secciones: z
+          .object({
+            filosofia: z.string(),
+            digo_vs_tengo: z.string(),
+            me_formo: z.string(),
+            principios: z.string(),
+            puntos_ciegos: z.string(),
+          })
+          .partial()
+          .optional()
+          .describe('Secciones del borrador (parciales). Si se pasan, el panel muestra el borrador sin guardarlo.'),
+        titulo: z.string().optional().describe('Título del borrador'),
+      },
       _meta: { ui: { resourceUri: MANIFESTO_UI } },
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'mostrar_manifiesto', input ?? {});
+      const draft = input?.secciones;
+      // Draft preview: render the sections passed in, without reading or writing the saved manifesto.
+      if (draft) {
+        let versiones: Awaited<ReturnType<typeof persistence.listManifestoVersions>> = [];
+        if (user) {
+          try {
+            versiones = await persistence.listManifestoVersions(user.id);
+          } catch (e) {
+            console.error('listManifestoVersions error (ignored):', e instanceof Error ? e.message : e);
+          }
+        }
+        const secciones = MANIFESTO_SECTION_KEYS.reduce((acc, k) => {
+          acc[k] = typeof draft[k] === 'string' ? (draft[k] as string) : '';
+          return acc;
+        }, {} as ManifestoSections);
+        const manifiesto = {
+          titulo: (input.titulo ?? '').trim() || 'Mi Filosofía de Inversión',
+          secciones,
+          version: (versiones[0]?.version ?? 0) + 1,
+          createdAt: new Date().toISOString(),
+        };
+        return {
+          content: [{ type: 'text' as const, text: `Borrador del manifiesto "${manifiesto.titulo}" (sin guardar).` }],
+          structuredContent: { manifiesto, versiones },
+        };
+      }
       if (!user) {
         return {
           content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
@@ -573,6 +636,70 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo leer la versión: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'entrevista_manifiesto',
+    {
+      title: 'Entrevista guiada del manifiesto',
+      description:
+        'Conduce la entrevista del manifiesto UNA pregunta a la vez. Llamala SIN "respuesta" para obtener la pregunta ' +
+        'pendiente; y CON "respuesta" (lo que dijo la persona) para registrarla y recibir la SIGUIENTE pregunta. ' +
+        'El progreso se guarda en el servidor: no entrega la siguiente pregunta hasta registrar la anterior, así que ' +
+        'hacé UNA sola pregunta por turno y esperá la respuesta antes de volver a llamarla. Cuando devuelve ' +
+        'completo=true, ya tenés todas las respuestas para redactar las 5 secciones. Requiere sesión iniciada.',
+      inputSchema: {
+        respuesta: z
+          .string()
+          .optional()
+          .describe('La respuesta de la persona a la pregunta actual. Omitir para (re)ver la pregunta pendiente.'),
+      },
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'entrevista_manifiesto', input ?? {});
+      if (!user) {
+        return {
+          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
+        };
+      }
+      const total = totalPreguntas();
+      try {
+        const state = await persistence.getInterview(user.id);
+        let cursor = state?.cursor ?? 0;
+        let answers = state?.answers ?? [];
+        const respuesta = input?.respuesta?.trim();
+        // Record the answer to the CURRENT pending question, then advance the cursor.
+        if (respuesta && cursor < total) {
+          const q = preguntaEn(cursor)!;
+          const updated = await persistence.recordInterviewAnswer(user.id, {
+            questionId: q.id,
+            seccion: q.seccion,
+            respuesta,
+          });
+          cursor = updated.cursor;
+          answers = updated.answers;
+        }
+        const siguiente = preguntaEn(cursor);
+        if (!siguiente) {
+          return {
+            content: [
+              {
+                type: 'text' as const,
+                text: 'Entrevista completa. Ya tengo tus respuestas para redactar las 5 secciones del manifiesto.',
+              },
+            ],
+            structuredContent: { completo: true, total, respondidas: answers.length, respuestas: answers },
+          };
+        }
+        return {
+          content: [{ type: 'text' as const, text: siguiente.texto }],
+          structuredContent: { completo: false, pregunta: siguiente, numero: cursor + 1, total },
+        };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo continuar la entrevista: ${msg}` }], isError: true };
       }
     },
   );

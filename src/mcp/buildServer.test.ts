@@ -56,6 +56,25 @@ describe('buildServer (MCP wiring)', () => {
     expect(MANIFESTO_UI).toContain(MANIFESTO_VERSION);
   });
 
+  it('mostrar_manifiesto previews a draft when secciones are provided (no auth needed)', async () => {
+    const r = await client.callTool({
+      name: 'mostrar_manifiesto',
+      arguments: { secciones: { filosofia: 'Preservar capital primero.' }, titulo: 'Borrador' },
+    });
+    expect(r.isError).toBeFalsy();
+    const sc = r.structuredContent as {
+      manifiesto?: { titulo: string; secciones: Record<string, string> };
+      versiones?: unknown[];
+    };
+    expect(sc.manifiesto?.titulo).toBe('Borrador');
+    expect(sc.manifiesto?.secciones.filosofia).toBe('Preservar capital primero.');
+    // Missing sections default to empty strings so the panel still renders all 5.
+    expect(sc.manifiesto?.secciones.puntos_ciegos).toBe('');
+    expect(sc.versiones).toEqual([]);
+    const text = (r.content as Array<{ text?: string }>)[0].text ?? '';
+    expect(text.toLowerCase()).toContain('borrador');
+  });
+
   it('callTool returns structuredContent with normalized positions', async () => {
     const result = await client.callTool({
       name: 'mostrar_dashboard',
@@ -361,6 +380,9 @@ describe('mi_portafolio + anonymous persistence', () => {
     listManifestoVersions: vi.fn(async () => []),
     getManifestoVersion: vi.fn(async () => null),
     restoreManifesto: vi.fn(async () => ({ version: 2 })),
+    getInterview: vi.fn(async () => null),
+    recordInterviewAnswer: vi.fn(async () => ({ answers: [], cursor: 0, updatedAt: 't' })),
+    resetInterview: vi.fn(async () => undefined),
   };
 
   async function connect() {
@@ -375,6 +397,16 @@ describe('mi_portafolio + anonymous persistence', () => {
     const c = await connect();
     const { tools } = await c.listTools();
     expect(tools.some((t) => t.name === 'mi_portafolio')).toBe(true);
+    await c.close();
+  });
+
+  it('registers entrevista_manifiesto and is anonymous-safe', async () => {
+    const c = await connect();
+    const { tools } = await c.listTools();
+    expect(tools.some((t) => t.name === 'entrevista_manifiesto')).toBe(true);
+    const r = await c.callTool({ name: 'entrevista_manifiesto', arguments: {} });
+    expect(r.isError).toBeFalsy();
+    expect((r.content as Array<{ text?: string }>)[0].text).toContain('no está autenticado');
     await c.close();
   });
 
@@ -512,8 +544,12 @@ describe('manifesto tools, prompt and instructions', () => {
     const p = await client.getPrompt({ name: 'crear_manifiesto' });
     const content = p.messages[0].content as { type: string; text: string };
     expect(content.text).toContain('Mi Filosofía de Inversión');
-    expect(content.text).toContain('Paso 4');
     expect(content.text).toContain('secciones');
+    // Tool-driven: the prompt must drive the interview one question at a time and
+    // preview the draft in the panel before saving.
+    expect(content.text).toContain('entrevista_manifiesto');
+    expect(content.text).toContain('mostrar_manifiesto');
+    expect(content.text.toLowerCase()).toContain('una pregunta a la vez');
   });
 
   it('exposes server instructions that order portfolio before manifesto', () => {
