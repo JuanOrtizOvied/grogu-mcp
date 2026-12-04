@@ -35,8 +35,13 @@
   // configs above, not as secrets. PUBLIC_URL must equal the live URL
   // https://grogu-mcp.<your-subdomain>.workers.dev (first deploy prints it); AUTH0_AUDIENCE and the
   // Auth0 API identifier = PUBLIC_URL + "/mcp".
+  // AUTH_MODE: "oauth" (default) uses Auth0. "token" is no-login: each account is
+  // identified by a pre-shared token in the connector URL (/mcp?k=<token>) or the
+  // X-Grogu-Token header — no login, no expiry. "none" is fully anonymous (no
+  // persistence). If AUTH_MODE is unset it falls back to AUTH_ENABLED. See DEPLOY.md.
   "vars": {
     "AUTH_ENABLED": "true",
+    "AUTH_MODE": "oauth",
     "PUBLIC_URL": "https://grogu-mcp.sabbi-tecnologia.workers.dev"
   }
 

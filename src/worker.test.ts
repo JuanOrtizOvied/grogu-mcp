@@ -28,8 +28,8 @@ const initBody = JSON.stringify({
   },
 });
 
-const post = (headers: Record<string, string> = {}) =>
-  new Request(`${PUBLIC_URL}/mcp`, {
+const postUrl = (url: string, headers: Record<string, string> = {}) =>
+  new Request(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -38,6 +38,12 @@ const post = (headers: Record<string, string> = {}) =>
     },
     body: initBody,
   });
+
+const post = (headers: Record<string, string> = {}) => postUrl(`${PUBLIC_URL}/mcp`, headers);
+
+const GOOD_TOKEN = 'k'.repeat(30);
+const tokenDeps = (over: Partial<FetchDeps> = {}): FetchDeps =>
+  baseDeps({ authMode: 'token', verifyToken: undefined, ...over });
 
 describe('handleFetch', () => {
   it('GET /health -> 200 ok', async () => {
@@ -98,5 +104,27 @@ describe('handleFetch', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { result: { serverInfo: unknown } };
     expect(body.result.serverInfo).toBeDefined();
+  });
+
+  it('token mode: POST /mcp without any token -> 401', async () => {
+    const res = await handleFetch(post(), tokenDeps());
+    expect(res.status).toBe(401);
+  });
+
+  it('token mode: POST /mcp with a too-short token -> 401', async () => {
+    const res = await handleFetch(postUrl(`${PUBLIC_URL}/mcp?k=short`), tokenDeps());
+    expect(res.status).toBe(401);
+  });
+
+  it('token mode: valid ?k= token completes initialize', async () => {
+    const res = await handleFetch(postUrl(`${PUBLIC_URL}/mcp?k=${GOOD_TOKEN}`), tokenDeps());
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { result: { serverInfo: unknown } };
+    expect(body.result.serverInfo).toBeDefined();
+  });
+
+  it('token mode: valid token via X-Grogu-Token header completes initialize', async () => {
+    const res = await handleFetch(post({ 'X-Grogu-Token': GOOD_TOKEN }), tokenDeps());
+    expect(res.status).toBe(200);
   });
 });

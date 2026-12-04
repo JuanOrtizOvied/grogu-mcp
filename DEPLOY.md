@@ -63,6 +63,26 @@ In Auth0, the **API identifier (audience)** must equal `https://grogu-mcp.<your-
 Add a custom MCP connector at `https://grogu-mcp.<your-subdomain>.workers.dev/mcp`. OAuth (DCR) runs
 against `PUBLIC_URL`.
 
+## No-login (token) mode
+
+Set `AUTH_MODE` to `token` in `wrangler.jsonc` `vars` to drop OAuth entirely: no login, no
+"Sign-in expired", no Auth0. Each person gets a long random **account token** baked into their
+connector URL, which identifies their account across all their chats (persistence is per account,
+not per chat). The raw token is never stored — only a one-way `tok_<hash>` subject derived from it.
+
+- **Hand out a token** (generate a long random one, ≥ 24 chars):
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
+  ```
+  Give the person a connector URL with it: `https://grogu-mcp.<subdomain>.workers.dev/mcp?k=<token>`
+  (or they set an `X-Grogu-Token: <token>` header). Same token = same account; a new token = a new,
+  isolated account, created on first use (no sign-up).
+- In this mode Auth0 is not used; `AUTH0_*` secrets and the OAuth metadata endpoint are ignored.
+- **Security**: the token is a long-lived bearer in the URL. Treat the URL as a secret (it can land
+  in logs or a shared chat); use HTTPS only; to revoke/rotate, issue a new token (the old account's
+  data stays under the old `tok_` subject). This is a lower bar than OAuth's short-lived tokens —
+  acceptable for low-friction access, but a deliberate tradeoff for sensitive data.
+
 ## CI/CD (GitHub Actions)
 Add two repository secrets (Settings → Secrets → Actions):
 - `CLOUDFLARE_API_TOKEN` — a token from the "Edit Cloudflare Workers" template, scoped to your account.

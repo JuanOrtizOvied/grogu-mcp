@@ -28,9 +28,15 @@ import {
   restoreManifestoVersion,
 } from './db/manifestos.js';
 import { getInterview, recordInterviewAnswer, resetInterview } from './db/manifestoInterview.js';
+import { isValidToken, tokenToSub } from './auth/tokenAuth.js';
+
+/** How the /mcp endpoint authenticates. */
+export type AuthMode = 'oauth' | 'token' | 'none';
 
 export interface FetchDeps {
   authEnabled: boolean;
+  /** Auth strategy; defaults from authEnabled (true→oauth, false→none) when omitted. */
+  authMode?: AuthMode;
   publicUrl: string;
   issuer?: string;
   buildServer: () => McpServer;
@@ -77,8 +83,9 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       );
     }
 
+    const mode: AuthMode = deps.authMode ?? (deps.authEnabled ? 'oauth' : 'none');
     let authInfo: unknown;
-    if (deps.authEnabled) {
+    if (mode === 'oauth') {
       const unauthorized = () =>
         json({ error: 'invalid_token' }, 401, {
           'WWW-Authenticate': `Bearer resource_metadata="${deps.publicUrl}${METADATA_PATH}"`,
@@ -90,6 +97,20 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       } catch {
         return unauthorized();
       }
+    } else if (mode === 'token') {
+      // No-login mode: a pre-shared per-account token in the URL (?k=) or the
+      // X-Grogu-Token header identifies the account. No Auth0, no expiry.
+      const token = new URL(request.url).searchParams.get('k') ?? request.headers.get('X-Grogu-Token') ?? '';
+      if (!isValidToken(token)) {
+        return json(
+          {
+            error: 'invalid_token',
+            error_description: `Falta la token de cuenta (?k=...) o es demasiado corta.`,
+          },
+          401,
+        );
+      }
+      authInfo = { clientId: tokenToSub(token) };
     }
 
     const server = deps.buildServer();
@@ -100,7 +121,7 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
     await server.connect(transport);
     return await transport.handleRequest(
       request,
-      deps.authEnabled ? { authInfo: authInfo as any } : undefined,
+      mode === 'none' ? undefined : { authInfo: authInfo as any },
     );
   }
 
@@ -116,6 +137,8 @@ export interface Env {
   HYPERDRIVE_GROGU: HyperdriveBinding;
   HYPERDRIVE_CANON: HyperdriveBinding;
   AUTH_ENABLED: string;
+  /** 'oauth' (default) | 'token' (no-login, per-account token) | 'none'. Falls back to AUTH_ENABLED. */
+  AUTH_MODE?: string;
   PUBLIC_URL: string;
   AUTH0_ISSUER: string;
   AUTH0_AUDIENCE: string;
@@ -124,7 +147,14 @@ export interface Env {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const authEnabled = env.AUTH_ENABLED !== 'false';
+    const envMode = env.AUTH_MODE as AuthMode | undefined;
+    const authMode: AuthMode =
+      envMode === 'oauth' || envMode === 'token' || envMode === 'none'
+        ? envMode
+        : env.AUTH_ENABLED !== 'false'
+          ? 'oauth'
+          : 'none';
+    const authEnabled = authMode === 'oauth';
     const publicUrl = (env.PUBLIC_URL ?? '').replace(/\/$/, '');
 
     const boba = makeExecutor(env.HYPERDRIVE_BOBA.connectionString);
@@ -161,8 +191,9 @@ export default {
     try {
       return await handleFetch(request, {
         authEnabled,
+        authMode,
         publicUrl,
-        issuer: env.AUTH0_ISSUER,
+        issuer: authMode === 'oauth' ? env.AUTH0_ISSUER : undefined,
         buildServer: buildWired,
         verifyToken: verifier ? (t) => verifier.verifyAccessToken(t) : undefined,
       });
