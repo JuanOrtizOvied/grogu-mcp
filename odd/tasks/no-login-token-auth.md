@@ -47,7 +47,7 @@ identificador estable entre chats. La token pre-compartida lo provee sin login.
 ## Tasks
 - [x] T1 — `tokenAuth.ts`: tokenToSub (hash→sub) + isValidToken (min length 24), con tests puros. (RED 8→GREEN, 206 pass, tsc main+worker OK)
 - [x] T2 — handleFetch modo token: leer token (query ?k= + header X-Grogu-Token), 401 si falta/corta, armar authInfo; AUTH_MODE resuelto en worker + Env (back-compat con AUTH_ENABLED). (RED 4→GREEN, 210 pass, tsc main+worker OK)
-- [ ] T3 — Config/docs: AUTH_MODE en wrangler + nota de generación/entrega de token; cerrar doc.
+- [x] T3 — Config/docs: AUTH_MODE en wrangler.jsonc (default "oauth", sin cambiar el modo vivo) + sección "No-login (token) mode" en DEPLOY.md (cómo generar/entregar token, tradeoff de seguridad). (210 pass, tsc main+worker OK; sin test: solo config/docs)
 
 ## Acceptance criteria
 - Con `AUTH_MODE=token` y `/mcp?k=<token>` válida: las tools identifican una cuenta
@@ -61,3 +61,8 @@ identificador estable entre chats. La token pre-compartida lo provee sin login.
 
 ## Progress log
 - 2026-12-04: doc creado. Usuario eligió token por cuenta en la URL. Rama desde main. Próximo: T1 (RED).
+- 2026-12-04: T1 (7d6e24a) tokenAuth.ts. T2 (d84149c) modo token en handleFetch + AUTH_MODE.
+  T3 (pending commit) config wrangler + DEPLOY.md. 210 tests + tsc main/worker verdes.
+  Modo vivo sigue en "oauth" (no se cambió el deployment). Para activar: AUTH_MODE="token".
+  PENDIENTE DE VALIDAR EN VIVO: que Claude reenvíe ?k= en el POST /mcp (header de respaldo cubre).
+  Rama sin mergear ni pushear.
