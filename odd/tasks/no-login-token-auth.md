@@ -46,7 +46,7 @@ identificador estable entre chats. La token pre-compartida lo provee sin login.
 
 ## Tasks
 - [x] T1 — `tokenAuth.ts`: tokenToSub (hash→sub) + isValidToken (min length 24), con tests puros. (RED 8→GREEN, 206 pass, tsc main+worker OK)
-- [ ] T2 — handleFetch modo token: leer token (query+header), 401 si falta/corta, armar authInfo; resolver AUTH_MODE en el worker + Env; tests de worker.
+- [x] T2 — handleFetch modo token: leer token (query ?k= + header X-Grogu-Token), 401 si falta/corta, armar authInfo; AUTH_MODE resuelto en worker + Env (back-compat con AUTH_ENABLED). (RED 4→GREEN, 210 pass, tsc main+worker OK)
 - [ ] T3 — Config/docs: AUTH_MODE en wrangler + nota de generación/entrega de token; cerrar doc.
 
 ## Acceptance criteria
