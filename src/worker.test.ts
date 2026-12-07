@@ -145,4 +145,17 @@ describe('handleFetch', () => {
     const res = await handleFetch(post({ 'X-Grogu-Token': GOOD_TOKEN }), tokenDeps());
     expect(res.status).toBe(200);
   });
+
+  it('token mode: valid token in the PATH (/mcp/<token>) completes initialize', async () => {
+    // Path form for connectors that drop query strings (e.g. ChatGPT).
+    const res = await handleFetch(postUrl(`${PUBLIC_URL}/mcp/${GOOD_TOKEN}`), tokenDeps());
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { result: { serverInfo: unknown } };
+    expect(body.result.serverInfo).toBeDefined();
+  });
+
+  it('token mode: /mcp/<too-short> in the path -> 401', async () => {
+    const res = await handleFetch(postUrl(`${PUBLIC_URL}/mcp/short`), tokenDeps());
+    expect(res.status).toBe(401);
+  });
 });

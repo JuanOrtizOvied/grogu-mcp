@@ -79,6 +79,10 @@ stored — only a one-way `tok_<hash>` subject derived from it.
   Give the person a connector URL with it: `https://grogu-mcp.<subdomain>.workers.dev/mcp?k=<token>`
   (or they set an `X-Grogu-Token: <token>` header). Same token = same account; a new token = a new,
   isolated account, created on first use (no sign-up).
+- **ChatGPT**: its connector rejects query strings in the server URL, so use the **path form**
+  instead: `https://grogu-mcp.<subdomain>.workers.dev/mcp/<token>`. The server accepts the token
+  from the path, the `?k=` query, or the `X-Grogu-Token` header — any one works. Claude.ai works
+  with either the `?k=` or the path form.
 - In this mode Auth0 is not used; `AUTH0_*` secrets and the OAuth metadata endpoint are ignored.
 - **Security**: the token is a long-lived bearer in the URL. Treat the URL as a secret (it can land
   in logs or a shared chat); use HTTPS only; to revoke/rotate, issue a new token (the old account's

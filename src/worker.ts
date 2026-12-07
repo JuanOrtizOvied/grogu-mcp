@@ -64,7 +64,14 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
     });
   }
 
-  if (pathname === '/mcp') {
+  // Accept the MCP endpoint as /mcp or /mcp/<token>. The path form carries the account
+  // token as a path segment, which survives connectors that drop query strings (ChatGPT),
+  // in addition to ?k= and the X-Grogu-Token header.
+  const isMcp = pathname === '/mcp' || pathname.startsWith('/mcp/');
+  if (isMcp) {
+    const pathToken = pathname.startsWith('/mcp/')
+      ? decodeURIComponent(pathname.slice('/mcp/'.length))
+      : '';
     if (method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
@@ -100,12 +107,16 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
     } else if (mode === 'token') {
       // No-login mode: a pre-shared per-account token in the URL (?k=) or the
       // X-Grogu-Token header identifies the account. No Auth0, no expiry.
-      const token = new URL(request.url).searchParams.get('k') ?? request.headers.get('X-Grogu-Token') ?? '';
+      const token =
+        pathToken ||
+        new URL(request.url).searchParams.get('k') ||
+        request.headers.get('X-Grogu-Token') ||
+        '';
       if (!isValidToken(token)) {
         return json(
           {
             error: 'invalid_token',
-            error_description: `Falta la token de cuenta (?k=...) o es demasiado corta.`,
+            error_description: `Falta la token de cuenta (/mcp/<token> o ?k=...) o es demasiado corta.`,
           },
           401,
         );
