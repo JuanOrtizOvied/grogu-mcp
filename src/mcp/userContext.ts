@@ -34,27 +34,50 @@ export interface AuthExtra {
   authInfo?: { clientId: string; extra?: Record<string, unknown> };
 }
 
-/** Map dashboard positions to persistable portfolio items. */
+/**
+ * Map dashboard positions to persistable portfolio items.
+ *
+ * CONFIDENTIALITY: the amount (`a`, USD) is NEVER persisted — not as the `monto`
+ * column, not inside `metadata`. We store only the relative weight (`peso`, %),
+ * so a reloaded portfolio can show proportions but never an absolute USD figure.
+ * The live dashboard still shows real amounts from the data the client sends
+ * in-session; those just never reach the database.
+ */
 export function mapPositionsToItems(
   posiciones: Array<{ n: string; a: number; cust?: string }>,
 ): PortfolioItem[] {
-  return posiciones.map((p) => ({
-    producto: p.n,
-    ticker_isin: null,
-    monto: p.a,
-    moneda: 'USD',
-    custodio: p.cust ?? null,
-    metadata: p,
-  }));
+  const total = posiciones.reduce(
+    (s, p) => s + (typeof p.a === 'number' && Number.isFinite(p.a) && p.a > 0 ? p.a : 0),
+    0,
+  );
+  const peso = (a: number): number => {
+    if (!(total > 0) || !(typeof a === 'number' && Number.isFinite(a) && a > 0)) return 0;
+    return Math.round((a / total) * 100 * 10000) / 10000;
+  };
+  return posiciones.map((p) => {
+    // Drop the amount; keep every other position field; add the relative weight.
+    const { a: _a, ...sinMonto } = p as Record<string, unknown> & { a?: number };
+    return {
+      producto: p.n,
+      ticker_isin: null,
+      monto: null,
+      moneda: 'USD',
+      custodio: p.cust ?? null,
+      metadata: { ...sinMonto, peso: peso(p.a) },
+    };
+  });
 }
 
 const LIQ_VALUES = new Set(['Alta', 'Media', 'Baja']);
 
 /**
- * Rebuild full dashboard positions from saved portfolio items. The complete
- * position object is stored in each item's `metadata` (see mapPositionsToItems),
- * so this is the inverse. Items whose metadata lacks a field the dashboard
- * requires (n, c, a, g, liq) are skipped, since the panel cannot render them.
+ * Rebuild dashboard positions from saved portfolio items. The position (minus
+ * its amount) is stored in each item's `metadata`, with the relative weight in
+ * `peso` (see mapPositionsToItems). We reconstruct `a` FROM `peso`, so a reloaded
+ * portfolio renders proportions (weights sum to ~100) — never an absolute USD
+ * amount. A legacy row's `a` is deliberately IGNORED so stored montos never
+ * surface. Items lacking a required field (n, c, g, liq) or a positive `peso`
+ * are skipped, since the panel cannot render them.
  */
 export function itemsToPosiciones(items: PortfolioItem[]): Posicion[] {
   const out: Posicion[] = [];
@@ -65,12 +88,15 @@ export function itemsToPosiciones(items: PortfolioItem[]): Posicion[] {
       typeof m === 'object' &&
       typeof m.n === 'string' &&
       typeof m.c === 'string' &&
-      typeof m.a === 'number' &&
       typeof m.g === 'string' &&
       typeof m.liq === 'string' &&
-      LIQ_VALUES.has(m.liq)
+      LIQ_VALUES.has(m.liq) &&
+      typeof m.peso === 'number' &&
+      m.peso > 0
     ) {
-      out.push(m as unknown as Posicion);
+      // Reconstruct `a` from the weight; never read a legacy absolute `a`.
+      const { peso, a: _legacy, ...rest } = m as Record<string, unknown> & { peso: number };
+      out.push({ ...rest, a: peso } as unknown as Posicion);
     }
   }
   return out;

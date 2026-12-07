@@ -28,34 +28,61 @@ function fakeDeps(over: Partial<PersistenceDeps> = {}): PersistenceDeps {
 const extraWithAuth = { authInfo: { clientId: 'auth0|abc', token: 't', scopes: [], extra: { email: 'a@b.co' } } };
 
 describe('mapPositionsToItems', () => {
-  it('maps positions to portfolio items', () => {
+  it('never persists the amount: no monto column, no `a` in metadata, stores relative weight (peso)', () => {
     const p = { n: 'NVIDIA', c: 'Renta variable', a: 600, g: 'EEUU', liq: 'Baja', cust: 'IBKR' };
     const p2 = { n: 'Bono', c: 'Renta fija', a: 400, g: 'Perú', liq: 'Media' };
     const items = mapPositionsToItems([p, p2] as never);
-    expect(items[0]).toEqual({ producto: 'NVIDIA', ticker_isin: null, monto: 600, moneda: 'USD', custodio: 'IBKR', metadata: p });
+
+    expect(items[0].producto).toBe('NVIDIA');
+    expect(items[0].ticker_isin).toBeNull();
+    expect(items[0].moneda).toBe('USD');
+    expect(items[0].custodio).toBe('IBKR');
+    // Amount must NOT be persisted anywhere.
+    expect(items[0].monto).toBeNull();
+    const meta0 = items[0].metadata as Record<string, unknown>;
+    expect(meta0).not.toHaveProperty('a');
+    expect(meta0).not.toHaveProperty('monto');
+    // Relative weight is persisted instead (600/1000 = 60%, 400/1000 = 40%).
+    expect(meta0.peso).toBe(60);
+    expect((items[1].metadata as Record<string, unknown>).peso).toBe(40);
     expect(items[1].custodio).toBeNull();
+  });
+
+  it('weights are 0 when the total is 0 (no division by zero)', () => {
+    const items = mapPositionsToItems([{ n: 'X', c: 'RV', a: 0, g: 'EEUU', liq: 'Baja' }] as never);
+    expect((items[0].metadata as Record<string, unknown>).peso).toBe(0);
+    expect(items[0].monto).toBeNull();
   });
 });
 
 describe('itemsToPosiciones', () => {
-  const full = { n: 'NVIDIA', c: 'Renta variable', a: 600, g: 'EEUU', liq: 'Baja', cust: 'IBKR', ret: [0.1, 0.12] };
+  const stored = { n: 'NVIDIA', c: 'Renta variable', g: 'EEUU', liq: 'Baja', cust: 'IBKR', ret: [0.1, 0.12], peso: 100 };
 
-  it('rebuilds full positions from each item metadata', () => {
-    const items = [{ producto: 'NVIDIA', monto: 600, custodio: 'IBKR', metadata: full }];
-    expect(itemsToPosiciones(items as never)).toEqual([full]);
+  it('rebuilds positions from metadata, reconstructing `a` from the stored weight (peso)', () => {
+    const items = [{ producto: 'NVIDIA', monto: null, custodio: 'IBKR', metadata: stored }];
+    expect(itemsToPosiciones(items as never)).toEqual([
+      { n: 'NVIDIA', c: 'Renta variable', g: 'EEUU', liq: 'Baja', cust: 'IBKR', ret: [0.1, 0.12], a: 100 },
+    ]);
+  });
+
+  it('never surfaces an absolute amount: ignores a legacy stored `a` and skips items without peso', () => {
+    const legacy = { n: 'A', c: 'RV', g: 'EEUU', liq: 'Baja', a: 600 }; // old row: has `a`, no peso
+    expect(itemsToPosiciones([{ producto: 'A', metadata: legacy }] as never)).toEqual([]);
   });
 
   it('skips items whose metadata lacks dashboard-required fields', () => {
     const items = [
-      { producto: 'A', monto: 1, custodio: null, metadata: { n: 'A', a: 1 } }, // missing c/g/liq
-      { producto: 'B', monto: 2, custodio: null, metadata: null }, // no metadata (legacy)
-      { producto: 'C', monto: 3, custodio: null, metadata: full }, // valid
+      { producto: 'A', monto: null, custodio: null, metadata: { n: 'A', peso: 50 } }, // missing c/g/liq
+      { producto: 'B', monto: null, custodio: null, metadata: null }, // no metadata (legacy)
+      { producto: 'C', monto: null, custodio: null, metadata: stored }, // valid
     ];
-    expect(itemsToPosiciones(items as never)).toEqual([full]);
+    expect(itemsToPosiciones(items as never)).toEqual([
+      { n: 'NVIDIA', c: 'Renta variable', g: 'EEUU', liq: 'Baja', cust: 'IBKR', ret: [0.1, 0.12], a: 100 },
+    ]);
   });
 
   it('rejects an invalid liquidity value', () => {
-    const bad = { n: 'X', c: 'RV', a: 1, g: 'EEUU', liq: 'Altísima' };
+    const bad = { n: 'X', c: 'RV', g: 'EEUU', liq: 'Altísima', peso: 100 };
     expect(itemsToPosiciones([{ producto: 'X', metadata: bad }] as never)).toEqual([]);
   });
 
