@@ -97,7 +97,7 @@ const posicionSchema = z.object({
 const SERVER_INSTRUCTIONS = `Este servidor ayuda a una persona a (1) construir y visualizar su portafolio de inversión y (2) redactar su manifiesto de inversión ("Mi Filosofía de Inversión").
 
 Flujo recomendado:
-1. PRIMERO invitá a la persona a construir su portafolio: clasificá cada posición con buscar_producto y consultar_taxonomia, y armá el portafolio con mostrar_dashboard (que además lo guarda).
+1. PRIMERO invitá a la persona a construir su portafolio: clasificá cada posición con buscar_producto y consultar_taxonomia, y armá el portafolio con mostrar_dashboard (que además lo guarda). Después de mostrar el dashboard, NO cierres la conversación por tu cuenta: preguntá si quiere agregar más posiciones o si prefiere pasar a crear su manifiesto, y esperá su respuesta.
 2. UNA VEZ que el portafolio esté construido, invitá a la persona a crear su manifiesto de inversión usando la prompt "crear_manifiesto". Al terminar, guardalo con guardar_manifiesto; se puede releer con mi_manifiesto.
 3. EN CUALQUIER MOMENTO, si la persona quiere conocer, indagar o investigar el pensamiento curado de Sabbi, abrí el panel del canon con mostrar_canon (o consultá en texto con consultar_canon). Respetá siempre el "estado" de cada ficha: CONSENSO es visión compartida; TESIS_SABBI es una tesis propia de Sabbi, NO consenso; ABIERTA es un tema sin cerrar. Señalá contraargumentos y conflictos.
 
@@ -233,8 +233,10 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       const text =
         `Panel de "${view.titulo}": ${view.cantidad} posiciones, total USD ${view.total} M. ` +
         `Clase principal: ${cp.clase} (${cp.porcentaje}%). ` +
-        `Siguiente paso: ahora que el portafolio está armado, ofrecé a la persona crear su manifiesto de inversión ` +
-        `("Mi Filosofía de Inversión") con la prompt crear_manifiesto (se guarda con guardar_manifiesto).`;
+        `SIGUIENTE PASO (hacelo ahora, no cierres la conversación): preguntale a la persona si quiere ` +
+        `agregar más posiciones al portafolio, o si prefiere pasar a crear su manifiesto de inversión ` +
+        `("Mi Filosofía de Inversión", prompt crear_manifiesto, que luego se guarda con guardar_manifiesto). ` +
+        `Esperá su respuesta antes de seguir.`;
       return {
         content: [{ type: 'text' as const, text }],
         structuredContent: { titulo: view.titulo, posiciones: view.posiciones },

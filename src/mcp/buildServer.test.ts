@@ -125,7 +125,7 @@ describe('buildServer (MCP wiring)', () => {
     expect(Array.isArray(result.content)).toBe(true);
   });
 
-  it('mostrar_dashboard text invites creating the manifesto next', async () => {
+  it('mostrar_dashboard text invites adding more positions or creating the manifesto next', async () => {
     const result = await client.callTool({
       name: 'mostrar_dashboard',
       arguments: {
@@ -137,6 +137,8 @@ describe('buildServer (MCP wiring)', () => {
       .filter((c) => c.type === 'text')
       .map((c) => c.text ?? '')
       .join(' ');
+    // The result must steer the model to ask the user what's next, covering BOTH paths.
+    expect(texts).toContain('más posiciones');
     expect(texts).toContain('crear_manifiesto');
   });
 
