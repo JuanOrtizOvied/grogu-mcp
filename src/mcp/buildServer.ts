@@ -294,16 +294,23 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         }
       }
       const cp = view.clasePrincipal;
+      // On reload the amounts are not stored (confidential): the panel shows proportions (%),
+      // and `a` carries each position's weight. Never report an absolute USD figure here.
+      const resumen = fromSaved
+        ? `Panel de "${view.titulo}" (portafolio guardado): ${view.cantidad} posiciones. ` +
+          `Los montos NO se almacenan (son confidenciales), así que se muestran PONDERACIONES (%). ` +
+          `Clase principal: ${cp.clase} (${cp.porcentaje}%). No menciones montos en USD: no están disponibles. `
+        : `Panel de "${view.titulo}": ${view.cantidad} posiciones, total USD ${view.total} M. ` +
+          `Clase principal: ${cp.clase} (${cp.porcentaje}%). `;
       const text =
-        `Panel de "${view.titulo}": ${view.cantidad} posiciones, total USD ${view.total} M. ` +
-        `Clase principal: ${cp.clase} (${cp.porcentaje}%). ` +
+        resumen +
         `SIGUIENTE PASO (hacelo ahora, no cierres la conversación): preguntale a la persona si quiere ` +
         `agregar más posiciones al portafolio, o si prefiere pasar a crear su manifiesto de inversión ` +
         `("Mi Filosofía de Inversión", prompt crear_manifiesto, que luego se guarda con guardar_manifiesto). ` +
         `Esperá su respuesta antes de seguir.`;
       return {
         content: [{ type: 'text' as const, text }],
-        structuredContent: { titulo: view.titulo, posiciones: view.posiciones },
+        structuredContent: { titulo: view.titulo, posiciones: view.posiciones, proporciones: fromSaved },
       };
     },
   );

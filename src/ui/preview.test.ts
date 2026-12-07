@@ -25,4 +25,19 @@ describe('panel rendering', () => {
     // The app must NOT auto-run at parse time in the MCP App build.
     expect(html).not.toMatch(/<script>\s*\n\s*\/\/ ---------- Datos/);
   });
+
+  it('MCP App forwards the proportions flag from the tool result to the panel', () => {
+    const html = buildMcpAppHtml();
+    // Bridge passes the whole structuredContent (so proporciones travels with posiciones).
+    expect(html).toContain('runApp(r && r.structuredContent)');
+    expect(html).toContain('__SABBI_PROPORCIONES__');
+  });
+
+  it('panel bakes the proportions (%) mode: weights, no-USD amounts, costs "no disponible"', () => {
+    const html = buildMcpAppHtml();
+    expect(html).toContain('var PROP = !!window.__SABBI_PROPORCIONES__');
+    expect(html).toContain('function money');
+    expect(html).toContain('function costTxt');
+    expect(html).toContain('no disponible');
+  });
 });

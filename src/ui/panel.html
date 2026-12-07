@@ -1039,16 +1039,32 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   var HAS_BENCH_CLASE = CLASES.some(function (c) { return BENCH_CLASE[c] !== undefined; });
   var HAS_BENCH_GEO = GEO.some(function (g) { return BENCH_GEO[g] !== undefined; });
 
+  // PROPORCIONES mode (portfolio reloaded from the DB): amounts are confidential and
+  // are NOT stored, so `a` carries each position's relative weight (%) and TOTAL ~= 100.
+  // We show proportions (%), never an absolute USD figure, and costs are "no disponible"
+  // (they depend on the absolute amount). The live dashboard (fresh positions) is unchanged.
+  var PROP = !!window.__SABBI_PROPORCIONES__;
+  var NA = "no disponible";
   // Montos en USD completo (directiva: sin unidades de miles/millones). `a` viene en millones -> x1e6.
-  var SCALE = 1e6;
-  function fma(vM, d) { return fm(vM * SCALE, d === undefined ? 2 : d); }
+  var SCALE = PROP ? 1 : 1e6;
+  function fma(vM, d) { return PROP ? (fm(vM, d === undefined ? 1 : d) + "%") : fm(vM * SCALE, d === undefined ? 2 : d); }
+  // Amount with unit. In proportions mode there is no "USD" prefix (the value is a weight).
+  function money(x) { return PROP ? fma(x) : ("USD " + fma(x)); }
+  // A cost in USD, or "no disponible" when amounts are not stored (reload).
+  function costTxt(v) { return PROP ? NA : fm(v, 2); }
   // Normalizar retornos que llegan como porcentaje (12) en vez de fracción (0.12).
   POS.forEach(function (p) { if (p.ret) p.ret = p.ret.map(function (r) { return Math.abs(r) >= 1 ? r / 100 : r; }); });
-  document.querySelectorAll("th").forEach(function (el) { el.textContent = el.textContent.replace("(USD M)", "(USD)"); });
+  document.querySelectorAll("th").forEach(function (el) { el.textContent = el.textContent.replace("(USD M)", PROP ? "(%)" : "(USD)"); });
   (function () {
     var __kt = document.getElementById("k-total");
-    if (__kt && __kt.nextElementSibling) __kt.nextElementSibling.textContent = "USD";
+    if (__kt && __kt.nextElementSibling) __kt.nextElementSibling.textContent = PROP ? "%" : "USD";
   })();
+  if (PROP) {
+    var __b = document.createElement("div");
+    __b.textContent = "Montos no almacenados (confidenciales): se muestran ponderaciones (%). Los costos en USD no están disponibles en esta vista.";
+    __b.style.cssText = "background:#C3ED74;color:#223311;padding:10px 14px;font-size:13px;font-weight:600;text-align:center";
+    document.body.insertBefore(__b, document.body.firstChild);
+  }
 
   // ---------- Vista global ----------
   var clase = {}; POS.forEach(function (p) { clase[p.c] = (clase[p.c] || 0) + p.a; });
@@ -1059,12 +1075,12 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   var cli = document.getElementById("list-clase");
   CLASES.forEach(function (c) {
     var n = POS.filter(function (p) { return p.c === c; }).length;
-    cli.appendChild(meterRow(c, "USD " + fma(clase[c]) + " · " + n + (n === 1 ? " posición" : " posiciones"), fp(clase[c] / TOTAL), clase[c] / TOTAL, function () { goActivos({ clase: c }); }));
+    cli.appendChild(meterRow(c, money(clase[c]) + " · " + n + (n === 1 ? " posición" : " posiciones"), fp(clase[c] / TOTAL), clase[c] / TOTAL, function () { goActivos({ clase: c }); }));
   });
   var lil = document.getElementById("list-liq");
   LIQ.forEach(function (l) {
     var n = POS.filter(function (p) { return p.liq === l; }).length;
-    lil.appendChild(meterRow(LIQ_LABEL[l], "USD " + fma(liqSum[l]) + " · " + n + (n === 1 ? " posición" : " posiciones"), fp(liqSum[l] / TOTAL), liqSum[l] / TOTAL, function () { goActivos({ liq: l }); }));
+    lil.appendChild(meterRow(LIQ_LABEL[l], money(liqSum[l]) + " · " + n + (n === 1 ? " posición" : " posiciones"), fp(liqSum[l] / TOTAL), liqSum[l] / TOTAL, function () { goActivos({ liq: l }); }));
   });
 
   var costAll = POS.reduce(function (s, p) { return s + costTot(p); }, 0);
@@ -1086,7 +1102,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   document.getElementById("insight").textContent =
     "La clase más grande es " + topClase + ", con " + fp(clase[topClase] / TOTAL) + " del portafolio. " +
     "El corto plazo cubre " + fp((liqSum.Alta || 0) / TOTAL) + " del patrimonio, lo que da margen para responder a llamadas de capital sin vender club deals. " +
-    "El costo anual total es de USD " + fm(costAll, 2) + ", equivalente a " + fp(costAll / 1e6 / TOTAL, 2) + " del patrimonio.";
+    PROP ? "Costo anual total: no disponible (los montos no se almacenan)." : ("El costo anual total es de USD " + fm(costAll, 2) + ", equivalente a " + fp(costAll / 1e6 / TOTAL, 2) + " del patrimonio.");
 
   function renderGlobal() {
     var claseDs = [ds(0, "Portafolio", CLASES.map(function (c) { return (clase[c] || 0) / TOTAL; }))];
@@ -1164,7 +1180,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       b.innerHTML = '<span class="row-btn__name"></span><span class="row-btn__v"></span><span class="row-btn__meta"></span><div class="meter"><span></span></div>';
       b.querySelector(".row-btn__name").textContent = labelOfKey(k);
       b.querySelector(".row-btn__v").textContent = fp(amt / TOTAL);
-      b.querySelector(".row-btn__meta").textContent = "USD " + fma(amt);
+      b.querySelector(".row-btn__meta").textContent = money(amt);
       var bar = b.querySelector(".meter > span");
       bar.style.width = (amt / maxA * 100).toFixed(1) + "%";
       bar.style.background = groupColor(k.split("|")[0]);
@@ -1180,7 +1196,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     document.getElementById("tema-title").textContent = labelOfKey(selKey);
     document.getElementById("tema-sub").textContent = parts[0] + (parts[1] ? " · " + parts[1] : "");
     setKpis("tema-kpis", [
-      ["Monto (USD)", fma(amt)],
+      [PROP ? "Ponderación" : "Monto (USD)", fma(amt)],
       ["% de la cartera", fp(amt / TOTAL)],
       ["Posiciones", String(mem.length)],
       ["Retorno esperado", retTextOf(mem)]
@@ -1246,7 +1262,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       maxShare = Math.max(maxShare, amt / TOTAL);
       var tr = document.createElement("tr"); tr.className = "theme-row"; tr.tabIndex = 0;
       tr.setAttribute("aria-selected", String(c === selCust));
-      cell(tr, c); cell(tr, fma(amt), true); cell(tr, fp(amt / TOTAL), true); cell(tr, String(mem.length), true); cell(tr, fm(cc, 2), true);
+      cell(tr, c); cell(tr, fma(amt), true); cell(tr, fp(amt / TOTAL), true); cell(tr, String(mem.length), true); cell(tr, costTxt(cc), true);
       var pick = function () { selCust = c; renderCustodios(); pushHist(); };
       tr.addEventListener("click", pick);
       tr.addEventListener("keydown", function (e) { if (e.key === "Enter") pick(); });
@@ -1268,10 +1284,10 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     document.getElementById("cust-tipo").textContent = info.tipo;
     document.getElementById("cust-motivo").textContent = info.motivo;
     setKpis("cust-kpis", [
-      ["Monto (USD)", fma(amt)],
+      [PROP ? "Ponderación" : "Monto (USD)", fma(amt)],
       ["% de la cartera", fp(amt / TOTAL)],
-      ["Custodia anual (USD)", fm(cc, 2)],
-      ["Comisión de gestión (USD)", fm(ct, 2)]
+      ["Custodia anual (USD)", costTxt(cc)],
+      ["Comisión de gestión (USD)", costTxt(ct)]
     ]);
     var byC = {}; mem.forEach(function (p) { byC[p.c] = (byC[p.c] || 0) + p.a; });
     var labs = CLASES.filter(function (c) { return byC[c]; });
@@ -1287,25 +1303,28 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     var ter = POS.reduce(function (s, p) { return s + costTer(p); }, 0);
     var cus = POS.reduce(function (s, p) { return s + costCus(p); }, 0);
     var tot = ter + cus;
-    document.getElementById("cm-ter").textContent = fm(ter, 2);
-    document.getElementById("cm-cus").textContent = fm(cus, 2);
-    document.getElementById("cm-tot").textContent = fm(tot, 2);
-    document.getElementById("cm-tot-pct").textContent = fp(tot / 1e6 / TOTAL, 2) + " del patrimonio";
+    document.getElementById("cm-ter").textContent = costTxt(ter);
+    document.getElementById("cm-cus").textContent = costTxt(cus);
+    document.getElementById("cm-tot").textContent = costTxt(tot);
+    document.getElementById("cm-tot-pct").textContent = PROP ? "" : (fp(tot / 1e6 / TOTAL, 2) + " del patrimonio");
     var topP = POS.slice().sort(function (a, b) { return costTot(b) - costTot(a); })[0];
-    document.getElementById("cm-top-v").textContent = fm(costTot(topP), 2);
+    document.getElementById("cm-top-v").textContent = PROP ? NA : fm(costTot(topP), 2);
     document.getElementById("cm-top-n").textContent = topP.n;
 
-    var gTer = GROUPS.map(function (g) { return groupList(g).reduce(function (s, p) { return s + costTer(p); }, 0); });
-    var gCus = GROUPS.map(function (g) { return groupList(g).reduce(function (s, p) { return s + costCus(p); }, 0); });
-    var fmtMM = function (v) { return fm(v, 2); };
-    draw("c-com-grupo", "bar", GROUPS, [ds(0, "Gestión (USD)", gTer), ds(1, "Custodia (USD)", gCus)], fmtMM);
-
-    var top = POS.slice().sort(function (a, b) { return costTot(b) - costTot(a); }).slice(0, 10);
-    draw("c-com-top", "bar", top.map(function (p) { return p.n; }), [ds(0, "Costo anual (USD)", top.map(function (p) { return costTot(p); }))], fmtMM, true);
-
     var tb = document.getElementById("cm-body"); tb.innerHTML = "";
-    POS.filter(function (p) { return costTot(p) > 0; }).sort(function (a, b) { return costTot(b) - costTot(a); }).forEach(function (p) {
-      tb.appendChild(prodRow(p, [[p.n], [groupOf(p.c)], [p.cust], [fma(p.a), true], [fp(p.ter, 2), true], [fp(p.cus, 2), true], [fm(costTot(p), 2), true]]));
+    // Costs depend on the absolute amount. In proportions mode (reload) they are not
+    // available, so we skip the cost charts and show "no disponible" per position.
+    if (!PROP) {
+      var gTer = GROUPS.map(function (g) { return groupList(g).reduce(function (s, p) { return s + costTer(p); }, 0); });
+      var gCus = GROUPS.map(function (g) { return groupList(g).reduce(function (s, p) { return s + costCus(p); }, 0); });
+      var fmtMM = function (v) { return fm(v, 2); };
+      draw("c-com-grupo", "bar", GROUPS, [ds(0, "Gestión (USD)", gTer), ds(1, "Custodia (USD)", gCus)], fmtMM);
+      var top = POS.slice().sort(function (a, b) { return costTot(b) - costTot(a); }).slice(0, 10);
+      draw("c-com-top", "bar", top.map(function (p) { return p.n; }), [ds(0, "Costo anual (USD)", top.map(function (p) { return costTot(p); }))], fmtMM, true);
+    }
+    var filas = PROP ? POS.slice() : POS.filter(function (p) { return costTot(p) > 0; }).sort(function (a, b) { return costTot(b) - costTot(a); });
+    filas.forEach(function (p) {
+      tb.appendChild(prodRow(p, [[p.n], [groupOf(p.c)], [p.cust], [fma(p.a), true], [fp(p.ter, 2), true], [fp(p.cus, 2), true], [costTxt(costTot(p)), true]]));
     });
   }
 
@@ -1336,13 +1355,13 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     [p.t || "Sin tema", p.g, LIQ_LABEL[p.liq]].forEach(function (txt, i) {
       var s = document.createElement("span"); s.className = "s-badge " + (i === 0 ? "s-badge--lime" : "s-badge--neutral"); s.textContent = txt; badges.appendChild(s);
     });
-    document.getElementById("d-amount").textContent = "USD " + fma(p.a);
+    document.getElementById("d-amount").textContent = money(p.a);
     document.getElementById("d-pct").textContent = fp(p.a / TOTAL) + " del portafolio";
     setKpis("d-metrics", [
       ["Retorno esperado", retText(p)],
       ["Comisión de gestión", fp(p.ter, 2)],
       ["Custodia anual", fp(p.cus, 2)],
-      ["Costo anual (USD)", fm(costTot(p), 2)],
+      ["Costo anual (USD)", costTxt(costTot(p))],
       ["Monto mínimo", p.min ? "USD " + fm(p.min, 2) : "No aplica"],
       ["Lock-up", p.lock ? p.lock + " meses" : "Sin lock-up"],
       ["Custodio", p.cust],

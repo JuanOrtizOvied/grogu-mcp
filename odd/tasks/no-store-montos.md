@@ -35,8 +35,24 @@ So a proportions-only reload is a new panel MODE, not a flag.
 - Changing the LIVE (fresh-positions) dashboard: it keeps showing real USD.
 
 ## Tasks
-- [ ] T1 — data layer: no monto in column/metadata/logs; store+reconstruct `peso`. Tests. (1 commit)
-- [ ] T2 — panel `proporciones` mode + reload wiring + bundle regen. Tests. (1 commit)
+- [x] T1 — data layer: no monto in column/metadata/logs; store+reconstruct `peso`. Tests. (commit b458672)
+- [x] T2 — panel `proporciones` mode + reload wiring + bundle regen. Tests. (commit pending)
+
+## Decisions (added during T2)
+- Costs/Comisiones view stays VISIBLE on reload but every cost figure shows
+  "no disponible" and the cost charts are skipped (they depend on absolute USD).
+
+## Known follow-ups / limitations
+- The authenticated reload branch (fromSaved && user → proporciones:true) cannot
+  be exercised through InMemoryTransport (the Client can't inject authInfo;
+  protocol.js forwards only relatedRequestId/resumptionToken to transport.send).
+  Verified seams instead: fresh path sets proporciones:false; bridge forwards
+  structuredContent incl. the flag; panel bundle bakes the % mode. The
+  reload=true visual is pending LIVE verification.
+- descargar_excel on a RELOADED portfolio would export weights (a=peso); the
+  Excel still labels amounts as USD. No confidentiality leak (montos aren't
+  stored), but a UX inconsistency — follow-up.
+- Purging montos already stored in prod rows needs a separate authorized DB migration.
 
 ## Checks
 - `npm test`, `tsc -p tsconfig.json`, `tsc -p tsconfig.worker.json`.

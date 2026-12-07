@@ -526,6 +526,8 @@ describe('mi_portafolio + anonymous persistence', () => {
       arguments: { posiciones: [{ n: 'X', c: 'Renta variable', a: 1, g: 'EEUU', liq: 'Alta' }] },
     });
     expect(d.isError).toBeFalsy();
+    // Fresh positions are shown with real amounts, not the proportions-only reload mode.
+    expect((d.structuredContent as { proporciones?: boolean }).proporciones).toBe(false);
     const m = await c.callTool({ name: 'mi_portafolio', arguments: {} });
     expect(m.isError).toBeFalsy();
     expect((m.content as Array<{ text?: string }>)[0].text).toContain('no está autenticado');

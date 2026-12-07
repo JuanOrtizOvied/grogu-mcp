@@ -64,9 +64,11 @@ export function buildMcpAppHtml(): string {
 <script type="module">
   import { App } from "https://unpkg.com/@modelcontextprotocol/ext-apps@1.7.5/dist/src/app-with-deps.js";
   let booted = false;
-  function runApp(posiciones) {
+  function runApp(sc) {
     if (booted) return;
     booted = true;
+    const posiciones = sc && sc.posiciones;
+    if (sc && sc.proporciones) window.__SABBI_PROPORCIONES__ = true;
     if (posiciones && posiciones.length) window.__SABBI_POSICIONES__ = posiciones;
     (function start() {
       if (!window.Chart) { setTimeout(start, 50); return; } // wait for Chart.js (CDN)
@@ -77,7 +79,7 @@ export function buildMcpAppHtml(): string {
     })();
   }
   const app = new App({ name: "Panel de portafolio", version: "0.1.0" });
-  app.ontoolresult = (r) => runApp(r && r.structuredContent && r.structuredContent.posiciones);
+  app.ontoolresult = (r) => runApp(r && r.structuredContent);
   await app.connect();
   window.__sabbiApp = app;
   window.__sabbiDownloadExcel = async function () {
