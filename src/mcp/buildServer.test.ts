@@ -246,13 +246,50 @@ describe('buscar_producto (injected search)', () => {
     return c;
   }
 
-  it('returns the search result as structuredContent and mensaje as text', async () => {
+  it('returns the search result as structuredContent and serializes the product classification into text', async () => {
     const c = await connect({ buscarProducto: async () => known });
     const r = await c.callTool({ name: 'buscar_producto', arguments: { consulta: 'Fondo Alpha' } });
     expect(r.isError).toBeFalsy();
     expect(r.structuredContent).toEqual(known);
     const content = r.content as Array<{ type: string; text?: string }>;
-    expect(content[0].text).toBe(known.mensaje);
+    const text = content[0].text ?? '';
+    // The model must SEE the classification, not just the confidence message.
+    expect(text).toContain(known.mensaje);
+    expect(text).toContain('Fondo Alpha');
+    expect(text).toContain('Mercados Privados');
+    await c.close();
+  });
+
+  it('serializes candidates with their classification when nothing meets the threshold', async () => {
+    const miss: CatalogSearchResult = {
+      encontrado: false,
+      umbral: 0.95,
+      consulta: 'VOO',
+      score: 0.4,
+      producto: null,
+      candidatos: [
+        {
+          id: 2,
+          code: 'P-2',
+          name: 'Vanguard S&P 500',
+          ticker_isin: 'VOO',
+          manager: 'Vanguard',
+          asset_class: [{ name: 'Renta Variable', slugs: ['renta-variable'], percentage: 100 }],
+          geographic_focus: 'US',
+          underlying: null,
+          currency: 'USD',
+          investment_horizon: null,
+          score: 0.4,
+        },
+      ],
+      mensaje: 'Ningún candidato alcanza el umbral.',
+    };
+    const c = await connect({ buscarProducto: async () => miss });
+    const r = await c.callTool({ name: 'buscar_producto', arguments: { consulta: 'VOO' } });
+    const text = (r.content as Array<{ text?: string }>)[0].text ?? '';
+    expect(text).toContain(miss.mensaje);
+    expect(text).toContain('Vanguard S&P 500');
+    expect(text).toContain('Renta Variable');
     await c.close();
   });
 
@@ -301,7 +338,12 @@ describe('consultar_canon (injected search)', () => {
     const r = await c.callTool({ name: 'consultar_canon', arguments: { consulta: 'asset allocation' } });
     expect(r.isError).toBeFalsy();
     expect(r.structuredContent).toEqual(canon);
-    expect((r.content as Array<{ text?: string }>)[0].text).toBe(canon.mensaje);
+    const text = (r.content as Array<{ text?: string }>)[0].text ?? '';
+    // The model must SEE each ficha's text, status and counterargument, not just the count.
+    expect(text).toContain(canon.mensaje);
+    expect(text).toContain('texto');
+    expect(text).toContain('TESIS_SABBI');
+    expect(text).toContain('ca');
     await c.close();
   });
 

@@ -11,7 +11,12 @@ import { buildMcpAppHtml, dashboardVersion } from '../ui/panel.js';
 import { buildManifiestoAppHtml, manifiestoVersion } from '../ui/manifiesto.js';
 import { buildCanonAppHtml, canonVersion } from '../ui/canon.js';
 import { generarExcelBase64 } from '../excel/generate.js';
-import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
+import {
+  buscarProducto,
+  type BuscarOpts,
+  type CatalogSearchResult,
+  type CatalogProduct,
+} from '../db/catalogSearch.js';
 import { poolExecutor } from '../db/pool.js';
 import { getSeriesReturnByName, type SeriesReturn } from '../db/seriesReturns.js';
 import { getLeafByName } from '../db/classifyProduct.js';
@@ -135,6 +140,65 @@ export interface ServerDeps {
   persistence?: PersistenceDeps;
   getSeriesReturn?: (name: string) => Promise<SeriesReturn | null>;
   getLeaf?: (name: string) => Promise<string | null>;
+}
+
+/** Render one catalog product's classification as a single text line the model can read. */
+function serializarProducto(p: CatalogProduct): string {
+  const j = (v: unknown): string => (v == null ? 'null' : JSON.stringify(v));
+  return [
+    `name=${p.name}`,
+    `code=${p.code}`,
+    p.ticker_isin ? `ticker_isin=${p.ticker_isin}` : null,
+    p.manager ? `manager=${p.manager}` : null,
+    `asset_class=${j(p.asset_class)}`,
+    `geographic_focus=${j(p.geographic_focus)}`,
+    `underlying=${j(p.underlying)}`,
+    p.currency ? `currency=${p.currency}` : null,
+    p.investment_horizon ? `horizon=${p.investment_horizon}` : null,
+  ]
+    .filter(Boolean)
+    .join(' | ');
+}
+
+/**
+ * Serialize a catalog search into the text `content` block so the MODEL (not just
+ * the panel via structuredContent) sees the real classification, not only the
+ * confidence message. MCP backwards-compat: a structured result SHOULD also be
+ * returned as text.
+ */
+function serializarCatalogo(r: CatalogSearchResult): string {
+  if (r.encontrado && r.producto) {
+    return `${r.mensaje}\n\nProducto: ${serializarProducto(r.producto)}`;
+  }
+  if (r.candidatos.length > 0) {
+    const lista = r.candidatos
+      .map((c, i) => `[${i + 1}] score=${c.score.toFixed(3)} | ${serializarProducto(c)}`)
+      .join('\n');
+    return `${r.mensaje}\n\nCandidatos:\n${lista}`;
+  }
+  return r.mensaje;
+}
+
+/** Serialize canon fichas into the text `content` block (status, text, counterargument, conflict). */
+function serializarCanon(r: CanonSearchResult): string {
+  if (r.candidatos.length === 0) return r.mensaje;
+  const fichas = r.candidatos
+    .map((c, i) => {
+      const cab = [
+        `[${i + 1}] estado=${c.estado}`,
+        c.conflicto_flag ? 'conflicto=sí' : null,
+        c.dominio ? `dominio=${String(c.dominio)}` : null,
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      const lineas = [cab, c.content];
+      if (c.contraargumento) lineas.push(`Contraargumento: ${String(c.contraargumento)}`);
+      if (c.contradice) lineas.push(`Contradice: ${String(c.contradice)}`);
+      if (c.aplicabilidad_peru) lineas.push(`Aplicabilidad Perú: ${String(c.aplicabilidad_peru)}`);
+      return lineas.join('\n');
+    })
+    .join('\n\n');
+  return `${r.mensaje}\n\n${fichas}`;
 }
 
 export function buildServer(deps: ServerDeps = {}): McpServer {
@@ -348,7 +412,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       await recordToolCall(persistence, extra, 'buscar_producto', input);
       try {
         const r = await buscar(input);
-        return { content: [{ type: 'text' as const, text: r.mensaje }], structuredContent: r as unknown as Record<string, unknown> };
+        return { content: [{ type: 'text' as const, text: serializarCatalogo(r) }], structuredContent: r as unknown as Record<string, unknown> };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo consultar el catálogo: ${msg}` }], isError: true };
@@ -375,7 +439,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       await recordToolCall(persistence, extra, 'consultar_canon', input);
       try {
         const r = await canon(input);
-        return { content: [{ type: 'text' as const, text: r.mensaje }], structuredContent: r as unknown as Record<string, unknown> };
+        return { content: [{ type: 'text' as const, text: serializarCanon(r) }], structuredContent: r as unknown as Record<string, unknown> };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo consultar el canon: ${msg}` }], isError: true };
