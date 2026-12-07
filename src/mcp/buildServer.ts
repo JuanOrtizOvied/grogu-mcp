@@ -173,7 +173,9 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           .describe('Posiciones del portafolio. Si se omite, se usa el portafolio guardado del usuario autenticado.'),
         titulo: z.string().optional().describe('Título del portafolio'),
       },
-      _meta: { ui: { resourceUri: DASHBOARD_UI } },
+      // `ui.resourceUri` is the MCP Apps standard (Claude). `openai/outputTemplate`
+      // is the ChatGPT Apps SDK compatibility alias — same URI, so one panel renders on both hosts.
+      _meta: { ui: { resourceUri: DASHBOARD_UI }, 'openai/outputTemplate': DASHBOARD_UI },
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'mostrar_dashboard', input);
@@ -391,7 +393,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         limite: z.number().int().positive().default(5).describe('Máximo de fichas, default 5'),
         estado: z.string().optional().describe('Filtrar por estado (p. ej. CONSENSO, TESIS_SABBI, ABIERTA)'),
       },
-      _meta: { ui: { resourceUri: CANON_UI } },
+      _meta: { ui: { resourceUri: CANON_UI }, 'openai/outputTemplate': CANON_UI },
     },
     async (input, extra) => {
       await recordToolCall(persistence, extra, 'mostrar_canon', input);
@@ -614,7 +616,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           .describe('Secciones del borrador (parciales). Si se pasan, el panel muestra el borrador sin guardarlo.'),
         titulo: z.string().optional().describe('Título del borrador'),
       },
-      _meta: { ui: { resourceUri: MANIFESTO_UI } },
+      _meta: { ui: { resourceUri: MANIFESTO_UI }, 'openai/outputTemplate': MANIFESTO_UI },
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'mostrar_manifiesto', input ?? {});
@@ -834,7 +836,11 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           mimeType: RESOURCE_MIME_TYPE,
           text: buildMcpAppHtml(),
           // Chart.js (cdnjs) + the MCP App client (unpkg) load inside the sandbox.
-          _meta: { ui: { csp: { resourceDomains: ['https://unpkg.com', 'https://cdnjs.cloudflare.com'] } } },
+          _meta: {
+            ui: { csp: { resourceDomains: ['https://unpkg.com', 'https://cdnjs.cloudflare.com'] } },
+            // Legacy snake_case alias ChatGPT's current client still reads.
+            'openai/widgetCSP': { connect_domains: [], resource_domains: ['https://unpkg.com', 'https://cdnjs.cloudflare.com'] },
+          },
         },
       ],
     }),
@@ -852,7 +858,10 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           mimeType: RESOURCE_MIME_TYPE,
           text: buildManifiestoAppHtml(),
           // Only the MCP App client (unpkg) loads inside the sandbox.
-          _meta: { ui: { csp: { resourceDomains: ['https://unpkg.com'] } } },
+          _meta: {
+            ui: { csp: { resourceDomains: ['https://unpkg.com'] } },
+            'openai/widgetCSP': { connect_domains: [], resource_domains: ['https://unpkg.com'] },
+          },
         },
       ],
     }),
@@ -870,7 +879,10 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           mimeType: RESOURCE_MIME_TYPE,
           text: buildCanonAppHtml(),
           // Only the MCP App client (unpkg) loads inside the sandbox.
-          _meta: { ui: { csp: { resourceDomains: ['https://unpkg.com'] } } },
+          _meta: {
+            ui: { csp: { resourceDomains: ['https://unpkg.com'] } },
+            'openai/widgetCSP': { connect_domains: [], resource_domains: ['https://unpkg.com'] },
+          },
         },
       ],
     }),
