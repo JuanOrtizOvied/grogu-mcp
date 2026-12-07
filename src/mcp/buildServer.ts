@@ -9,6 +9,7 @@ import { TAXONOMY } from '../domain/taxonomy.js';
 import { buildPortfolioView } from '../domain/portfolio.js';
 import { buildMcpAppHtml, dashboardVersion } from '../ui/panel.js';
 import { buildManifiestoAppHtml, manifiestoVersion } from '../ui/manifiesto.js';
+import { buildCanonAppHtml, canonVersion } from '../ui/canon.js';
 import { generarExcelBase64 } from '../excel/generate.js';
 import { buscarProducto, type BuscarOpts, type CatalogSearchResult } from '../db/catalogSearch.js';
 import { poolExecutor } from '../db/pool.js';
@@ -58,6 +59,11 @@ export const MANIFESTO_VERSION = manifiestoVersion();
 /** URI of the MCP App resource that renders the manifesto panel (content-addressed, like DASHBOARD_UI). */
 export const MANIFESTO_UI = `ui://grogu/manifiesto-${MANIFESTO_VERSION}`;
 
+/** Current content version of the canon exploration panel (short hash); single source in canon.ts. */
+export const CANON_VERSION = canonVersion();
+/** URI of the MCP App resource that renders the canon exploration panel (content-addressed). */
+export const CANON_UI = `ui://grogu/canon-${CANON_VERSION}`;
+
 /** MIME type of the generated .xlsx workbook. */
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -90,6 +96,7 @@ const SERVER_INSTRUCTIONS = `Este servidor ayuda a una persona a (1) construir y
 Flujo recomendado:
 1. PRIMERO invitá a la persona a construir su portafolio: clasificá cada posición con buscar_producto y consultar_taxonomia, y armá el portafolio con mostrar_dashboard (que además lo guarda).
 2. UNA VEZ que el portafolio esté construido, invitá a la persona a crear su manifiesto de inversión usando la prompt "crear_manifiesto". Al terminar, guardalo con guardar_manifiesto; se puede releer con mi_manifiesto.
+3. EN CUALQUIER MOMENTO, si la persona quiere conocer, indagar o investigar el pensamiento curado de Sabbi, abrí el panel del canon con mostrar_canon (o consultá en texto con consultar_canon). Respetá siempre el "estado" de cada ficha: CONSENSO es visión compartida; TESIS_SABBI es una tesis propia de Sabbi, NO consenso; ABIERTA es un tema sin cerrar. Señalá contraargumentos y conflictos.
 
 Reglas: no des asesoría financiera ni recomiendes productos; usá solo las cifras reales del portafolio; no inventes datos.`;
 
@@ -367,6 +374,53 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         return { content: [{ type: 'text' as const, text: `No se pudo consultar el canon: ${msg}` }], isError: true };
       }
     },
+  );
+
+  registerAppTool(
+    server,
+    'mostrar_canon',
+    {
+      title: 'Explorar el canon de inversión',
+      description:
+        'Abre el PANEL visual del canon de inversión (pensamiento curado de Sabbi) para que la persona lo explore. ' +
+        'Hace la misma búsqueda semántica que consultar_canon pero además renderiza las fichas con su ESTADO ' +
+        'epistémico visible (CONSENSO, TESIS_SABBI, CONSENSO_CONDICIONADO, ABIERTA), contraargumentos y conflictos. ' +
+        'Usala cuando la persona quiera conocer, indagar o investigar el canon. Respetá el estado: una TESIS_SABBI no es consenso.',
+      inputSchema: {
+        consulta: z.string().min(1).describe('Pregunta o concepto a explorar en el canon'),
+        limite: z.number().int().positive().default(5).describe('Máximo de fichas, default 5'),
+        estado: z.string().optional().describe('Filtrar por estado (p. ej. CONSENSO, TESIS_SABBI, ABIERTA)'),
+      },
+      _meta: { ui: { resourceUri: CANON_UI } },
+    },
+    async (input, extra) => {
+      await recordToolCall(persistence, extra, 'mostrar_canon', input);
+      try {
+        const r = await canon(input);
+        const text =
+          `Canon: ${r.candidatos.length} ficha(s) para "${r.consulta}". ` +
+          `Respetá el "estado" de cada ficha (una TESIS_SABBI no es consenso) y señalá contraargumentos/conflictos.`;
+        return { content: [{ type: 'text' as const, text }], structuredContent: r as unknown as Record<string, unknown> };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo abrir el canon: ${msg}` }], isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'version_canon',
+    {
+      title: 'Versión del canon',
+      description:
+        'Devuelve la versión actual (hash de contenido) del panel del canon desplegado. La usa el propio panel ' +
+        'para avisar, con un banner, si hay una versión más reciente que la que se está viendo.',
+      inputSchema: {},
+    },
+    async () => ({
+      content: [{ type: 'text' as const, text: `Versión del canon: ${CANON_VERSION}.` }],
+      structuredContent: { version: CANON_VERSION },
+    }),
   );
 
   server.registerTool(
@@ -797,6 +851,24 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           uri: MANIFESTO_UI,
           mimeType: RESOURCE_MIME_TYPE,
           text: buildManifiestoAppHtml(),
+          // Only the MCP App client (unpkg) loads inside the sandbox.
+          _meta: { ui: { csp: { resourceDomains: ['https://unpkg.com'] } } },
+        },
+      ],
+    }),
+  );
+
+  registerAppResource(
+    server,
+    'Canon de inversión',
+    CANON_UI,
+    { description: 'Panel para explorar el canon de inversión (pensamiento curado de Sabbi) con el estado epistémico de cada ficha.' },
+    async () => ({
+      contents: [
+        {
+          uri: CANON_UI,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: buildCanonAppHtml(),
           // Only the MCP App client (unpkg) loads inside the sandbox.
           _meta: { ui: { csp: { resourceDomains: ['https://unpkg.com'] } } },
         },

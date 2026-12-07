@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
-import { buildServer, DASHBOARD_UI, DASHBOARD_VERSION, MANIFESTO_UI, MANIFESTO_VERSION, XLSX_MIME, type ServerDeps } from './buildServer.js';
+import { buildServer, DASHBOARD_UI, DASHBOARD_VERSION, MANIFESTO_UI, MANIFESTO_VERSION, CANON_UI, CANON_VERSION, XLSX_MIME, type ServerDeps } from './buildServer.js';
 import type { CatalogSearchResult } from '../db/catalogSearch.js';
 import { TAXONOMY } from '../domain/taxonomy.js';
 import type { CanonSearchResult } from '../db/canonSearch.js';
@@ -283,6 +283,29 @@ describe('consultar_canon (injected search)', () => {
     });
     const r = await c.callTool({ name: 'consultar_canon', arguments: { consulta: 'x' } });
     expect(r.isError).toBe(true);
+    await c.close();
+  });
+
+  it('mostrar_canon is an App tool that opens the canon panel and returns the result', async () => {
+    const c = await connect({ consultarCanon: async () => canon });
+    const { tools } = await c.listTools();
+    const tool = tools.find((t) => t.name === 'mostrar_canon');
+    expect(tool).toBeTruthy();
+    const meta = tool?._meta as { ui?: { resourceUri?: string } } | undefined;
+    expect(meta?.ui?.resourceUri).toBe(CANON_UI);
+    const r = await c.callTool({ name: 'mostrar_canon', arguments: { consulta: 'asset allocation' } });
+    expect(r.isError).toBeFalsy();
+    expect(r.structuredContent).toEqual(canon);
+    await c.close();
+  });
+
+  it('version_canon returns the current content version and the URI embeds it', async () => {
+    const c = await connect({ consultarCanon: async () => canon });
+    const { tools } = await c.listTools();
+    expect(tools.find((t) => t.name === 'version_canon')).toBeDefined();
+    const r = await c.callTool({ name: 'version_canon', arguments: {} });
+    expect((r.structuredContent as { version?: string }).version).toBe(CANON_VERSION);
+    expect(CANON_UI).toContain(CANON_VERSION);
     await c.close();
   });
 });

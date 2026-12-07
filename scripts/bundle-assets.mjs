@@ -18,6 +18,12 @@ writeFileSync(
   `${BANNER}export const MANIFIESTO_HTML = ${JSON.stringify(manifiesto)};\n`,
 );
 
+const canon = readFileSync(root('src/ui/canon.html'), 'utf8');
+writeFileSync(
+  root('src/ui/canonHtml.generated.ts'),
+  `${BANNER}export const CANON_HTML = ${JSON.stringify(canon)};\n`,
+);
+
 const xlsx = readFileSync(root('src/excel/plantilla.xlsx'));
 writeFileSync(
   root('src/excel/plantillaBase64.generated.ts'),
