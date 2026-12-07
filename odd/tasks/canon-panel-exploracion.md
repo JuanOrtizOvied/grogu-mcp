@@ -38,8 +38,8 @@ es invisible en la experiencia: no hay UI y el estado solo lo ve el modelo, no l
 - El panel NO es asesoría: respeta el estado; TESIS_SABBI no es consenso.
 
 ## Tasks
-- [ ] T1 — UI del canon: canon.html + bundler + canonHtml.generated.ts + canon.ts (renderer) + tests (preview, version).
-- [ ] T2 — Wiring en buildServer: CANON_UI/VERSION + App tool mostrar_canon + version_canon + registerAppResource + SERVER_INSTRUCTIONS + tests.
+- [x] T1 — UI del canon: canon.html + bundler + canonHtml.generated.ts + canon.ts (renderer) + tests (preview, version). (commit 1262bd7)
+- [x] T2 — Wiring en buildServer: CANON_UI/VERSION + App tool mostrar_canon + version_canon + registerAppResource + SERVER_INSTRUCTIONS + tests.
 
 ## Acceptance criteria
 - `mostrar_canon` registrada como App tool (resourceUri), devuelve structuredContent con `candidatos` y abre el panel.
@@ -51,4 +51,5 @@ es invisible en la experiencia: no hay UI y el estado solo lo ve el modelo, no l
 `ask-on-risk`. Commits por tarea en rama `feat/canon-panel-exploracion`. Push/merge = decisión del usuario.
 
 ## Progress log
-- 2026-12-06: doc creado. Rama desde main. Próximo: T1.
+- 2026-12-06: doc creado. Rama desde main.
+- 2026-12-06: T1 (UI) en 1262bd7. T2 (wiring) a continuación. 232 tests + tsc main/worker verdes. Modo vivo sin cambios.
