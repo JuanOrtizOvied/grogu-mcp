@@ -32,10 +32,10 @@ import {
 } from '../db/manifestos.js';
 import {
   getInterview,
-  recordInterviewAnswer,
+  saveInterview,
   resetInterview,
 } from '../db/manifestoInterview.js';
-import { preguntaEn, totalPreguntas } from '../domain/manifiestoGuia.js';
+import { pasoEntrevista } from '../domain/manifiestoEntrevista.js';
 import { recordToolCall, mapPositionsToItems, itemsToPosiciones, type PersistenceDeps } from './userContext.js';
 import type { Posicion } from '../domain/portfolio.js';
 
@@ -98,11 +98,13 @@ const CREAR_MANIFIESTO_PROMPT = `Vas a ayudar a la persona a escribir su manifie
 
 Paso 1 — Contexto. Llamá a mi_portafolio para traer las cifras reales (las vas a usar en la sección "Lo que digo y lo que tengo"). Si la persona ya tiene un manifiesto guardado y solo quiere ajustarlo, saltá al Paso 4: editá el texto y previsualizá, sin repetir la entrevista.
 
-Paso 2 — Entrevista guiada, UNA pregunta a la vez (tool entrevista_manifiesto). ESTA es la regla central: NUNCA muestres más de una pregunta ni adelantes las siguientes.
-- Llamá a entrevista_manifiesto SIN "respuesta" para recibir la pregunta pendiente. Hacé EXACTAMENTE esa pregunta, en tus palabras, y PARÁ. Esperá a que la persona responda.
-- Cuando responda, volvé a llamar a entrevista_manifiesto pasando lo que dijo en "respuesta". Eso registra su respuesta y te devuelve la SIGUIENTE pregunta. Repetí.
-- El servidor controla el orden: no te entrega la próxima pregunta hasta registrar la anterior. No llames la tool dos veces seguidas sin una respuesta real de la persona en el medio.
-- Si responde corto, seguí; no insistas. Cuando la tool devuelva completo=true, ya tenés todas las respuestas (campo "respuestas").
+Paso 2 — Entrevista guiada y ADAPTATIVA, UNA pregunta a la vez (tool entrevista_manifiesto). VOS redactás cada pregunta, adaptada a esta persona y a su portafolio; el servidor controla que sea una a la vez. NUNCA muestres más de una pregunta ni adelantes las siguientes.
+- Primera pregunta: llamá a entrevista_manifiesto con "siguiente_pregunta" (la que redactaste) y "seccion" (la que alimenta). Hacé EXACTAMENTE esa pregunta y PARÁ. Esperá a que la persona responda.
+- Cada turno siguiente: llamá a entrevista_manifiesto con "respuesta" (lo que dijo a la pregunta anterior) Y "siguiente_pregunta"+"seccion" (la próxima que redactaste). Repetí.
+- El servidor GATEA: solo acepta UNA pregunta pendiente a la vez. Si mandás una pregunta nueva sin la "respuesta" de la anterior, la rechaza. Nunca llames la tool dos veces sin una respuesta real de la persona en el medio.
+- Guiate por "faltantes"/"cubiertas" que devuelve la tool: cubrí las 5 secciones (al menos una pregunta por sección) — filosofia, digo_vs_tengo, me_formo, principios, puntos_ciegos. Podés profundizar con más de una pregunta por sección si hace falta.
+- Temas sugeridos por sección (adaptá el fraseo a la persona, NO los uses literales): filosofia → su filosofía en una frase; digo_vs_tengo → cómo describiría el portafolio que cree tener (para contrastar con las cifras reales); me_formo → una experiencia o persona que marcó su forma de invertir; principios → reglas que sigue de verdad, algo que nunca haría; puntos_ciegos → qué le quita el sueño, preguntas sin resolver.
+- Si responde corto, seguí; no insistas. Cuando la tool devuelva completo=true, ya cubriste las 5 secciones y tenés el material (campo "respuestas") para redactar.
 
 Paso 3 — Cuestioná su portafolio (opcional, 2 o 3 puntos, UNA pregunta a la vez). Con las cifras de mi_portafolio, preguntá por lo que más llame la atención: contradicciones (lo que dice vs. lo que tiene), la posición más grande, concentración (activo, país, moneda), liquidez, límites, lo que más le preocupa. No es para corregir, sino para que explique sus decisiones.
 
@@ -143,7 +145,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     getManifestoVersion: (uid, v) => getManifestoVersion(groguExecutor, uid, 'default', v),
     restoreManifesto: (uid, v) => restoreManifestoVersion(groguExecutor, uid, 'default', v),
     getInterview: (uid) => getInterview(groguExecutor, uid),
-    recordInterviewAnswer: (uid, a) => recordInterviewAnswer(groguExecutor, uid, a),
+    saveInterview: (uid, s) => saveInterview(groguExecutor, uid, s),
     resetInterview: (uid) => resetInterview(groguExecutor, uid),
   };
   const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' }, { instructions: SERVER_INSTRUCTIONS });
@@ -643,18 +645,29 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'entrevista_manifiesto',
     {
-      title: 'Entrevista guiada del manifiesto',
+      title: 'Entrevista guiada del manifiesto (adaptativa + gate)',
       description:
-        'Conduce la entrevista del manifiesto UNA pregunta a la vez. Llamala SIN "respuesta" para obtener la pregunta ' +
-        'pendiente; y CON "respuesta" (lo que dijo la persona) para registrarla y recibir la SIGUIENTE pregunta. ' +
-        'El progreso se guarda en el servidor: no entrega la siguiente pregunta hasta registrar la anterior, así que ' +
-        'hacé UNA sola pregunta por turno y esperá la respuesta antes de volver a llamarla. Cuando devuelve ' +
-        'completo=true, ya tenés todas las respuestas para redactar las 5 secciones. Requiere sesión iniciada.',
+        'Conduce la entrevista del manifiesto UNA pregunta a la vez. VOS redactás cada pregunta, adaptada a la persona y ' +
+        'a su portafolio, y la mandás en "siguiente_pregunta" con su "seccion" (una de: filosofia, digo_vs_tengo, ' +
+        'me_formo, principios, puntos_ciegos). Mandá "respuesta" con lo que dijo la persona para registrar la pregunta ' +
+        'pendiente. Flujo normal por turno: "respuesta" (a la pregunta anterior) + "siguiente_pregunta"+"seccion" (la próxima). ' +
+        'El servidor GATEA: solo puede haber UNA pregunta pendiente a la vez; si mandás una pregunta nueva sin registrar ' +
+        'la respuesta de la anterior, la rechaza. Devuelve "faltantes"/"cubiertas" (de las 5 secciones) para guiarte y ' +
+        'completo=true cuando las 5 tienen al menos una respuesta. Hacé UNA pregunta por turno y esperá a la persona. ' +
+        'Requiere sesión iniciada.',
       inputSchema: {
         respuesta: z
           .string()
           .optional()
-          .describe('La respuesta de la persona a la pregunta actual. Omitir para (re)ver la pregunta pendiente.'),
+          .describe('Lo que dijo la persona en respuesta a la pregunta PENDIENTE. Se registra contra esa pregunta.'),
+        siguiente_pregunta: z
+          .string()
+          .optional()
+          .describe('La próxima pregunta (redactada por vos, adaptada a la persona). Requiere "seccion".'),
+        seccion: z
+          .enum(MANIFESTO_SECTION_KEYS as [string, ...string[]])
+          .optional()
+          .describe('Sección que alimenta "siguiente_pregunta": una de las 5 canónicas.'),
       },
     },
     async (input, extra) => {
@@ -664,38 +677,79 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
         };
       }
-      const total = totalPreguntas();
       try {
         const state = await persistence.getInterview(user.id);
-        let cursor = state?.cursor ?? 0;
-        let answers = state?.answers ?? [];
-        const respuesta = input?.respuesta?.trim();
-        // Record the answer to the CURRENT pending question, then advance the cursor.
-        if (respuesta && cursor < total) {
-          const q = preguntaEn(cursor)!;
-          const updated = await persistence.recordInterviewAnswer(user.id, {
-            questionId: q.id,
-            seccion: q.seccion,
-            respuesta,
-          });
-          cursor = updated.cursor;
-          answers = updated.answers;
+        const current = { answers: state?.answers ?? [], pending: state?.pending ?? null };
+        const paso = pasoEntrevista(current, {
+          respuesta: input?.respuesta,
+          siguientePregunta: input?.siguiente_pregunta,
+          seccion: input?.seccion,
+        });
+
+        if (!paso.ok) {
+          return {
+            content: [{ type: 'text' as const, text: paso.error! }],
+            structuredContent: {
+              ok: false,
+              error: paso.error,
+              pending: paso.pending,
+              cubiertas: paso.cubiertas,
+              faltantes: paso.faltantes,
+              completo: paso.completo,
+            },
+            isError: true,
+          };
         }
-        const siguiente = preguntaEn(cursor);
-        if (!siguiente) {
+
+        await persistence.saveInterview(user.id, paso.state);
+
+        // There is a question awaiting an answer: hand it back so Claude asks exactly it.
+        if (paso.pending) {
+          return {
+            content: [{ type: 'text' as const, text: paso.pending.pregunta }],
+            structuredContent: {
+              ok: true,
+              completo: paso.completo,
+              pending: paso.pending,
+              cubiertas: paso.cubiertas,
+              faltantes: paso.faltantes,
+            },
+          };
+        }
+
+        // No pending question. Either the interview is complete, or Claude just
+        // recorded an answer and must author the next question for a missing section.
+        if (paso.completo) {
           return {
             content: [
               {
                 type: 'text' as const,
-                text: 'Entrevista completa. Ya tengo tus respuestas para redactar las 5 secciones del manifiesto.',
+                text: 'Entrevista completa: las 5 secciones tienen material. Ya podés redactar el borrador y previsualizarlo con mostrar_manifiesto.',
               },
             ],
-            structuredContent: { completo: true, total, respondidas: answers.length, respuestas: answers },
+            structuredContent: {
+              ok: true,
+              completo: true,
+              cubiertas: paso.cubiertas,
+              faltantes: paso.faltantes,
+              respuestas: paso.state.answers,
+            },
           };
         }
         return {
-          content: [{ type: 'text' as const, text: siguiente.texto }],
-          structuredContent: { completo: false, pregunta: siguiente, numero: cursor + 1, total },
+          content: [
+            {
+              type: 'text' as const,
+              text: `Respuesta registrada. Secciones que faltan: ${paso.faltantes.join(', ')}. Redactá la próxima pregunta y mandala en "siguiente_pregunta" con su "seccion".`,
+            },
+          ],
+          structuredContent: {
+            ok: true,
+            completo: false,
+            pending: null,
+            cubiertas: paso.cubiertas,
+            faltantes: paso.faltantes,
+          },
         };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

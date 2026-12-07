@@ -5,7 +5,7 @@ import type {
   ManifestoSnapshot,
   ManifestoVersionSummary,
 } from '../db/manifestos.js';
-import type { InterviewAnswer, InterviewState } from '../db/manifestoInterview.js';
+import type { InterviewState, InterviewTurn, PendingQuestion } from '../db/manifestoInterview.js';
 
 /** Persistence operations the MCP tools need, injectable for tests. */
 export interface PersistenceDeps {
@@ -22,7 +22,10 @@ export interface PersistenceDeps {
   getManifestoVersion: (userId: string, version: number) => Promise<ManifestoSnapshot | null>;
   restoreManifesto: (userId: string, version: number) => Promise<{ version: number }>;
   getInterview: (userId: string) => Promise<InterviewState | null>;
-  recordInterviewAnswer: (userId: string, answer: InterviewAnswer) => Promise<InterviewState>;
+  saveInterview: (
+    userId: string,
+    state: { answers: InterviewTurn[]; pending: PendingQuestion | null },
+  ) => Promise<InterviewState>;
   resetInterview: (userId: string) => Promise<void>;
 }
 

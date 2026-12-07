@@ -381,7 +381,7 @@ describe('mi_portafolio + anonymous persistence', () => {
     getManifestoVersion: vi.fn(async () => null),
     restoreManifesto: vi.fn(async () => ({ version: 2 })),
     getInterview: vi.fn(async () => null),
-    recordInterviewAnswer: vi.fn(async () => ({ answers: [], cursor: 0, updatedAt: 't' })),
+    saveInterview: vi.fn(async () => ({ answers: [], pending: null, updatedAt: 't' })),
     resetInterview: vi.fn(async () => undefined),
   };
 
@@ -400,10 +400,14 @@ describe('mi_portafolio + anonymous persistence', () => {
     await c.close();
   });
 
-  it('registers entrevista_manifiesto and is anonymous-safe', async () => {
+  it('registers entrevista_manifiesto with the adaptive input contract and is anonymous-safe', async () => {
     const c = await connect();
     const { tools } = await c.listTools();
-    expect(tools.some((t) => t.name === 'entrevista_manifiesto')).toBe(true);
+    const tool = tools.find((t) => t.name === 'entrevista_manifiesto');
+    expect(tool).toBeTruthy();
+    // Hybrid contract: Claude authors the question (siguiente_pregunta + seccion), server records the answer.
+    const props = (tool!.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
+    expect(Object.keys(props).sort()).toEqual(['respuesta', 'seccion', 'siguiente_pregunta']);
     const r = await c.callTool({ name: 'entrevista_manifiesto', arguments: {} });
     expect(r.isError).toBeFalsy();
     expect((r.content as Array<{ text?: string }>)[0].text).toContain('no está autenticado');
@@ -550,6 +554,11 @@ describe('manifesto tools, prompt and instructions', () => {
     expect(content.text).toContain('entrevista_manifiesto');
     expect(content.text).toContain('mostrar_manifiesto');
     expect(content.text.toLowerCase()).toContain('una pregunta a la vez');
+    // Hybrid: Claude authors adaptive questions (siguiente_pregunta + seccion), guided by coverage.
+    expect(content.text).toContain('siguiente_pregunta');
+    expect(content.text).toContain('seccion');
+    expect(content.text.toLowerCase()).toContain('adaptativa');
+    expect(content.text.toLowerCase()).toContain('faltantes');
   });
 
   it('exposes server instructions that order portfolio before manifesto', () => {
