@@ -31,8 +31,8 @@ a tool returning structured content SHOULD also serialize it into a text block.
 - No `outputSchema` work. No DB/search changes.
 
 ## Tasks
-- [ ] T1 — serialize canon fichas + product classification into `content.text`;
-  update the two existing text-assertion tests to RED, add coverage. (1 commit)
+- [x] T1 — serialize canon fichas + product classification into `content.text`;
+  update the two existing text-assertion tests to RED, add coverage. (commit a3f9ffc)
 
 ## Checks
 - `npm test` (vitest), `tsc -p tsconfig.json`, `tsc -p tsconfig.worker.json`.
@@ -42,3 +42,7 @@ a tool returning structured content SHOULD also serialize it into a text block.
 
 ## Progress log
 - 2026-12-07: feature doc created; branch cut from main. 1 task.
+- 2026-12-07: T1 done (commit a3f9ffc). RED (3 fails) → GREEN. 240 tests pass,
+  tsc main + worker clean. New serializers `serializarCanon`/`serializarCatalogo`/
+  `serializarProducto` in buildServer.ts; structuredContent unchanged; mostrar_canon
+  untouched. Not pushed — user merges/deploys.
