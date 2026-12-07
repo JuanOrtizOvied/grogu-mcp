@@ -76,7 +76,10 @@ const posicionSchema = z.object({
   liq: z.enum(['Alta', 'Media', 'Baja']).describe('Liquidez / horizonte'),
   mk: z.string().nullish().describe('Mercado (solo Renta variable)'),
   t: z.string().nullish().describe('Tema'),
-  ret: z.tuple([z.number(), z.number()]).nullish().describe('Rango de retorno anual [min, max]'),
+  // Array of exactly 2 numbers [min, max]. NOT z.tuple: tuples emit JSON Schema with
+  // array-form `items` ([{...},{...}]), which ChatGPT's Apps SDK validator rejects
+  // ("Invalid MCP tool schema"). A single-schema array with length 2 is equivalent and valid.
+  ret: z.array(z.number()).length(2).nullish().describe('Rango de retorno anual [min, max]'),
   ter: z.number().optional().describe('Comisión de gestión (fracción)'),
   cus: z.number().optional().describe('Custodia anual (fracción)'),
   cust: z.string().optional().describe('Custodio'),
