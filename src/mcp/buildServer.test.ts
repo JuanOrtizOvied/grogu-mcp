@@ -34,6 +34,18 @@ describe('buildServer (MCP wiring)', () => {
     expect(meta?.ui?.resourceUri).toBe(DASHBOARD_UI);
   });
 
+  it('mostrar_dashboard ret uses single-schema array items (ChatGPT Apps SDK rejects tuple items)', async () => {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === 'mostrar_dashboard')?.inputSchema as any;
+    const ret = schema.properties.posiciones.items.properties.ret;
+    // ret is nullable, so the array branch may sit under anyOf.
+    const arr = ret.type === 'array' ? ret : (ret.anyOf ?? []).find((s: any) => s.type === 'array');
+    expect(arr).toBeDefined();
+    // items MUST be a single schema object, never a tuple (array of schemas).
+    expect(Array.isArray(arr.items)).toBe(false);
+    expect(arr.items).toMatchObject({ type: 'number' });
+  });
+
   it('render tools carry the ChatGPT Apps SDK alias (openai/outputTemplate) and the standard key', async () => {
     const { tools } = await client.listTools();
     const expected: Record<string, string> = {

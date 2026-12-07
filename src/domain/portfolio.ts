@@ -25,8 +25,10 @@ export interface Posicion {
   mk?: string | null;
   /** Theme (tema). */
   t?: string | null;
-  /** Expected annual return range [min, max], or null for market-priced. */
-  ret?: [number, number] | null;
+  /** Expected annual return range [min, max], or null for market-priced.
+   * Typed as number[] (not a 2-tuple) so the tool input schema stays a plain array
+   * — ChatGPT's Apps SDK rejects tuple-form `items`. Length 2 is enforced at runtime below. */
+  ret?: number[] | null;
   /** Management fee (fraction, e.g. 0.0059). */
   ter?: number;
   /** Custody fee per year (fraction). */
