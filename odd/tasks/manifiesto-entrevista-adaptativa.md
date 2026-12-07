@@ -48,10 +48,13 @@ la pregunta N+1 sin haber respondido la N. El TEXTO lo pone Claude; el ORDEN/cad
 - Migración idempotente; CI corre `migrate:grogu` antes de `wrangler deploy`.
 
 ## Tasks
-- [ ] T1 — BD: columna `pending` + capa de datos (getInterview {answers,pending} / saveInterview / resetInterview), tolerante a filas viejas. Tests.
-- [ ] T2 — `manifiestoEntrevista.ts`: `pasoEntrevista` puro (gate one-pending, registro, cobertura, completo) + helpers. Tests puros.
-- [ ] T3 — Reescribir tool `entrevista_manifiesto` + wiring (PersistenceDeps/worker/default) + tests (listada, anónima, forma de salida).
-- [ ] T4 — Prompt `crear_manifiesto` Paso 2 adaptativo + test de wiring.
+- [x] T1 — BD: columna `pending` + capa de datos (getInterview {answers,pending} / saveInterview / resetInterview), tolerante a filas viejas. Tests. (commit 76826e9)
+- [x] T2 — `manifiestoEntrevista.ts`: `pasoEntrevista` puro (gate one-pending, registro, cobertura, completo) + helpers. Tests puros. (commit 76826e9)
+- [x] T3 — Reescribir tool `entrevista_manifiesto` + wiring (PersistenceDeps/worker/default) + tests (listada, anónima, contrato de entrada). (commit 76826e9)
+- [x] T4 — Prompt `crear_manifiesto` Paso 2 adaptativo + test de wiring.
+
+Nota: T1–T3 aterrizaron en un solo commit (76826e9) porque el cambio de API de la capa
+de datos rompe a sus callers (tsc global); separarlos dejaría commits en rojo. T4 va aparte.
 
 ## Acceptance criteria
 - Claude puede proponer el texto de cada pregunta; el servidor rechaza una pregunta nueva mientras haya una `pending` sin responder.
@@ -62,4 +65,5 @@ la pregunta N+1 sin haber respondido la N. El TEXTO lo pone Claude; el ORDEN/cad
 `ask-on-risk`. Commits por tarea en rama `feat/manifiesto-entrevista-adaptativa`. Push/merge = decisión del usuario.
 
 ## Progress log
-- 2026-12-06: doc creado. Rama desde main. Próximo: T1 (RED).
+- 2026-12-06: doc creado. Rama desde main.
+- 2026-12-06: T1–T3 (core) en 76826e9 — 222 tests + tsc main/worker verdes. T4 (prompt) a continuación. Modo vivo sin cambios.

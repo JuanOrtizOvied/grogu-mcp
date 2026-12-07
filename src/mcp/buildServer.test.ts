@@ -554,6 +554,11 @@ describe('manifesto tools, prompt and instructions', () => {
     expect(content.text).toContain('entrevista_manifiesto');
     expect(content.text).toContain('mostrar_manifiesto');
     expect(content.text.toLowerCase()).toContain('una pregunta a la vez');
+    // Hybrid: Claude authors adaptive questions (siguiente_pregunta + seccion), guided by coverage.
+    expect(content.text).toContain('siguiente_pregunta');
+    expect(content.text).toContain('seccion');
+    expect(content.text.toLowerCase()).toContain('adaptativa');
+    expect(content.text.toLowerCase()).toContain('faltantes');
   });
 
   it('exposes server instructions that order portfolio before manifesto', () => {

@@ -98,11 +98,13 @@ const CREAR_MANIFIESTO_PROMPT = `Vas a ayudar a la persona a escribir su manifie
 
 Paso 1 — Contexto. Llamá a mi_portafolio para traer las cifras reales (las vas a usar en la sección "Lo que digo y lo que tengo"). Si la persona ya tiene un manifiesto guardado y solo quiere ajustarlo, saltá al Paso 4: editá el texto y previsualizá, sin repetir la entrevista.
 
-Paso 2 — Entrevista guiada, UNA pregunta a la vez (tool entrevista_manifiesto). ESTA es la regla central: NUNCA muestres más de una pregunta ni adelantes las siguientes.
-- Llamá a entrevista_manifiesto SIN "respuesta" para recibir la pregunta pendiente. Hacé EXACTAMENTE esa pregunta, en tus palabras, y PARÁ. Esperá a que la persona responda.
-- Cuando responda, volvé a llamar a entrevista_manifiesto pasando lo que dijo en "respuesta". Eso registra su respuesta y te devuelve la SIGUIENTE pregunta. Repetí.
-- El servidor controla el orden: no te entrega la próxima pregunta hasta registrar la anterior. No llames la tool dos veces seguidas sin una respuesta real de la persona en el medio.
-- Si responde corto, seguí; no insistas. Cuando la tool devuelva completo=true, ya tenés todas las respuestas (campo "respuestas").
+Paso 2 — Entrevista guiada y ADAPTATIVA, UNA pregunta a la vez (tool entrevista_manifiesto). VOS redactás cada pregunta, adaptada a esta persona y a su portafolio; el servidor controla que sea una a la vez. NUNCA muestres más de una pregunta ni adelantes las siguientes.
+- Primera pregunta: llamá a entrevista_manifiesto con "siguiente_pregunta" (la que redactaste) y "seccion" (la que alimenta). Hacé EXACTAMENTE esa pregunta y PARÁ. Esperá a que la persona responda.
+- Cada turno siguiente: llamá a entrevista_manifiesto con "respuesta" (lo que dijo a la pregunta anterior) Y "siguiente_pregunta"+"seccion" (la próxima que redactaste). Repetí.
+- El servidor GATEA: solo acepta UNA pregunta pendiente a la vez. Si mandás una pregunta nueva sin la "respuesta" de la anterior, la rechaza. Nunca llames la tool dos veces sin una respuesta real de la persona en el medio.
+- Guiate por "faltantes"/"cubiertas" que devuelve la tool: cubrí las 5 secciones (al menos una pregunta por sección) — filosofia, digo_vs_tengo, me_formo, principios, puntos_ciegos. Podés profundizar con más de una pregunta por sección si hace falta.
+- Temas sugeridos por sección (adaptá el fraseo a la persona, NO los uses literales): filosofia → su filosofía en una frase; digo_vs_tengo → cómo describiría el portafolio que cree tener (para contrastar con las cifras reales); me_formo → una experiencia o persona que marcó su forma de invertir; principios → reglas que sigue de verdad, algo que nunca haría; puntos_ciegos → qué le quita el sueño, preguntas sin resolver.
+- Si responde corto, seguí; no insistas. Cuando la tool devuelva completo=true, ya cubriste las 5 secciones y tenés el material (campo "respuestas") para redactar.
 
 Paso 3 — Cuestioná su portafolio (opcional, 2 o 3 puntos, UNA pregunta a la vez). Con las cifras de mi_portafolio, preguntá por lo que más llame la atención: contradicciones (lo que dice vs. lo que tiene), la posición más grande, concentración (activo, país, moneda), liquidez, límites, lo que más le preocupa. No es para corregir, sino para que explique sus decisiones.
 
