@@ -28,6 +28,29 @@ describe('sanitizeArgs', () => {
     expect(sanitizeArgs(null)).toBeNull();
     expect(sanitizeArgs([1, 2])).toEqual([1, 2]);
   });
+
+  it('strips confidential amounts (a, monto) from every position in a `posiciones` array', () => {
+    const out = sanitizeArgs({
+      titulo: 'Mi portafolio',
+      posiciones: [
+        { n: 'NVIDIA', c: 'Renta variable', a: 600, g: 'EEUU', liq: 'Baja' },
+        { n: 'Bono', c: 'Renta fija', monto: 400, a: 400, g: 'Perú', liq: 'Media' },
+      ],
+    });
+    expect(out).toEqual({
+      titulo: 'Mi portafolio',
+      posiciones: [
+        { n: 'NVIDIA', c: 'Renta variable', g: 'EEUU', liq: 'Baja' },
+        { n: 'Bono', c: 'Renta fija', g: 'Perú', liq: 'Media' },
+      ],
+    });
+  });
+
+  it('does not mutate the input positions', () => {
+    const input = { posiciones: [{ n: 'X', a: 10 }] };
+    sanitizeArgs(input);
+    expect(input.posiciones[0].a).toBe(10);
+  });
 });
 
 describe('logInteraction', () => {
