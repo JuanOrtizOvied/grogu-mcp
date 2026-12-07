@@ -81,3 +81,24 @@ Mostly delegated-direct writers per task (2+ non-trivial files each); parent def
   `npm run migrate:grogu`; (2) set up Auth0 (tenant, API audience, Google connection) + env + a public
   tunnel; then connect the Claude connector and confirm identity + persistence.
 - Follow-ups: wrap savePortfolio in a transaction; optionally fetch email via /userinfo or an Auth0 action.
+
+### E2E validated (2026-11-29) — real Auth0 OAuth + persistence
+Token verified live: `sub=auth0|6b0bc...`, `aud=<tunnel>/mcp`. After a real tool call, the grogu DB held
+the user, 5 interactions (buscar_producto ×3, mi_portafolio, mostrar_dashboard) and a 3-item portfolio.
+Two code fixes found during e2e: pg ESM import (0974488) and the DNS-rebinding allowedHosts (228a925).
+
+**Auth0 + Claude MCP connector recipe (DCR → third-party `tpc_` client):**
+- Settings → Advanced: Dynamic Client Registration ON (Strict); Enable Application Connections ON;
+  **Resource Parameter Compatibility Profile ON** (so Auth0 honors the RFC 8707 `resource` param).
+- Create an API whose **Identifier = the EXACT MCP resource URL** (`PUBLIC_URL/mcp`); that becomes `aud`.
+- API → Settings → **Default Permissions for third-party applications → User-delegated Access = "All"**.
+  The "Application Access Policy" ("All apps allowed") is FIRST-PARTY only; third-party clients ALWAYS
+  need an explicit permission grant.
+- Authentication → the connection (e.g. Username-Password-Authentication) → **Promote Connection to
+  Domain Level** (third-party clients can only use domain-level connections).
+- Our `.env`: `AUTH0_AUDIENCE` = that same MCP resource URL; `PUBLIC_URL` = the tunnel; `AUTH_ENABLED=true`.
+- Brittleness: with an ephemeral tunnel the `aud` is tied to the URL, so a tunnel restart means recreating
+  the API + updating `AUTH0_AUDIENCE`/`PUBLIC_URL`. A stable domain (named cloudflare tunnel) avoids this.
+- Observed Auth0 log error progression (each a distinct gate): "Service not found" → resource/API Identifier;
+  "Client tpc_... is not authorized to access resource server" → third-party default permissions;
+  "no connections enabled for the client" → promote connection to domain level → success.
