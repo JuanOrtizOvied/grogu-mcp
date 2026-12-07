@@ -113,16 +113,29 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       authInfo = { clientId: tokenToSub(token) };
     }
 
-    const server = deps.buildServer();
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    await server.connect(transport);
-    return await transport.handleRequest(
-      request,
-      mode === 'none' ? undefined : { authInfo: authInfo as any },
-    );
+    // Harden the transport boundary: tool-level failures are already caught inside
+    // the tools (they return isError results). This catch is for everything OUTSIDE
+    // request processing — building the server, connecting the transport, an
+    // unexpected transport fault — so an uncaught throw becomes a structured
+    // JSON-RPC error instead of Cloudflare's opaque "Worker threw an exception" 500.
+    try {
+      const server = deps.buildServer();
+      const transport = new WebStandardStreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+      });
+      await server.connect(transport);
+      return await transport.handleRequest(
+        request,
+        mode === 'none' ? undefined : { authInfo: authInfo as any },
+      );
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Internal error';
+      return json(
+        { jsonrpc: '2.0', error: { code: -32603, message: `Internal error: ${message}` }, id: null },
+        500,
+      );
+    }
   }
 
   return json({ error: 'not_found' }, 404);

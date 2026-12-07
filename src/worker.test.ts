@@ -106,6 +106,24 @@ describe('handleFetch', () => {
     expect(body.result.serverInfo).toBeDefined();
   });
 
+  it('POST /mcp returns a clean JSON-RPC internal error (not a raw crash) when the server fails', async () => {
+    const res = await handleFetch(
+      post(),
+      baseDeps({
+        authEnabled: false,
+        verifyToken: undefined,
+        buildServer: () => {
+          throw new Error('boom');
+        },
+      }),
+    );
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { jsonrpc: string; error: { code: number; message: string } };
+    expect(body.jsonrpc).toBe('2.0');
+    expect(body.error.code).toBe(-32603);
+    expect(body.error.message).toContain('boom');
+  });
+
   it('token mode: POST /mcp without any token -> 401', async () => {
     const res = await handleFetch(post(), tokenDeps());
     expect(res.status).toBe(401);
