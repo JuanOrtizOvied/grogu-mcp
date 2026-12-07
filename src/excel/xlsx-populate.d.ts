@@ -3,6 +3,7 @@ declare module 'xlsx-populate' {
     value(): unknown;
     value(v: unknown): Cell;
     formula(): string | undefined;
+    formula(f: string): Cell;
   }
   interface Sheet {
     cell(ref: string): Cell;
