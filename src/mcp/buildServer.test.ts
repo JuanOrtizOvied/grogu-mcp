@@ -34,6 +34,22 @@ describe('buildServer (MCP wiring)', () => {
     expect(meta?.ui?.resourceUri).toBe(DASHBOARD_UI);
   });
 
+  it('render tools carry the ChatGPT Apps SDK alias (openai/outputTemplate) and the standard key', async () => {
+    const { tools } = await client.listTools();
+    const expected: Record<string, string> = {
+      mostrar_dashboard: DASHBOARD_UI,
+      mostrar_manifiesto: MANIFESTO_UI,
+      mostrar_canon: CANON_UI,
+    };
+    for (const [name, uri] of Object.entries(expected)) {
+      const meta = tools.find((t) => t.name === name)?._meta as
+        | { ui?: { resourceUri?: string }; 'openai/outputTemplate'?: string }
+        | undefined;
+      expect(meta?.['openai/outputTemplate']).toBe(uri); // ChatGPT alias
+      expect(meta?.ui?.resourceUri).toBe(uri); // Claude / MCP Apps standard
+    }
+  });
+
   it('version_dashboard returns the current content version', async () => {
     const { tools } = await client.listTools();
     expect(tools.find((t) => t.name === 'version_dashboard')).toBeDefined();
