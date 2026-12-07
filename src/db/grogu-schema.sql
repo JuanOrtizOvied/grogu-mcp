@@ -95,11 +95,13 @@ WHERE NOT EXISTS (
 CREATE TABLE IF NOT EXISTS manifesto_interview (
   user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name       text NOT NULL DEFAULT 'default',
-  answers    jsonb NOT NULL DEFAULT '[]'::jsonb, -- [{questionId, seccion, respuesta}]
-  cursor     integer NOT NULL DEFAULT 0,          -- answers recorded = next question index
+  answers    jsonb NOT NULL DEFAULT '[]'::jsonb, -- [{seccion, pregunta, respuesta}]
+  cursor     integer NOT NULL DEFAULT 0,          -- legacy (kept in sync with answers count; unused)
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, name)
 );
+-- Hybrid interview: Claude authors the question, the server gates one pending at a time.
+ALTER TABLE manifesto_interview ADD COLUMN IF NOT EXISTS pending jsonb; -- {seccion, pregunta} | NULL
 
 CREATE INDEX IF NOT EXISTS idx_portfolio_items_portfolio ON portfolio_items(portfolio_id);
 CREATE INDEX IF NOT EXISTS idx_interactions_user ON interactions(user_id, created_at DESC);

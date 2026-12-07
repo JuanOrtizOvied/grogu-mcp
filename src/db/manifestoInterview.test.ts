@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   getInterview,
-  recordInterviewAnswer,
+  saveInterview,
   resetInterview,
-  type InterviewAnswer,
+  type InterviewTurn,
+  type PendingQuestion,
 } from './manifestoInterview.js';
 
 const queueExec = (...responses: unknown[][]) => {
@@ -12,7 +13,8 @@ const queueExec = (...responses: unknown[][]) => {
   return fn;
 };
 
-const ANSWER: InterviewAnswer = { questionId: 'q1', seccion: 'filosofia', respuesta: 'Preservar capital.' };
+const TURN: InterviewTurn = { seccion: 'filosofia', pregunta: '¿Tu filosofía?', respuesta: 'Preservar capital.' };
+const PENDING: PendingQuestion = { seccion: 'me_formo', pregunta: '¿Qué te marcó?' };
 
 describe('getInterview', () => {
   it('returns null when the user has no interview in progress', async () => {
@@ -21,17 +23,30 @@ describe('getInterview', () => {
     expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default']);
   });
 
-  it('maps the row into an interview state', async () => {
-    const answers = [ANSWER];
-    const exec = queueExec([{ answers, cursor: 1, updated_at: '2026-12-03T00:00:00Z' }]);
+  it('maps a row with answers and a pending question', async () => {
+    const exec = queueExec([{ answers: [TURN], pending: PENDING, updated_at: 't' }]);
     const state = await getInterview(exec, 'u-1');
-    expect(state).toEqual({ answers, cursor: 1, updatedAt: '2026-12-03T00:00:00Z' });
+    expect(state).toEqual({ answers: [TURN], pending: PENDING, updatedAt: 't' });
   });
 
-  it('tolerates answers stored as a json string', async () => {
-    const exec = queueExec([{ answers: JSON.stringify([ANSWER]), cursor: 1, updated_at: 't' }]);
+  it('maps a null pending column to null', async () => {
+    const exec = queueExec([{ answers: [TURN], pending: null, updated_at: 't' }]);
     const state = await getInterview(exec, 'u-1');
-    expect(state?.answers).toEqual([ANSWER]);
+    expect(state?.pending).toBeNull();
+  });
+
+  it('tolerates answers and pending stored as json strings', async () => {
+    const exec = queueExec([{ answers: JSON.stringify([TURN]), pending: JSON.stringify(PENDING), updated_at: 't' }]);
+    const state = await getInterview(exec, 'u-1');
+    expect(state?.answers).toEqual([TURN]);
+    expect(state?.pending).toEqual(PENDING);
+  });
+
+  it('tolerates legacy answers that lack a pregunta field', async () => {
+    const legacy = { questionId: 'filosofia', seccion: 'filosofia', respuesta: 'algo' };
+    const exec = queueExec([{ answers: [legacy], pending: null, updated_at: 't' }]);
+    const state = await getInterview(exec, 'u-1');
+    expect(state?.answers[0]).toEqual({ seccion: 'filosofia', pregunta: '', respuesta: 'algo' });
   });
 
   it('accepts a custom name', async () => {
@@ -45,28 +60,34 @@ describe('getInterview', () => {
   });
 });
 
-describe('recordInterviewAnswer', () => {
-  it('upserts by appending the answer and advancing the cursor', async () => {
-    const exec = queueExec([{ answers: [ANSWER], cursor: 1, updated_at: 't' }]);
-    const state = await recordInterviewAnswer(exec, 'u-1', ANSWER);
-    expect(state).toEqual({ answers: [ANSWER], cursor: 1, updatedAt: 't' });
+describe('saveInterview', () => {
+  it('upserts the whole state (answers + pending)', async () => {
+    const exec = queueExec([{ answers: [TURN], pending: PENDING, updated_at: 't' }]);
+    const state = await saveInterview(exec, 'u-1', { answers: [TURN], pending: PENDING });
+    expect(state).toEqual({ answers: [TURN], pending: PENDING, updatedAt: 't' });
     const sql = exec.mock.calls[0][0] as string;
     expect(sql).toContain('INSERT INTO manifesto_interview');
     expect(sql).toContain('ON CONFLICT');
-    // The append must concatenate the existing jsonb array with the new one.
-    expect(sql).toContain('||');
-    // The new answer is passed as a one-element json array.
-    expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default', JSON.stringify([ANSWER])]);
+    expect(sql).toContain('pending');
+    expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default', JSON.stringify([TURN]), JSON.stringify(PENDING)]);
+  });
+
+  it('passes SQL NULL (not the string "null") when pending is null', async () => {
+    const exec = queueExec([{ answers: [TURN], pending: null, updated_at: 't' }]);
+    await saveInterview(exec, 'u-1', { answers: [TURN], pending: null });
+    expect(exec.mock.calls[0][1][3]).toBeNull();
   });
 
   it('accepts a custom name', async () => {
-    const exec = queueExec([{ answers: [ANSWER], cursor: 1, updated_at: 't' }]);
-    await recordInterviewAnswer(exec, 'u-1', ANSWER, 'alt');
+    const exec = queueExec([{ answers: [], pending: null, updated_at: 't' }]);
+    await saveInterview(exec, 'u-1', { answers: [], pending: null }, 'alt');
     expect(exec.mock.calls[0][1][1]).toBe('alt');
   });
 
   it('throws on empty userId', async () => {
-    await expect(recordInterviewAnswer(queueExec(), '', ANSWER)).rejects.toThrow('userId es obligatorio');
+    await expect(saveInterview(queueExec(), '', { answers: [], pending: null })).rejects.toThrow(
+      'userId es obligatorio',
+    );
   });
 });
 

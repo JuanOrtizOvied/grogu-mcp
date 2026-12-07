@@ -27,7 +27,7 @@ import {
   getManifestoVersion,
   restoreManifestoVersion,
 } from './db/manifestos.js';
-import { getInterview, recordInterviewAnswer, resetInterview } from './db/manifestoInterview.js';
+import { getInterview, saveInterview, resetInterview } from './db/manifestoInterview.js';
 import { isValidToken, tokenToSub } from './auth/tokenAuth.js';
 
 /** How the /mcp endpoint authenticates. */
@@ -179,7 +179,7 @@ export default {
           getManifestoVersion: (u, v) => getManifestoVersion(grogu.executor, u, 'default', v),
           restoreManifesto: (u, v) => restoreManifestoVersion(grogu.executor, u, 'default', v),
           getInterview: (u) => getInterview(grogu.executor, u),
-          recordInterviewAnswer: (u, a) => recordInterviewAnswer(grogu.executor, u, a),
+          saveInterview: (u, s) => saveInterview(grogu.executor, u, s),
           resetInterview: (u) => resetInterview(grogu.executor, u),
         },
       });

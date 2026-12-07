@@ -2,57 +2,78 @@ import type { QueryExecutor } from './pool.js';
 import type { ManifestoSections } from './manifestos.js';
 
 // ---------------------------------------------------------------------------
-// Manifesto interview state (tool-driven, one question at a time).
-// The guided manifesto asks ONE question per turn. To make that a hard rule
-// instead of a soft prompt, the progress (answers + cursor) is persisted here:
-// the next question can only be handed out after the previous answer is
-// recorded, so the server — not the model — gates the cadence.
+// Manifesto interview state (hybrid: adaptive questions + server gate).
+// Claude AUTHORS each question (adapted to the person), but the server gates the
+// cadence: there can be only ONE pending question at a time, so the next question
+// cannot be registered until the previous one is answered. The question text is
+// Claude's; the order/one-at-a-time rule is the server's.
 // ---------------------------------------------------------------------------
 
-/** A single answer captured during the interview. */
-export interface InterviewAnswer {
-  /** Stable question id from the guide script. */
-  questionId: string;
-  /** Section this answer feeds. */
+/** A completed interview turn: the question asked and the person's answer. */
+export interface InterviewTurn {
   seccion: keyof ManifestoSections;
-  /** The user's answer (free text). */
+  pregunta: string;
   respuesta: string;
+}
+
+/** A question that has been asked and is awaiting an answer. */
+export interface PendingQuestion {
+  seccion: keyof ManifestoSections;
+  pregunta: string;
 }
 
 /** The persisted interview progress for a user. */
 export interface InterviewState {
-  answers: InterviewAnswer[];
-  /** Number of answers recorded = index of the next unanswered question. */
-  cursor: number;
+  answers: InterviewTurn[];
+  pending: PendingQuestion | null;
   updatedAt: string;
 }
 
-const SELECT_SQL = `SELECT answers, cursor, updated_at FROM manifesto_interview
+const SELECT_SQL = `SELECT answers, pending, updated_at FROM manifesto_interview
 WHERE user_id = $1 AND name = $2`;
 
-// Append the new answer (a one-element json array) to the existing array and
-// recompute the cursor from the resulting length. Upsert keeps it idempotent
-// per (user, name).
-const RECORD_SQL = `INSERT INTO manifesto_interview (user_id, name, answers, cursor)
-VALUES ($1, $2, $3::jsonb, jsonb_array_length($3::jsonb))
+// Upsert the whole state. `cursor` (legacy column, NOT NULL) is kept in sync with
+// the answers count so we never violate the constraint, though it is unused now.
+const SAVE_SQL = `INSERT INTO manifesto_interview (user_id, name, answers, pending, cursor)
+VALUES ($1, $2, $3::jsonb, $4::jsonb, jsonb_array_length($3::jsonb))
 ON CONFLICT (user_id, name) DO UPDATE
-  SET answers = manifesto_interview.answers || EXCLUDED.answers,
-      cursor  = jsonb_array_length(manifesto_interview.answers || EXCLUDED.answers),
+  SET answers = EXCLUDED.answers,
+      pending = EXCLUDED.pending,
+      cursor  = jsonb_array_length(EXCLUDED.answers),
       updated_at = now()
-RETURNING answers, cursor, updated_at`;
+RETURNING answers, pending, updated_at`;
 
 const DELETE_SQL = `DELETE FROM manifesto_interview WHERE user_id = $1 AND name = $2`;
 
-/** jsonb comes back as an array, but tolerate a json string too. */
-function parseAnswers(raw: unknown): InterviewAnswer[] {
-  const arr = typeof raw === 'string' ? JSON.parse(raw) : (raw ?? []);
-  return Array.isArray(arr) ? (arr as InterviewAnswer[]) : [];
+function parseJson(raw: unknown): unknown {
+  if (raw == null) return null;
+  return typeof raw === 'string' ? JSON.parse(raw) : raw;
+}
+
+/** jsonb array of turns; tolerant of legacy rows that used `questionId` and no `pregunta`. */
+function parseAnswers(raw: unknown): InterviewTurn[] {
+  const arr = parseJson(raw);
+  if (!Array.isArray(arr)) return [];
+  return arr.map((a) => {
+    const o = (a ?? {}) as Record<string, unknown>;
+    return {
+      seccion: o.seccion as keyof ManifestoSections,
+      pregunta: typeof o.pregunta === 'string' ? o.pregunta : '',
+      respuesta: typeof o.respuesta === 'string' ? o.respuesta : '',
+    };
+  });
+}
+
+function parsePending(raw: unknown): PendingQuestion | null {
+  const o = parseJson(raw) as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object' || typeof o.pregunta !== 'string') return null;
+  return { seccion: o.seccion as keyof ManifestoSections, pregunta: o.pregunta };
 }
 
 function mapState(row: Record<string, unknown>): InterviewState {
   return {
     answers: parseAnswers(row.answers),
-    cursor: Number(row.cursor),
+    pending: parsePending(row.pending),
     updatedAt: row.updated_at as string,
   };
 }
@@ -69,15 +90,16 @@ export async function getInterview(
   return mapState(rows[0]);
 }
 
-/** Record one answer (append + advance the cursor) and return the new state. */
-export async function recordInterviewAnswer(
+/** Upsert the whole interview state (answers + pending) and return it. */
+export async function saveInterview(
   exec: QueryExecutor,
   userId: string,
-  answer: InterviewAnswer,
+  state: { answers: InterviewTurn[]; pending: PendingQuestion | null },
   name = 'default',
 ): Promise<InterviewState> {
   if (!userId?.trim()) throw new Error('userId es obligatorio');
-  const { rows } = await exec(RECORD_SQL, [userId, name, JSON.stringify([answer])]);
+  const pending = state.pending === null ? null : JSON.stringify(state.pending);
+  const { rows } = await exec(SAVE_SQL, [userId, name, JSON.stringify(state.answers), pending]);
   return mapState(rows[0]);
 }
 
