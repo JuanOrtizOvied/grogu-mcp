@@ -129,6 +129,14 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
     // request processing — building the server, connecting the transport, an
     // unexpected transport fault — so an uncaught throw becomes a structured
     // JSON-RPC error instead of Cloudflare's opaque "Worker threw an exception" 500.
+    // The MCP StreamableHTTP transport rejects a POST with 406 unless its Accept header
+    // lists BOTH application/json and text/event-stream — even `Accept: */*` or a missing
+    // header fails. Some hosts (ChatGPT) send a simpler Accept, so normalize it to what the
+    // transport requires. Harmless for clients (Claude) that already send both.
+    const headers = new Headers(request.headers);
+    headers.set('accept', 'application/json, text/event-stream');
+    const mcpRequest = new Request(request, { headers });
+
     try {
       const server = deps.buildServer();
       const transport = new WebStandardStreamableHTTPServerTransport({
@@ -137,7 +145,7 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       });
       await server.connect(transport);
       return await transport.handleRequest(
-        request,
+        mcpRequest,
         mode === 'none' ? undefined : { authInfo: authInfo as any },
       );
     } catch (e) {

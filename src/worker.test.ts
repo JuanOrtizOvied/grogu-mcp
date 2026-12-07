@@ -158,4 +158,23 @@ describe('handleFetch', () => {
     const res = await handleFetch(postUrl(`${PUBLIC_URL}/mcp/short`), tokenDeps());
     expect(res.status).toBe(401);
   });
+
+  it('normalizes a client Accept header the SDK would otherwise 406 (e.g. ChatGPT sends application/json only)', async () => {
+    const res = await handleFetch(
+      postUrl(`${PUBLIC_URL}/mcp/${GOOD_TOKEN}`, { Accept: 'application/json' }),
+      tokenDeps(),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it('normalizes a missing Accept header to what the transport requires', async () => {
+    // Build a request with no Accept at all.
+    const req = new Request(`${PUBLIC_URL}/mcp/${GOOD_TOKEN}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: initBody,
+    });
+    const res = await handleFetch(req, tokenDeps());
+    expect(res.status).toBe(200);
+  });
 });
