@@ -18,8 +18,17 @@ sheets (e.g. 'Cash y Equivalentes'!D6, 'Inversiones Directas'!D15). In a
 single-sheet download those become #REF — the very thing the user just removed.
 
 ## Tasks
-- [ ] T1 — replace plantilla.xlsx with portafolio-foro-v071226.xlsx + regen bundle + verify fill tests. (1 commit)
-- [ ] T2 — geographic formulas (D102/D103 and the 105-108 block), standalone-safe. APPROACH PENDING a user decision (same-sheet formulas vs MCP-computed from positions' geography), because the reference's formulas are cross-sheet and cannot be reproduced standalone.
+- [x] T1 — replace plantilla.xlsx with portafolio-foro-v071226.xlsx + regen bundle + verify fill tests. (commit ceeb508)
+- [x] T2 — geographic formulas (D102/D103/D107/D108), standalone same-sheet. (commit pending)
+
+## Decision (user)
+Same-sheet formulas based on the leaf % rows (not MCP-computed values). Written
+in generate.ts (not baked into the binary template) so they are reviewable,
+tested, and survive future template swaps. Convention: cash (D89)->Perú,
+mercados privados (D28..D38)->Extranjero; every leaf appears once -> sums 100%.
+D8 (empresas) stays a blank input; D107/D108 = D102*D9 / D103*D9 (empresas-direct
+term dropped — needs source sheets, is 0 standalone). Geo cells already carry the
+% number format in the template.
 
 ## Checks
 - `npm test`, `tsc -p tsconfig.json`, `tsc -p tsconfig.worker.json`. Bundle regen via `npm run assets`.

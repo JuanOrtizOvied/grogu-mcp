@@ -40,6 +40,18 @@ describe('generarExcel', () => {
     expect(v === undefined || v === null).toBe(true);
   });
 
+  it('adds same-sheet geographic formulas (Perú / Extranjero / incluye empresas)', async () => {
+    const wb = await XlsxPopulate.fromDataAsync(await generarExcel(sample));
+    const ws = wb.sheet('Sheet1');
+    const f = (addr: string) => ws.cell(addr).formula()?.replace(/^=/, '');
+    expect(f('D102')).toBe('D17+D18+D19+D45+D48+D51+D63+D70+D89');
+    expect(f('D103')).toBe(
+      'D21+D28+D30+D32+D34+D36+D38+D46+D49+D52+D59+D60+D61+D62+D65+D66+D67+D68+D69+D77+D78+D79+D81+D82',
+    );
+    expect(f('D107')).toBe('D102*D9');
+    expect(f('D108')).toBe('D103*D9');
+  });
+
   it('base64 variant decodes to a valid workbook', async () => {
     const b64 = await generarExcelBase64(sample);
     const wb = await XlsxPopulate.fromDataAsync(Buffer.from(b64, 'base64'));
