@@ -28,7 +28,12 @@ and `sanitizeArgs`. NOT raw SQL — so the transformation is unit-tested.
   userContext.ts and reuse it in mapPositionsToItems + the migration.
 
 ## Tasks
-- [ ] T1 — relativeWeight extraction + purgeMontos.ts (3 fns) + runner + npm script + tests. (1 commit)
+- [x] T1 — relativeWeight extraction + purgeMontos.ts (3 fns) + runner + npm script + tests. (commit pending)
+
+## Verification
+- 251 tests green (5 new in purgeMontos.test.ts, fake-exec); tsc main+worker clean.
+- Not run against prod (user's action): `npm run purge:montos` with GROGU_DATABASE_URL.
+  Recommend backing up / running on a copy first; it is idempotent and atomic.
 
 ## Checks
 - `npm test` (fake-exec unit tests), `tsc -p tsconfig.json`, `tsc -p tsconfig.worker.json`.

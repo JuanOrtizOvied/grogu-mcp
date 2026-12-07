@@ -12,6 +12,7 @@
     "assets": "node scripts/bundle-assets.mjs",
     "preview": "tsx src/ui/preview.ts",
     "migrate:grogu": "tsx src/db/migrate-grogu.ts",
+    "purge:montos": "tsx src/db/purge-montos.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "cf-typegen": "wrangler types",

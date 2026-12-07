@@ -35,6 +35,16 @@ export interface AuthExtra {
 }
 
 /**
+ * A position's relative weight (%) within its portfolio. Single source of truth
+ * for the `peso` we persist instead of the confidential amount. Returns 0 when
+ * the total is 0 or the amount is not a positive finite number.
+ */
+export function relativeWeight(a: unknown, total: number): number {
+  if (!(total > 0) || !(typeof a === 'number' && Number.isFinite(a) && a > 0)) return 0;
+  return Math.round((a / total) * 100 * 10000) / 10000;
+}
+
+/**
  * Map dashboard positions to persistable portfolio items.
  *
  * CONFIDENTIALITY: the amount (`a`, USD) is NEVER persisted — not as the `monto`
@@ -50,10 +60,6 @@ export function mapPositionsToItems(
     (s, p) => s + (typeof p.a === 'number' && Number.isFinite(p.a) && p.a > 0 ? p.a : 0),
     0,
   );
-  const peso = (a: number): number => {
-    if (!(total > 0) || !(typeof a === 'number' && Number.isFinite(a) && a > 0)) return 0;
-    return Math.round((a / total) * 100 * 10000) / 10000;
-  };
   return posiciones.map((p) => {
     // Drop the amount; keep every other position field; add the relative weight.
     const { a: _a, ...sinMonto } = p as Record<string, unknown> & { a?: number };
@@ -63,7 +69,7 @@ export function mapPositionsToItems(
       monto: null,
       moneda: 'USD',
       custodio: p.cust ?? null,
-      metadata: { ...sinMonto, peso: peso(p.a) },
+      metadata: { ...sinMonto, peso: relativeWeight(p.a, total) },
     };
   });
 }
