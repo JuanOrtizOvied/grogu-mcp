@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { sanitizeArgs, logInteraction } from './interactions.js';
+import { sanitizeArgs, logInteraction, listInteractionsByUser } from './interactions.js';
 
 describe('sanitizeArgs', () => {
   it('redacts secret-looking keys at top level and one nested level', () => {
@@ -69,5 +69,30 @@ describe('logInteraction', () => {
 
   it('throws on empty tool', async () => {
     await expect(logInteraction(vi.fn(), { userId: null, tool: ' ' })).rejects.toThrow('tool es obligatorio');
+  });
+});
+
+describe('listInteractionsByUser', () => {
+  it('returns the user rows newest-first with a bounded limit', async () => {
+    const calls: unknown[][] = [];
+    const exec = async (sql: string, params: unknown[]) => {
+      calls.push([sql, params]);
+      return {
+        rows: [
+          { id: 2, tool: 'consultar_canon', args: { q: 'x' }, created_at: '2026-03-02' },
+          { id: 1, tool: 'buscar_producto', args: { nombre: 'AAPL' }, created_at: '2026-03-01' },
+        ],
+      };
+    };
+    const out = await listInteractionsByUser(exec, 'u1', 50);
+    expect(calls[0][0]).toMatch(/ORDER BY created_at DESC LIMIT/i);
+    expect(calls[0][1]).toEqual(['u1', 50]);
+    expect(out[0]).toMatchObject({ id: '2', tool: 'consultar_canon' });
+    expect(out).toHaveLength(2);
+  });
+
+  it('requires a userId', async () => {
+    const exec = async () => ({ rows: [] });
+    await expect(listInteractionsByUser(exec, '')).rejects.toThrow();
   });
 });

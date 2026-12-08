@@ -34,6 +34,15 @@ email · empresa (null) · activo bool default true · notas (null) · created_a
 - [x] T2 — /admin route in worker.ts: ADMIN_SECRET gate (login → cookie) + UI (form+list+deactivate) + endpoints + tests. (1 commit)
 - [x] T3 — enforcement behind TOKEN_REQUIRE_REGISTERED + identity enrichment + tests; DEPLOY.md notes. (1 commit)
 
+### Investor console (user asked to view everything collected per investor from Claude.ai)
+An investor = a `users` row (oauth_sub = tok_<hash> = access_tokens.subject). Per investor
+we can show: registered identity (access_tokens), portfolio (productos, clasificación,
+custodio, PONDERACIÓN % — NEVER montos, which are not stored), interactions (every MCP tool
+call incl. canon queries, args already sanitized), manifesto + versions, interview progress.
+CONFIDENTIALITY: no montos anywhere — the DB does not hold them.
+- [x] T4 — read side: src/db/investors.ts `listInvestors` (users LEFT JOIN access_tokens) + `listInteractionsByUser` in interactions.ts + tests. (1 commit)
+- [ ] T5 — console UI in adminRoutes: GET /admin/investors (list) + GET /admin/investors/<userId> (detail: identity, portfolio %, interactions, manifesto+versions, interview) + worker wiring + tests. (1 commit)
+
 ## Checks
 - `npm test`, `tsc -p tsconfig.json`, `tsc -p tsconfig.worker.json`. Schema via `npm run migrate:grogu` (user).
 
