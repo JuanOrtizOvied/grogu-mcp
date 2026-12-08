@@ -102,7 +102,16 @@ it. The raw token is shown once and never stored (only its `tok_<hash>` subject)
   ```
   Without `ADMIN_SECRET`, `/admin` returns 404/503 (disabled). Rotate by running
   `wrangler secret put ADMIN_SECRET` again; it invalidates existing admin sessions.
-- **Create the table**: `npm run migrate:grogu` (idempotent; adds `access_tokens`).
+- **Create the table**: `npm run migrate:grogu` (idempotent; adds `access_tokens` + `token_enc`).
+- **Copy a token's URL later** (optional): set an encryption key so the admin list can
+  copy the full `/mcp/<token>` URL for each access, not only at creation.
+  ```bash
+  npx wrangler secret put TOKEN_ENC_KEY
+  ```
+  Tokens are then stored AES-256-GCM-encrypted (the key lives only in the Worker, never
+  in the DB, so a DB dump alone cannot reveal them). Without `TOKEN_ENC_KEY`, tokens stay
+  hash-only and the list shows "no recuperable" — recover a lost URL by re-issuing.
+  Rotating the key makes older tokens undecryptable (re-issue those).
 - **Use it**: open `https://grogu-mcp.<subdomain>.workers.dev/admin`, log in with the
   secret, fill the form → it shows the connector URL once (`/mcp/<token>` path form,
   which also works on ChatGPT). Copy and send it over a secure channel. Deactivate a

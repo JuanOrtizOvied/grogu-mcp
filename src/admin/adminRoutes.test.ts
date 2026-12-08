@@ -116,6 +116,52 @@ describe('handleAdmin', () => {
     });
   });
 
+  it('shows a copy-URL button with the full connector URL for a recoverable active token', async () => {
+    const { deps } = fakeDeps({
+      decryptToken: (enc) => (enc === 'ENC' ? 'raw-token-xyz' : null),
+      listAccessTokens: async () => [
+        {
+          subject: 'tok_a',
+          nombre: 'Juan',
+          apellidos: 'Pérez',
+          email: 'j@x.io',
+          empresa: null,
+          notas: null,
+          activo: true,
+          token_enc: 'ENC',
+        },
+      ],
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(new Request('https://x/admin', { headers: { Cookie: cookie } }), deps);
+    const body = await res.text();
+    expect(body).toContain(`${PUBLIC_URL}/mcp/raw-token-xyz`);
+    expect(body).toContain('class="copy"');
+  });
+
+  it('does not leak a URL when there is no decrypt key', async () => {
+    const { deps } = fakeDeps({
+      decryptToken: undefined,
+      listAccessTokens: async () => [
+        {
+          subject: 'tok_a',
+          nombre: 'Juan',
+          apellidos: 'Pérez',
+          email: 'j@x.io',
+          empresa: null,
+          notas: null,
+          activo: true,
+          token_enc: 'ENC',
+        },
+      ],
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(new Request('https://x/admin', { headers: { Cookie: cookie } }), deps);
+    const body = await res.text();
+    expect(body).toContain('no recuperable');
+    expect(body).not.toContain('/mcp/');
+  });
+
   it('rejects creation with missing required fields (400, nothing stored)', async () => {
     const { deps, state } = fakeDeps();
     const cookie = await login(deps);
