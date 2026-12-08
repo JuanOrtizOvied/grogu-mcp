@@ -178,3 +178,27 @@ describe('handleFetch', () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe('admin route separation from /mcp', () => {
+  it('404s /admin when the admin UI is not wired', async () => {
+    const res = await handleFetch(new Request(`${PUBLIC_URL}/admin`), baseDeps());
+    expect(res.status).toBe(404);
+  });
+
+  it('delegates /admin to the admin handler when wired (HTML, never MCP)', async () => {
+    const res = await handleFetch(
+      new Request(`${PUBLIC_URL}/admin`),
+      baseDeps({
+        admin: {
+          adminSecret: 'secret',
+          publicUrl: PUBLIC_URL,
+          registerAccessToken: async () => 'tok_x',
+          listAccessTokens: async () => [],
+          deactivateAccessToken: async () => {},
+        },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('text/html');
+  });
+});

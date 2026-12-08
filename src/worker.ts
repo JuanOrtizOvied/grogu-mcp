@@ -29,6 +29,8 @@ import {
 } from './db/manifestos.js';
 import { getInterview, saveInterview, resetInterview } from './db/manifestoInterview.js';
 import { isValidToken, tokenToSub } from './auth/tokenAuth.js';
+import { handleAdmin, type AdminDeps } from './admin/adminRoutes.js';
+import { registerAccessToken, listAccessTokens, deactivateAccessToken } from './db/accessTokens.js';
 
 /** How the /mcp endpoint authenticates. */
 export type AuthMode = 'oauth' | 'token' | 'none';
@@ -41,6 +43,8 @@ export interface FetchDeps {
   issuer?: string;
   buildServer: () => McpServer;
   verifyToken?: (token: string) => Promise<unknown>;
+  /** Admin token-provisioning UI (/admin). When absent, /admin is 404 (not wired). */
+  admin?: AdminDeps;
 }
 
 const METADATA_PATH = '/.well-known/oauth-protected-resource';
@@ -62,6 +66,13 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       resource: `${deps.publicUrl}/mcp`,
       authorization_servers: deps.issuer ? [deps.issuer] : [],
     });
+  }
+
+  // ADMIN-ONLY token provisioning, on a route fully separate from /mcp. Claude and
+  // ChatGPT only speak MCP over /mcp, so they never reach this. 404 when not wired.
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    if (!deps.admin) return json({ error: 'not_found' }, 404);
+    return handleAdmin(request, deps.admin);
   }
 
   // Accept the MCP endpoint as /mcp or /mcp/<token>. The path form carries the account
@@ -175,6 +186,10 @@ export interface Env {
   AUTH0_ISSUER: string;
   AUTH0_AUDIENCE: string;
   OPENAI_API_KEY: string;
+  /** Shared secret for the /admin UI (via `wrangler secret`). Absent → /admin disabled. */
+  ADMIN_SECRET?: string;
+  /** '1'/'true' → reject tokens not pre-registered in access_tokens. Default off. */
+  TOKEN_REQUIRE_REGISTERED?: string;
 }
 
 export default {
@@ -220,6 +235,16 @@ export default {
       ? createAuth0Verifier({ issuer: env.AUTH0_ISSUER, audience: env.AUTH0_AUDIENCE })
       : undefined;
 
+    const admin: AdminDeps | undefined = env.ADMIN_SECRET
+      ? {
+          adminSecret: env.ADMIN_SECRET,
+          publicUrl,
+          registerAccessToken: (raw, id) => registerAccessToken(grogu.executor, raw, id),
+          listAccessTokens: () => listAccessTokens(grogu.executor),
+          deactivateAccessToken: (s) => deactivateAccessToken(grogu.executor, s),
+        }
+      : undefined;
+
     try {
       return await handleFetch(request, {
         authEnabled,
@@ -228,6 +253,7 @@ export default {
         issuer: authMode === 'oauth' ? env.AUTH0_ISSUER : undefined,
         buildServer: buildWired,
         verifyToken: verifier ? (t) => verifier.verifyAccessToken(t) : undefined,
+        admin,
       });
     } finally {
       ctx.waitUntil(

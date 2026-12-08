@@ -1,0 +1,165 @@
+import { describe, it, expect } from 'vitest';
+import { handleAdmin, type AdminDeps } from './adminRoutes.js';
+import type { AccessTokenRow } from '../db/accessTokens.js';
+
+const SECRET = 'the-admin-secret-value';
+const PUBLIC_URL = 'https://grogu.example.workers.dev';
+const GENERATED = 'generated-token-1234567890-abcdef';
+
+function fakeDeps(over: Partial<AdminDeps> = {}) {
+  const state = {
+    list: [] as AccessTokenRow[],
+    registered: [] as Array<{ raw: string; id: unknown }>,
+    deactivated: [] as string[],
+  };
+  const deps: AdminDeps = {
+    adminSecret: SECRET,
+    publicUrl: PUBLIC_URL,
+    generateToken: () => GENERATED,
+    registerAccessToken: async (raw, id) => {
+      const subject = 'tok_' + raw.slice(0, 8);
+      state.registered.push({ raw, id });
+      state.list.push({ subject, ...id, empresa: id.empresa ?? null, notas: id.notas ?? null, activo: true });
+      return subject;
+    },
+    listAccessTokens: async () => state.list,
+    deactivateAccessToken: async (s) => {
+      state.deactivated.push(s);
+    },
+    ...over,
+  };
+  return { deps, state };
+}
+
+const form = (url: string, fields: Record<string, string>) =>
+  new Request(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields).toString(),
+  });
+
+async function login(deps: AdminDeps, secret = SECRET): Promise<string> {
+  const res = await handleAdmin(form('https://x/admin/login', { secret }), deps);
+  const setCookie = res.headers.get('Set-Cookie') ?? '';
+  return setCookie.split(';')[0]; // "grogu_admin=<value>"
+}
+
+describe('handleAdmin', () => {
+  it('returns 503 when no admin secret is configured', async () => {
+    const { deps } = fakeDeps({ adminSecret: undefined });
+    const res = await handleAdmin(new Request('https://x/admin'), deps);
+    expect(res.status).toBe(503);
+  });
+
+  it('serves the login page (not the admin form) when unauthenticated', async () => {
+    const { deps } = fakeDeps();
+    const res = await handleAdmin(new Request('https://x/admin'), deps);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('/admin/login');
+    expect(body).not.toContain('/admin/tokens');
+  });
+
+  it('rejects a wrong secret with 401 and no cookie', async () => {
+    const { deps } = fakeDeps();
+    const res = await handleAdmin(form('https://x/admin/login', { secret: 'nope' }), deps);
+    expect(res.status).toBe(401);
+    expect(res.headers.get('Set-Cookie')).toBeNull();
+  });
+
+  it('sets an httpOnly Secure cookie on correct login', async () => {
+    const { deps } = fakeDeps();
+    const res = await handleAdmin(form('https://x/admin/login', { secret: SECRET }), deps);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('Location')).toBe('/admin');
+    const cookie = res.headers.get('Set-Cookie') ?? '';
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/Secure/i);
+    expect(cookie).toMatch(/SameSite=Strict/i);
+  });
+
+  it('shows the admin page with the create form once authenticated', async () => {
+    const { deps } = fakeDeps();
+    const cookie = await login(deps);
+    const res = await handleAdmin(new Request('https://x/admin', { headers: { Cookie: cookie } }), deps);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('/admin/tokens');
+  });
+
+  it('refuses to create a token without a valid cookie (401)', async () => {
+    const { deps, state } = fakeDeps();
+    const res = await handleAdmin(
+      form('https://x/admin/tokens', { nombre: 'Juan', apellidos: 'Pérez', email: 'j@x.io' }),
+      deps,
+    );
+    expect(res.status).toBe(401);
+    expect(state.registered).toHaveLength(0);
+  });
+
+  it('creates a token and shows the connector URL once', async () => {
+    const { deps, state } = fakeDeps();
+    const cookie = await login(deps);
+    const req = new Request('https://x/admin/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+      body: new URLSearchParams({ nombre: 'Juan', apellidos: 'Pérez', email: 'j@x.io', empresa: 'SABBI' }).toString(),
+    });
+    const res = await handleAdmin(req, deps);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain(`${PUBLIC_URL}/mcp/${GENERATED}`);
+    expect(state.registered).toHaveLength(1);
+    expect(state.registered[0]).toMatchObject({
+      raw: GENERATED,
+      id: { nombre: 'Juan', apellidos: 'Pérez', email: 'j@x.io', empresa: 'SABBI' },
+    });
+  });
+
+  it('rejects creation with missing required fields (400, nothing stored)', async () => {
+    const { deps, state } = fakeDeps();
+    const cookie = await login(deps);
+    const req = new Request('https://x/admin/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+      body: new URLSearchParams({ nombre: 'Juan', apellidos: '', email: '' }).toString(),
+    });
+    const res = await handleAdmin(req, deps);
+    expect(res.status).toBe(400);
+    expect(state.registered).toHaveLength(0);
+  });
+
+  it('deactivates a token and redirects', async () => {
+    const { deps, state } = fakeDeps();
+    const cookie = await login(deps);
+    const req = new Request('https://x/admin/tokens/deactivate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+      body: new URLSearchParams({ subject: 'tok_abc' }).toString(),
+    });
+    const res = await handleAdmin(req, deps);
+    expect(res.status).toBe(303);
+    expect(state.deactivated).toEqual(['tok_abc']);
+  });
+
+  it('escapes identity values in the listing (no HTML injection)', async () => {
+    const { deps } = fakeDeps({
+      listAccessTokens: async () => [
+        {
+          subject: 'tok_x',
+          nombre: '<script>alert(1)</script>',
+          apellidos: 'X',
+          email: 'x@x.io',
+          empresa: null,
+          notas: null,
+          activo: true,
+        },
+      ],
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(new Request('https://x/admin', { headers: { Cookie: cookie } }), deps);
+    const body = await res.text();
+    expect(body).not.toContain('<script>alert(1)</script>');
+    expect(body).toContain('&lt;script&gt;');
+  });
+});
