@@ -38,6 +38,7 @@ import {
 } from './db/accessTokens.js';
 import { listInvestors, getInvestor } from './db/investors.js';
 import { loadInvestorDetail } from './admin/investorData.js';
+import { encryptToken, decryptToken } from './admin/tokenCrypto.js';
 
 /** How the /mcp endpoint authenticates. */
 export type AuthMode = 'oauth' | 'token' | 'none';
@@ -217,6 +218,8 @@ export interface Env {
   ADMIN_SECRET?: string;
   /** '1'/'true' → reject tokens not pre-registered in access_tokens. Default off. */
   TOKEN_REQUIRE_REGISTERED?: string;
+  /** Secret key to encrypt tokens at rest so /admin can copy their URL. Absent → tokens stay hash-only (no copy). */
+  TOKEN_ENC_KEY?: string;
 }
 
 export default {
@@ -262,11 +265,14 @@ export default {
       ? createAuth0Verifier({ issuer: env.AUTH0_ISSUER, audience: env.AUTH0_AUDIENCE })
       : undefined;
 
+    const encKey = env.TOKEN_ENC_KEY;
     const admin: AdminDeps | undefined = env.ADMIN_SECRET
       ? {
           adminSecret: env.ADMIN_SECRET,
           publicUrl,
-          registerAccessToken: (raw, id) => registerAccessToken(grogu.executor, raw, id),
+          registerAccessToken: (raw, id) =>
+            registerAccessToken(grogu.executor, raw, id, encKey ? encryptToken(raw, encKey) : null),
+          decryptToken: encKey ? (enc) => decryptToken(enc, encKey) : undefined,
           listAccessTokens: () => listAccessTokens(grogu.executor),
           deactivateAccessToken: (s) => deactivateAccessToken(grogu.executor, s),
           listInvestors: () => listInvestors(grogu.executor),

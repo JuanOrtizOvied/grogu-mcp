@@ -26,7 +26,7 @@ existing row's URL cannot be rebuilt. User chose: **store the token ENCRYPTED at
 
 ## Tasks
 - [x] T1 — tokenCrypto.ts (AES-256-GCM) + tests; access_tokens.token_enc column; registerAccessToken + AccessTokenRow store/return token_enc + tests. (1 commit)
-- [ ] T2 — admin list "Copiar URL" per active recoverable row + creation copy button + worker wiring (encrypt/decrypt, TOKEN_ENC_KEY) + tests; DEPLOY.md note. (1 commit)
+- [x] T2 — admin list "Copiar URL" per active recoverable row + creation copy button + worker wiring (encrypt/decrypt, TOKEN_ENC_KEY) + tests; DEPLOY.md note. (1 commit)
 
 ## Checks
 - `npm test`, `tsc -p tsconfig.json`, `tsc -p tsconfig.worker.json`. Column via `npm run migrate:grogu`.

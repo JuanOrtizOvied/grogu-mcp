@@ -22,6 +22,8 @@ export interface AdminDeps {
   /** Investor console (read-only). Absent → the console links/pages are hidden/404. */
   listInvestors?: () => Promise<InvestorSummary[]>;
   getInvestor?: (userId: string) => Promise<InvestorDetail | null>;
+  /** Decrypt a stored token blob to its raw token (for "copy URL"); null if unrecoverable. Absent → no per-row copy. */
+  decryptToken?: (enc: string | null) => string | null;
   /** Injectable for tests; defaults to a random UUID. */
   generateToken?: () => string;
 }
@@ -104,22 +106,49 @@ ${error ? `<div class="banner err">${esc(error)}</div>` : ''}
 </form>`;
 }
 
-function adminPage(
-  tokens: AccessTokenRow[],
-  notice?: { createdUrl?: string; createdFor?: string; error?: string },
-): string {
-  const created = notice?.createdUrl
+interface AdminPageCtx {
+  publicUrl: string;
+  decryptToken?: (enc: string | null) => string | null;
+  createdUrl?: string;
+  createdFor?: string;
+  error?: string;
+}
+
+const COPY_SCRIPT = `<script>
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('button.copy');
+  if (!b) return;
+  navigator.clipboard.writeText(b.getAttribute('data-url')).then(function () {
+    var prev = b.textContent; b.textContent = '¡Copiado!';
+    setTimeout(function () { b.textContent = prev; }, 1500);
+  });
+});
+</script>`;
+
+function copyButton(url: string): string {
+  return `<button type="button" class="copy" data-url="${esc(url)}">Copiar URL</button>`;
+}
+
+/** The connector URL for a row, or null when the token is not recoverable. */
+function rowUrl(ctx: AdminPageCtx, t: AccessTokenRow): string | null {
+  if (!t.activo || !ctx.decryptToken || !t.token_enc) return null;
+  const raw = ctx.decryptToken(t.token_enc);
+  return raw ? `${ctx.publicUrl}/mcp/${encodeURIComponent(raw)}` : null;
+}
+
+function adminPage(tokens: AccessTokenRow[], ctx: AdminPageCtx): string {
+  const created = ctx.createdUrl
     ? `<div class="banner ok">
-         <strong>URL creada para ${esc(notice.createdFor)}.</strong> Se muestra UNA sola vez —
-         copiala y enviála por un canal seguro. No queda guardada.
-         <div class="url">${esc(notice.createdUrl)}</div>
+         <strong>URL creada para ${esc(ctx.createdFor)}.</strong> Enviála por un canal seguro.
+         <div class="url">${esc(ctx.createdUrl)}</div>
+         ${copyButton(ctx.createdUrl)}
        </div>`
     : '';
-  const err = notice?.error ? `<div class="banner err">${esc(notice.error)}</div>` : '';
+  const err = ctx.error ? `<div class="banner err">${esc(ctx.error)}</div>` : '';
 
   const rows =
     tokens.length === 0
-      ? `<tr><td colspan="6">Sin accesos emitidos todavía.</td></tr>`
+      ? `<tr><td colspan="7">Sin accesos emitidos todavía.</td></tr>`
       : tokens
           .map((t) => {
             const estado = t.activo
@@ -128,12 +157,19 @@ function adminPage(
                    <button type="submit">Desactivar</button>
                  </form>`
               : '<span class="off">desactivado</span>';
+            const url = rowUrl(ctx, t);
+            const urlCell = url
+              ? copyButton(url)
+              : t.activo
+                ? '<span class="off">no recuperable</span>'
+                : '';
             return `<tr class="${t.activo ? '' : 'off'}">
               <td>${esc(t.nombre)} ${esc(t.apellidos)}</td>
               <td>${esc(t.email)}</td>
               <td>${esc(t.empresa ?? '')}</td>
               <td>${esc(t.created_at ?? '')}</td>
               <td><code>${esc(t.subject)}</code></td>
+              <td>${urlCell}</td>
               <td>${estado}</td>
             </tr>`;
           })
@@ -154,9 +190,10 @@ ${created}${err}
 </form>
 <h2>Accesos emitidos</h2>
 <table>
-  <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Creado</th><th>Subject</th><th>Estado</th></tr></thead>
+  <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Creado</th><th>Subject</th><th>URL</th><th>Estado</th></tr></thead>
   <tbody>${rows}</tbody>
-</table>`;
+</table>
+${COPY_SCRIPT}`;
 }
 
 function tokenStatus(activo: boolean | null): string {
@@ -302,8 +339,10 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     return page('Administración de accesos', loginPage('Iniciá sesión para continuar.'), 401);
   }
 
+  const pageCtx = (): AdminPageCtx => ({ publicUrl: deps.publicUrl, decryptToken: deps.decryptToken });
+
   if (pathname === '/admin' && method === 'GET') {
-    return page('Administración de accesos', adminPage(await deps.listAccessTokens()));
+    return page('Administración de accesos', adminPage(await deps.listAccessTokens(), pageCtx()));
   }
 
   if (pathname === '/admin/investors' && method === 'GET') {
@@ -334,7 +373,10 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     if (!nombre || !apellidos || !email) {
       return page(
         'Administración de accesos',
-        adminPage(await deps.listAccessTokens(), { error: 'Nombre, apellidos y email son obligatorios.' }),
+        adminPage(await deps.listAccessTokens(), {
+          ...pageCtx(),
+          error: 'Nombre, apellidos y email son obligatorios.',
+        }),
         400,
       );
     }
@@ -343,7 +385,11 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const createdUrl = `${deps.publicUrl}/mcp/${encodeURIComponent(rawToken)}`;
     return page(
       'Administración de accesos',
-      adminPage(await deps.listAccessTokens(), { createdUrl, createdFor: `${nombre} ${apellidos}` }),
+      adminPage(await deps.listAccessTokens(), {
+        ...pageCtx(),
+        createdUrl,
+        createdFor: `${nombre} ${apellidos}`,
+      }),
     );
   }
 
