@@ -89,6 +89,30 @@ stored — only a one-way `tok_<hash>` subject derived from it.
   data stays under the old `tok_` subject). This is a lower bar than OAuth's short-lived tokens —
   acceptable for low-friction access, but a deliberate tradeoff for sensitive data.
 
+## Admin token provisioning + allowlist (`/admin`)
+
+An admin-only UI at `/admin` mints per-person connector URLs tied to an identity
+(nombre, apellidos, email, empresa) and stores them in the `access_tokens` table in
+the **grogu** DB. It is fully separate from `/mcp` — Claude and ChatGPT never reach
+it. The raw token is shown once and never stored (only its `tok_<hash>` subject).
+
+- **Enable the UI**: set a strong admin secret.
+  ```bash
+  npx wrangler secret put ADMIN_SECRET
+  ```
+  Without `ADMIN_SECRET`, `/admin` returns 404/503 (disabled). Rotate by running
+  `wrangler secret put ADMIN_SECRET` again; it invalidates existing admin sessions.
+- **Create the table**: `npm run migrate:grogu` (idempotent; adds `access_tokens`).
+- **Use it**: open `https://grogu-mcp.<subdomain>.workers.dev/admin`, log in with the
+  secret, fill the form → it shows the connector URL once (`/mcp/<token>` path form,
+  which also works on ChatGPT). Copy and send it over a secure channel. Deactivate a
+  token from the list to revoke access.
+- **Enforce the allowlist** (optional, flag-gated): set the non-secret var
+  `TOKEN_REQUIRE_REGISTERED` to `true` in `wrangler.jsonc` `vars`. When on, `/mcp`
+  rejects (401) any token not present and active in `access_tokens`. **Roll out in
+  this order** so you don't lock out the URLs already handed out: deploy with it
+  **off**, register everyone via `/admin`, then flip it on. Default is off.
+
 ## CI/CD (GitHub Actions)
 Add two repository secrets (Settings → Secrets → Actions):
 - `CLOUDFLARE_API_TOKEN` — a token from the "Edit Cloudflare Workers" template, scoped to your account.

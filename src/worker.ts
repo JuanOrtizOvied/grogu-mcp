@@ -18,7 +18,7 @@ import { embed } from './embeddings/openai.js';
 import { getSeriesReturnByName } from './db/seriesReturns.js';
 import { getLeafByName } from './db/classifyProduct.js';
 import { upsertUser } from './db/users.js';
-import { logInteraction } from './db/interactions.js';
+import { logInteraction, listInteractionsByUser } from './db/interactions.js';
 import { savePortfolio, getPortfolio } from './db/portfolios.js';
 import {
   saveManifestoVersion,
@@ -29,6 +29,15 @@ import {
 } from './db/manifestos.js';
 import { getInterview, saveInterview, resetInterview } from './db/manifestoInterview.js';
 import { isValidToken, tokenToSub } from './auth/tokenAuth.js';
+import { handleAdmin, type AdminDeps } from './admin/adminRoutes.js';
+import {
+  registerAccessToken,
+  listAccessTokens,
+  deactivateAccessToken,
+  getAccessToken,
+} from './db/accessTokens.js';
+import { listInvestors, getInvestor } from './db/investors.js';
+import { loadInvestorDetail } from './admin/investorData.js';
 
 /** How the /mcp endpoint authenticates. */
 export type AuthMode = 'oauth' | 'token' | 'none';
@@ -41,6 +50,11 @@ export interface FetchDeps {
   issuer?: string;
   buildServer: () => McpServer;
   verifyToken?: (token: string) => Promise<unknown>;
+  /** Admin token-provisioning UI (/admin). When absent, /admin is 404 (not wired). */
+  admin?: AdminDeps;
+  /** Token mode only: reject tokens not pre-registered/active in access_tokens. */
+  requireRegistered?: boolean;
+  getAccessToken?: (subject: string) => Promise<{ activo: boolean; email: string } | null>;
 }
 
 const METADATA_PATH = '/.well-known/oauth-protected-resource';
@@ -62,6 +76,13 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       resource: `${deps.publicUrl}/mcp`,
       authorization_servers: deps.issuer ? [deps.issuer] : [],
     });
+  }
+
+  // ADMIN-ONLY token provisioning, on a route fully separate from /mcp. Claude and
+  // ChatGPT only speak MCP over /mcp, so they never reach this. 404 when not wired.
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    if (!deps.admin) return json({ error: 'not_found' }, 404);
+    return handleAdmin(request, deps.admin);
   }
 
   // Accept the MCP endpoint as /mcp or /mcp/<token>. The path form carries the account
@@ -121,7 +142,24 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
           401,
         );
       }
-      authInfo = { clientId: tokenToSub(token) };
+      const subject = tokenToSub(token);
+      if (deps.requireRegistered) {
+        // Allowlist: only tokens minted in /admin (and still active) may connect.
+        const row = deps.getAccessToken ? await deps.getAccessToken(subject) : null;
+        if (!row || !row.activo) {
+          return json(
+            {
+              error: 'invalid_token',
+              error_description: 'Esta token no está autorizada. Pedí una URL de acceso al administrador.',
+            },
+            401,
+          );
+        }
+        // Enrich identity so interactions/portfolios record the real person.
+        authInfo = { clientId: subject, extra: { email: row.email } };
+      } else {
+        authInfo = { clientId: subject };
+      }
     }
 
     // Harden the transport boundary: tool-level failures are already caught inside
@@ -175,6 +213,10 @@ export interface Env {
   AUTH0_ISSUER: string;
   AUTH0_AUDIENCE: string;
   OPENAI_API_KEY: string;
+  /** Shared secret for the /admin UI (via `wrangler secret`). Absent → /admin disabled. */
+  ADMIN_SECRET?: string;
+  /** '1'/'true' → reject tokens not pre-registered in access_tokens. Default off. */
+  TOKEN_REQUIRE_REGISTERED?: string;
 }
 
 export default {
@@ -220,6 +262,29 @@ export default {
       ? createAuth0Verifier({ issuer: env.AUTH0_ISSUER, audience: env.AUTH0_AUDIENCE })
       : undefined;
 
+    const admin: AdminDeps | undefined = env.ADMIN_SECRET
+      ? {
+          adminSecret: env.ADMIN_SECRET,
+          publicUrl,
+          registerAccessToken: (raw, id) => registerAccessToken(grogu.executor, raw, id),
+          listAccessTokens: () => listAccessTokens(grogu.executor),
+          deactivateAccessToken: (s) => deactivateAccessToken(grogu.executor, s),
+          listInvestors: () => listInvestors(grogu.executor),
+          getInvestor: (userId) =>
+            loadInvestorDetail(
+              {
+                getInvestor: (id) => getInvestor(grogu.executor, id),
+                getPortfolio: (id) => getPortfolio(grogu.executor, id),
+                listInteractions: (id) => listInteractionsByUser(grogu.executor, id),
+                getManifesto: (id) => getLatestManifesto(grogu.executor, id),
+                listManifestoVersions: (id) => listManifestoVersions(grogu.executor, id),
+                getInterview: (id) => getInterview(grogu.executor, id),
+              },
+              userId,
+            ),
+        }
+      : undefined;
+
     try {
       return await handleFetch(request, {
         authEnabled,
@@ -228,6 +293,10 @@ export default {
         issuer: authMode === 'oauth' ? env.AUTH0_ISSUER : undefined,
         buildServer: buildWired,
         verifyToken: verifier ? (t) => verifier.verifyAccessToken(t) : undefined,
+        admin,
+        requireRegistered:
+          env.TOKEN_REQUIRE_REGISTERED === '1' || env.TOKEN_REQUIRE_REGISTERED === 'true',
+        getAccessToken: (s) => getAccessToken(grogu.executor, s),
       });
     } finally {
       ctx.waitUntil(

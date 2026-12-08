@@ -41,6 +41,36 @@ export function sanitizeArgs(args: unknown): unknown {
   return isPlainObject(args) ? redactLevel(args, true) : args;
 }
 
+export interface InteractionRow {
+  id: string;
+  tool: string;
+  args: unknown; // already sanitized at write time (no amounts, no secrets)
+  created_at: string;
+}
+
+/**
+ * Recent tool invocations for one user, newest first (admin console). Args were
+ * sanitized at write time, so amounts/secrets are already stripped. This is the
+ * record of everything the person did through the MCP, including canon queries.
+ */
+export async function listInteractionsByUser(
+  exec: QueryExecutor,
+  userId: string,
+  limit = 200,
+): Promise<InteractionRow[]> {
+  if (!userId?.trim()) throw new Error('userId es obligatorio');
+  const { rows } = await exec(
+    'SELECT id, tool, args, created_at FROM interactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2',
+    [userId, limit],
+  );
+  return rows.map((r) => ({
+    id: String(r.id),
+    tool: String(r.tool),
+    args: r.args ?? null,
+    created_at: String(r.created_at ?? ''),
+  }));
+}
+
 /** Record a tool invocation (sanitized args only, never the chat). */
 export async function logInteraction(
   exec: QueryExecutor,
