@@ -13,7 +13,7 @@ function fakeDb() {
   const exec: QueryExecutor = async (sql, params = []) => {
     const s = sql.trim();
     if (s.startsWith('INSERT INTO access_tokens')) {
-      const [subject, nombre, apellidos, email, empresa, notas] = params as unknown[];
+      const [subject, nombre, apellidos, email, empresa, notas, token_enc] = params as unknown[];
       store.set(String(subject), {
         subject,
         nombre,
@@ -21,6 +21,7 @@ function fakeDb() {
         email,
         empresa,
         notas,
+        token_enc: token_enc ?? null,
         activo: true,
         created_at: '2026-01-01T00:00:00Z',
       });
@@ -68,6 +69,20 @@ describe('accessTokens registry', () => {
       empresa: 'SABBI',
       activo: true,
     });
+  });
+
+  it('stores and returns the encrypted token blob when provided', async () => {
+    const { exec } = fakeDb();
+    const subject = await registerAccessToken(exec, RAW, IDENTITY, 'ENCRYPTED_BLOB==');
+    const row = await getAccessToken(exec, subject);
+    expect(row?.token_enc).toBe('ENCRYPTED_BLOB==');
+  });
+
+  it('defaults token_enc to null when not provided', async () => {
+    const { exec } = fakeDb();
+    const subject = await registerAccessToken(exec, RAW, IDENTITY);
+    const row = await getAccessToken(exec, subject);
+    expect(row?.token_enc).toBeNull();
   });
 
   it('returns null for an unknown subject', async () => {

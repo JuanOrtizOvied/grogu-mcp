@@ -22,11 +22,13 @@ export interface AccessTokenRow extends AccessTokenIdentity {
   empresa: string | null;
   notas: string | null;
   activo: boolean;
+  /** AES-GCM blob of the raw token (recoverable for "copy URL"); null when not stored. */
+  token_enc: string | null;
   created_at?: string;
 }
 
 const SELECT_COLS =
-  'subject, nombre, apellidos, email, empresa, notas, activo, created_at';
+  'subject, nombre, apellidos, email, empresa, notas, activo, token_enc, created_at';
 
 function toRow(r: Record<string, unknown>): AccessTokenRow {
   return {
@@ -37,6 +39,7 @@ function toRow(r: Record<string, unknown>): AccessTokenRow {
     empresa: r.empresa == null ? null : String(r.empresa),
     notas: r.notas == null ? null : String(r.notas),
     activo: r.activo === true,
+    token_enc: r.token_enc == null ? null : String(r.token_enc),
     created_at: r.created_at == null ? undefined : String(r.created_at),
   };
 }
@@ -50,11 +53,12 @@ export async function registerAccessToken(
   exec: QueryExecutor,
   rawToken: string,
   identity: AccessTokenIdentity,
+  tokenEnc: string | null = null,
 ): Promise<string> {
   const subject = tokenToSub(rawToken);
   await exec(
-    `INSERT INTO access_tokens (subject, nombre, apellidos, email, empresa, notas, activo)
-     VALUES ($1, $2, $3, $4, $5, $6, true)`,
+    `INSERT INTO access_tokens (subject, nombre, apellidos, email, empresa, notas, token_enc, activo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, true)`,
     [
       subject,
       identity.nombre,
@@ -62,6 +66,7 @@ export async function registerAccessToken(
       identity.email,
       identity.empresa ?? null,
       identity.notas ?? null,
+      tokenEnc,
     ],
   );
   return subject;
