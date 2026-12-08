@@ -202,3 +202,42 @@ describe('admin route separation from /mcp', () => {
     expect(res.headers.get('Content-Type')).toContain('text/html');
   });
 });
+
+describe('token allowlist enforcement (TOKEN_REQUIRE_REGISTERED)', () => {
+  const registered = (over = {}) =>
+    tokenDeps({
+      requireRegistered: true,
+      getAccessToken: async (subject: string) =>
+        subject ? { activo: true, email: 'person@sabbi.io' } : null,
+      ...over,
+    });
+
+  it('allows a registered, active token', async () => {
+    const res = await handleFetch(postUrl(`${PUBLIC_URL}/mcp/${GOOD_TOKEN}`), registered());
+    expect(res.status).toBe(200);
+  });
+
+  it('rejects a token that is not registered (401)', async () => {
+    const res = await handleFetch(
+      postUrl(`${PUBLIC_URL}/mcp/${GOOD_TOKEN}`),
+      registered({ getAccessToken: async () => null }),
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects a registered but deactivated token (401)', async () => {
+    const res = await handleFetch(
+      postUrl(`${PUBLIC_URL}/mcp/${GOOD_TOKEN}`),
+      registered({ getAccessToken: async () => ({ activo: false, email: 'x@x.io' }) }),
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it('does not enforce when the flag is off (current behavior preserved)', async () => {
+    const res = await handleFetch(
+      postUrl(`${PUBLIC_URL}/mcp/${GOOD_TOKEN}`),
+      tokenDeps({ getAccessToken: async () => null }),
+    );
+    expect(res.status).toBe(200);
+  });
+});

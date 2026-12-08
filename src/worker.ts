@@ -30,7 +30,12 @@ import {
 import { getInterview, saveInterview, resetInterview } from './db/manifestoInterview.js';
 import { isValidToken, tokenToSub } from './auth/tokenAuth.js';
 import { handleAdmin, type AdminDeps } from './admin/adminRoutes.js';
-import { registerAccessToken, listAccessTokens, deactivateAccessToken } from './db/accessTokens.js';
+import {
+  registerAccessToken,
+  listAccessTokens,
+  deactivateAccessToken,
+  getAccessToken,
+} from './db/accessTokens.js';
 
 /** How the /mcp endpoint authenticates. */
 export type AuthMode = 'oauth' | 'token' | 'none';
@@ -45,6 +50,9 @@ export interface FetchDeps {
   verifyToken?: (token: string) => Promise<unknown>;
   /** Admin token-provisioning UI (/admin). When absent, /admin is 404 (not wired). */
   admin?: AdminDeps;
+  /** Token mode only: reject tokens not pre-registered/active in access_tokens. */
+  requireRegistered?: boolean;
+  getAccessToken?: (subject: string) => Promise<{ activo: boolean; email: string } | null>;
 }
 
 const METADATA_PATH = '/.well-known/oauth-protected-resource';
@@ -132,7 +140,24 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
           401,
         );
       }
-      authInfo = { clientId: tokenToSub(token) };
+      const subject = tokenToSub(token);
+      if (deps.requireRegistered) {
+        // Allowlist: only tokens minted in /admin (and still active) may connect.
+        const row = deps.getAccessToken ? await deps.getAccessToken(subject) : null;
+        if (!row || !row.activo) {
+          return json(
+            {
+              error: 'invalid_token',
+              error_description: 'Esta token no está autorizada. Pedí una URL de acceso al administrador.',
+            },
+            401,
+          );
+        }
+        // Enrich identity so interactions/portfolios record the real person.
+        authInfo = { clientId: subject, extra: { email: row.email } };
+      } else {
+        authInfo = { clientId: subject };
+      }
     }
 
     // Harden the transport boundary: tool-level failures are already caught inside
@@ -254,6 +279,9 @@ export default {
         buildServer: buildWired,
         verifyToken: verifier ? (t) => verifier.verifyAccessToken(t) : undefined,
         admin,
+        requireRegistered:
+          env.TOKEN_REQUIRE_REGISTERED === '1' || env.TOKEN_REQUIRE_REGISTERED === 'true',
+        getAccessToken: (s) => getAccessToken(grogu.executor, s),
       });
     } finally {
       ctx.waitUntil(

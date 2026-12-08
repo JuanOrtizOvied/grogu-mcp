@@ -32,7 +32,7 @@ email · empresa (null) · activo bool default true · notas (null) · created_a
 ## Tasks
 - [x] T1 — `access_tokens` in grogu-schema.sql + src/db/accessTokens.ts (create/get/list/deactivate) + tests (fake exec). (1 commit)
 - [x] T2 — /admin route in worker.ts: ADMIN_SECRET gate (login → cookie) + UI (form+list+deactivate) + endpoints + tests. (1 commit)
-- [ ] T3 — enforcement behind TOKEN_REQUIRE_REGISTERED + identity enrichment + tests; DEPLOY.md notes. (1 commit)
+- [x] T3 — enforcement behind TOKEN_REQUIRE_REGISTERED + identity enrichment + tests; DEPLOY.md notes. (1 commit)
 
 ## Checks
 - `npm test`, `tsc -p tsconfig.json`, `tsc -p tsconfig.worker.json`. Schema via `npm run migrate:grogu` (user).
