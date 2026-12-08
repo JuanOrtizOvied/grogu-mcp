@@ -41,7 +41,7 @@ custodio, PONDERACIÓN % — NEVER montos, which are not stored), interactions (
 call incl. canon queries, args already sanitized), manifesto + versions, interview progress.
 CONFIDENTIALITY: no montos anywhere — the DB does not hold them.
 - [x] T4 — read side: src/db/investors.ts `listInvestors` (users LEFT JOIN access_tokens) + `listInteractionsByUser` in interactions.ts + tests. (1 commit)
-- [ ] T5 — console UI in adminRoutes: GET /admin/investors (list) + GET /admin/investors/<userId> (detail: identity, portfolio %, interactions, manifesto+versions, interview) + worker wiring + tests. (1 commit)
+- [x] T5 — console UI in adminRoutes: GET /admin/investors (list) + GET /admin/investors/<userId> (detail: identity, portfolio %, interactions, manifesto+versions, interview) + worker wiring + tests. (1 commit)
 
 ## Checks
 - `npm test`, `tsc -p tsconfig.json`, `tsc -p tsconfig.worker.json`. Schema via `npm run migrate:grogu` (user).

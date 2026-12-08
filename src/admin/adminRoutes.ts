@@ -1,5 +1,7 @@
 import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import type { AccessTokenIdentity, AccessTokenRow } from '../db/accessTokens.js';
+import type { InvestorSummary } from '../db/investors.js';
+import type { InvestorDetail } from './investorData.js';
 
 /**
  * ADMIN-ONLY token provisioning UI, served on /admin — completely separate from
@@ -17,6 +19,9 @@ export interface AdminDeps {
   registerAccessToken: (rawToken: string, identity: AccessTokenIdentity) => Promise<string>;
   listAccessTokens: () => Promise<AccessTokenRow[]>;
   deactivateAccessToken: (subject: string) => Promise<void>;
+  /** Investor console (read-only). Absent → the console links/pages are hidden/404. */
+  listInvestors?: () => Promise<InvestorSummary[]>;
+  getInvestor?: (userId: string) => Promise<InvestorDetail | null>;
   /** Injectable for tests; defaults to a random UUID. */
   generateToken?: () => string;
 }
@@ -136,6 +141,7 @@ function adminPage(
 
   return `<h1>Administración de accesos</h1>
 <form method="post" action="/admin/logout" style="float:right;margin:0"><button type="submit">Salir</button></form>
+<p><a href="/admin/investors">Ver inversionistas →</a></p>
 ${created}${err}
 <h2>Emitir nueva URL de acceso</h2>
 <form method="post" action="/admin/tokens">
@@ -151,6 +157,121 @@ ${created}${err}
   <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Creado</th><th>Subject</th><th>Estado</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>`;
+}
+
+function tokenStatus(activo: boolean | null): string {
+  if (activo === null) return '<span class="off">sin token</span>';
+  return activo ? 'activo' : '<span class="off">desactivado</span>';
+}
+
+function personName(i: InvestorSummary): string {
+  const full = `${i.nombre ?? ''} ${i.apellidos ?? ''}`.trim();
+  return full || i.display_name || '—';
+}
+
+function investorsPage(list: InvestorSummary[]): string {
+  const rows =
+    list.length === 0
+      ? `<tr><td colspan="5">Sin inversionistas todavía.</td></tr>`
+      : list
+          .map(
+            (i) => `<tr class="${i.activo === false ? 'off' : ''}">
+              <td><a href="/admin/investors/${encodeURIComponent(i.userId)}">${esc(personName(i))}</a></td>
+              <td>${esc(i.tokenEmail ?? i.email ?? '')}</td>
+              <td>${esc(i.empresa ?? '')}</td>
+              <td>${esc(i.created_at)}</td>
+              <td>${tokenStatus(i.activo)}</td>
+            </tr>`,
+          )
+          .join('');
+  return `<h1>Inversionistas</h1>
+<p><a href="/admin">← Volver a accesos</a></p>
+<table>
+  <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Primer uso</th><th>Token</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>`;
+}
+
+function section(title: string, inner: string): string {
+  return `<h2>${esc(title)}</h2>${inner}`;
+}
+
+function portfolioTable(d: InvestorDetail): string {
+  if (d.posiciones.length === 0) return '<p>Sin portafolio guardado.</p>';
+  const rows = d.posiciones
+    .map(
+      (p) => `<tr>
+        <td>${esc(p.n)}</td>
+        <td>${esc(p.c)}</td>
+        <td>${esc(p.g)}</td>
+        <td>${esc(p.liq)}</td>
+        <td>${esc(p.a)}%</td>
+      </tr>`,
+    )
+    .join('');
+  return `<p><em>Montos no disponibles (confidenciales): solo ponderaciones.</em></p>
+<table><thead><tr><th>Producto</th><th>Clase</th><th>Geografía</th><th>Liquidez</th><th>Ponderación</th></tr></thead>
+<tbody>${rows}</tbody></table>`;
+}
+
+function interactionsTable(d: InvestorDetail): string {
+  if (d.interactions.length === 0) return '<p>Sin interacciones registradas.</p>';
+  const rows = d.interactions
+    .map((it) => {
+      const args = (() => {
+        try {
+          const s = JSON.stringify(it.args);
+          return s && s.length > 600 ? s.slice(0, 600) + '…' : (s ?? '');
+        } catch {
+          return '';
+        }
+      })();
+      return `<tr><td>${esc(it.created_at)}</td><td><code>${esc(it.tool)}</code></td><td><code>${esc(args)}</code></td></tr>`;
+    })
+    .join('');
+  return `<table><thead><tr><th>Fecha</th><th>Herramienta</th><th>Argumentos (saneados)</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function manifestoBlock(d: InvestorDetail): string {
+  if (!d.manifesto) return '<p>Sin manifiesto.</p>';
+  const secs = Object.entries(d.manifesto.secciones)
+    .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v) || '<span class="off">(vacío)</span>'}</dd>`)
+    .join('');
+  const versions = d.manifestoVersions
+    .map((v) => `<li>v${esc(v.version)} — ${esc(v.titulo)} (${esc(v.createdAt)})</li>`)
+    .join('');
+  return `<p><strong>${esc(d.manifesto.titulo)}</strong> (v${esc(d.manifesto.version)}, ${esc(d.manifesto.createdAt)})</p>
+<dl>${secs}</dl>
+${versions ? `<p>Versiones:</p><ul>${versions}</ul>` : ''}`;
+}
+
+function interviewBlock(d: InvestorDetail): string {
+  const iv = d.interview;
+  if (!iv || (iv.answers.length === 0 && !iv.pending)) return '<p>Sin entrevista en curso.</p>';
+  const answers = iv.answers
+    .map((a) => `<li><strong>${esc(a.seccion)}</strong>: ${esc(a.pregunta)} → ${esc(a.respuesta)}</li>`)
+    .join('');
+  const pending = iv.pending
+    ? `<p>Pregunta pendiente (${esc(iv.pending.seccion)}): ${esc(iv.pending.pregunta)}</p>`
+    : '';
+  return `${answers ? `<ul>${answers}</ul>` : ''}${pending}`;
+}
+
+function investorDetailPage(d: InvestorDetail): string {
+  const i = d.investor;
+  return `<h1>${esc(personName(i))}</h1>
+<p><a href="/admin/investors">← Volver a inversionistas</a></p>
+${section('Identidad', `<dl>
+  <dt>Email</dt><dd>${esc(i.tokenEmail ?? i.email ?? '')}</dd>
+  <dt>Empresa</dt><dd>${esc(i.empresa ?? '')}</dd>
+  <dt>Subject</dt><dd><code>${esc(i.oauth_sub)}</code></dd>
+  <dt>Primer uso</dt><dd>${esc(i.created_at)}</dd>
+  <dt>Token</dt><dd>${tokenStatus(i.activo)}</dd>
+</dl>`)}
+${section('Portafolio', portfolioTable(d))}
+${section('Interacciones', interactionsTable(d))}
+${section('Manifiesto', manifestoBlock(d))}
+${section('Entrevista del manifiesto', interviewBlock(d))}`;
 }
 
 const redirect = (location: string, extra: Record<string, string> = {}): Response =>
@@ -183,6 +304,24 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
 
   if (pathname === '/admin' && method === 'GET') {
     return page('Administración de accesos', adminPage(await deps.listAccessTokens()));
+  }
+
+  if (pathname === '/admin/investors' && method === 'GET') {
+    const investors = deps.listInvestors ? await deps.listInvestors() : [];
+    return page('Inversionistas', investorsPage(investors));
+  }
+
+  if (pathname.startsWith('/admin/investors/') && method === 'GET') {
+    const userId = decodeURIComponent(pathname.slice('/admin/investors/'.length));
+    const detail = deps.getInvestor ? await deps.getInvestor(userId) : null;
+    if (!detail) {
+      return page(
+        'Inversionista',
+        '<h1>Inversionista</h1><p>No encontrado.</p><p><a href="/admin/investors">← Volver</a></p>',
+        404,
+      );
+    }
+    return page('Inversionista', investorDetailPage(detail));
   }
 
   if (pathname === '/admin/tokens' && method === 'POST') {

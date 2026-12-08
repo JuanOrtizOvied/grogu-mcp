@@ -18,7 +18,7 @@ import { embed } from './embeddings/openai.js';
 import { getSeriesReturnByName } from './db/seriesReturns.js';
 import { getLeafByName } from './db/classifyProduct.js';
 import { upsertUser } from './db/users.js';
-import { logInteraction } from './db/interactions.js';
+import { logInteraction, listInteractionsByUser } from './db/interactions.js';
 import { savePortfolio, getPortfolio } from './db/portfolios.js';
 import {
   saveManifestoVersion,
@@ -36,6 +36,8 @@ import {
   deactivateAccessToken,
   getAccessToken,
 } from './db/accessTokens.js';
+import { listInvestors, getInvestor } from './db/investors.js';
+import { loadInvestorDetail } from './admin/investorData.js';
 
 /** How the /mcp endpoint authenticates. */
 export type AuthMode = 'oauth' | 'token' | 'none';
@@ -267,6 +269,19 @@ export default {
           registerAccessToken: (raw, id) => registerAccessToken(grogu.executor, raw, id),
           listAccessTokens: () => listAccessTokens(grogu.executor),
           deactivateAccessToken: (s) => deactivateAccessToken(grogu.executor, s),
+          listInvestors: () => listInvestors(grogu.executor),
+          getInvestor: (userId) =>
+            loadInvestorDetail(
+              {
+                getInvestor: (id) => getInvestor(grogu.executor, id),
+                getPortfolio: (id) => getPortfolio(grogu.executor, id),
+                listInteractions: (id) => listInteractionsByUser(grogu.executor, id),
+                getManifesto: (id) => getLatestManifesto(grogu.executor, id),
+                listManifestoVersions: (id) => listManifestoVersions(grogu.executor, id),
+                getInterview: (id) => getInterview(grogu.executor, id),
+              },
+              userId,
+            ),
         }
       : undefined;
 

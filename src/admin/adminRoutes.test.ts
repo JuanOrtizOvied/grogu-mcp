@@ -142,6 +142,85 @@ describe('handleAdmin', () => {
     expect(state.deactivated).toEqual(['tok_abc']);
   });
 
+  it('lists investors (authed) with links to each detail', async () => {
+    const { deps } = fakeDeps({
+      listInvestors: async () => [
+        {
+          userId: 'u1',
+          oauth_sub: 'tok_aaa',
+          email: 'u1@mcp',
+          display_name: null,
+          created_at: '2026-02-01',
+          nombre: 'Juan',
+          apellidos: 'Pérez',
+          tokenEmail: 'juan@sabbi.io',
+          empresa: 'SABBI',
+          activo: true,
+        },
+      ],
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(new Request('https://x/admin/investors', { headers: { Cookie: cookie } }), deps);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('/admin/investors/u1');
+    expect(body).toContain('Juan Pérez');
+  });
+
+  it('requires auth to view investors (401)', async () => {
+    const { deps } = fakeDeps({ listInvestors: async () => [] });
+    const res = await handleAdmin(new Request('https://x/admin/investors'), deps);
+    expect(res.status).toBe(401);
+  });
+
+  it('shows an investor detail with portfolio weights and no montos', async () => {
+    const { deps } = fakeDeps({
+      getInvestor: async () => ({
+        investor: {
+          userId: 'u1',
+          oauth_sub: 'tok_aaa',
+          email: 'u1@mcp',
+          display_name: null,
+          created_at: '2026-02-01',
+          nombre: 'Juan',
+          apellidos: 'Pérez',
+          tokenEmail: 'juan@sabbi.io',
+          empresa: 'SABBI',
+          activo: true,
+        },
+        posiciones: [
+          { n: 'A', c: 'Renta variable', a: 60, g: 'EEUU', liq: 'Alta' },
+          { n: 'B', c: 'Renta fija', a: 40, g: 'Perú', liq: 'Media' },
+        ],
+        interactions: [{ id: '1', tool: 'consultar_canon', args: { q: 'x' }, created_at: '2026-03-02' }],
+        manifesto: null,
+        manifestoVersions: [],
+        interview: null,
+      }),
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(
+      new Request('https://x/admin/investors/u1', { headers: { Cookie: cookie } }),
+      deps,
+    );
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('60%');
+    expect(body).toContain('consultar_canon');
+    expect(body).toMatch(/Montos no disponibles/i);
+    expect(body).not.toContain('monto');
+  });
+
+  it('404s an unknown investor', async () => {
+    const { deps } = fakeDeps({ getInvestor: async () => null });
+    const cookie = await login(deps);
+    const res = await handleAdmin(
+      new Request('https://x/admin/investors/nope', { headers: { Cookie: cookie } }),
+      deps,
+    );
+    expect(res.status).toBe(404);
+  });
+
   it('escapes identity values in the listing (no HTML injection)', async () => {
     const { deps } = fakeDeps({
       listAccessTokens: async () => [

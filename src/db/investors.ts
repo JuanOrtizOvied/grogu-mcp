@@ -20,15 +20,13 @@ export interface InvestorSummary {
   activo: boolean | null; // null = no registered token; true/false = token state
 }
 
-const LIST_SQL = `SELECT u.id, u.oauth_sub, u.email, u.display_name, u.created_at,
+const COLS = `u.id, u.oauth_sub, u.email, u.display_name, u.created_at,
        a.nombre, a.apellidos, a.email AS token_email, a.empresa, a.activo
 FROM users u
-LEFT JOIN access_tokens a ON a.subject = u.oauth_sub
-ORDER BY u.created_at DESC`;
+LEFT JOIN access_tokens a ON a.subject = u.oauth_sub`;
 
-export async function listInvestors(exec: QueryExecutor): Promise<InvestorSummary[]> {
-  const { rows } = await exec(LIST_SQL, []);
-  return rows.map((r) => ({
+function toSummary(r: Record<string, unknown>): InvestorSummary {
+  return {
     userId: String(r.id),
     oauth_sub: String(r.oauth_sub),
     email: r.email == null ? null : String(r.email),
@@ -39,5 +37,20 @@ export async function listInvestors(exec: QueryExecutor): Promise<InvestorSummar
     tokenEmail: r.token_email == null ? null : String(r.token_email),
     empresa: r.empresa == null ? null : String(r.empresa),
     activo: r.activo == null ? null : r.activo === true,
-  }));
+  };
+}
+
+export async function listInvestors(exec: QueryExecutor): Promise<InvestorSummary[]> {
+  const { rows } = await exec(`SELECT ${COLS} ORDER BY u.created_at DESC`, []);
+  return rows.map(toSummary);
+}
+
+/** One investor by users.id (with registered identity if any), or null. */
+export async function getInvestor(
+  exec: QueryExecutor,
+  userId: string,
+): Promise<InvestorSummary | null> {
+  if (!userId?.trim()) throw new Error('userId es obligatorio');
+  const { rows } = await exec(`SELECT ${COLS} WHERE u.id = $1`, [userId]);
+  return rows[0] ? toSummary(rows[0]) : null;
 }
