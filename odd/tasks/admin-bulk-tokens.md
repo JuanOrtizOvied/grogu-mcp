@@ -13,7 +13,7 @@ returning every connector URL at once, in the admin UI. User decision: **email i
 
 ## Tasks
 - [x] T1 — email optional: schema migration + accessTokens.ts identity + single-form validation + tests.
-- [ ] T2 — bulk: pure roster parser (src/admin/roster.ts) + /admin/tokens/bulk handler + textarea on /admin
+- [x] T2 — bulk: pure roster parser (src/admin/roster.ts) + /admin/tokens/bulk handler + textarea on /admin
       + results page (table of URLs + copy buttons + copy-all textarea + skipped list) + tests.
 
 ## Checks
