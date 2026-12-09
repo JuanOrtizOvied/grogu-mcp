@@ -73,9 +73,13 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
   if (pathname === '/health' && method === 'GET') return json({ status: 'ok' });
 
   if (pathname === METADATA_PATH && method === 'GET') {
+    // Only advertise OAuth when we actually use it (an issuer is set). In token/none
+    // mode this endpoint 404s so hosts (Claude.ai) don't mis-detect the server as
+    // OAuth-protected and default the sign-in method to OAuth.
+    if (!deps.issuer) return json({ error: 'not_found' }, 404);
     return json({
       resource: `${deps.publicUrl}/mcp`,
-      authorization_servers: deps.issuer ? [deps.issuer] : [],
+      authorization_servers: [deps.issuer],
     });
   }
 
