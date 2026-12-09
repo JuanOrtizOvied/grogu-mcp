@@ -666,61 +666,64 @@ describe('manifesto tools, prompt and instructions', () => {
   });
 });
 
-describe('mostrar_dashboard enriches Clase/Tema from boba (asset_class/underlying)', () => {
-  async function dashboardWith(
-    getClasificacion: ServerDeps['getClasificacion'],
-    posiciones: Array<Record<string, unknown>>,
-  ) {
-    const server = buildServer({ getClasificacion });
+describe('mostrar_dashboard derives Clase/Tema from the breakdowns the model forwards', () => {
+  async function dashboard(posiciones: Array<Record<string, unknown>>) {
+    const server = buildServer();
     const [ct, st] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'test-client', version: '0.0.0' });
     await Promise.all([server.connect(st), client.connect(ct)]);
     const result = await client.callTool({ name: 'mostrar_dashboard', arguments: { posiciones } });
     await client.close();
     return (result.structuredContent as {
-      posiciones: Array<{ claseDetalle: string | null; temaDetalle: string | null; cod: string }>;
+      posiciones: Array<{ claseDetalle: string | null; temaDetalle: string | null }>;
     }).posiciones;
   }
 
-  it('sets claseDetalle/temaDetalle from the formatted breakdowns, matched by code', async () => {
-    const calls: Array<{ code?: string | null; name?: string | null }> = [];
-    const getClasificacion: ServerDeps['getClasificacion'] = async (q) => {
-      calls.push(q);
-      return {
+  it('formats asset_class into claseDetalle and underlying into temaDetalle', async () => {
+    const pos = await dashboard([
+      {
+        n: 'Sabbi Oportunidad',
+        c: 'Fondos alternativos',
+        a: 180,
+        g: 'Global',
+        liq: 'Baja',
         asset_class: [
-          { name: 'Mercados Privados', percentage: 80.2 },
           { name: 'Club Deals', percentage: 19.8 },
+          { name: 'Mercados Privados', percentage: 80.2 },
         ],
         underlying: [
           { name: 'Private Credit Senior', percentage: 32.4 },
           { name: 'Private Equity', percentage: 19.9 },
         ],
-      };
-    };
-    const pos = await dashboardWith(getClasificacion, [
-      { n: 'Sabbi Oportunidad', c: 'Fondos alternativos', a: 180, g: 'Global', liq: 'Baja', cod: 'BD-00237' },
+      },
     ]);
-    expect(calls[0]).toMatchObject({ code: 'BD-00237', name: 'Sabbi Oportunidad' });
+    // formatBreakdown sorts by percentage desc.
     expect(pos[0].claseDetalle).toBe('Mercados Privados 80.2%, Club Deals 19.8%');
     expect(pos[0].temaDetalle).toBe('Private Credit Senior 32.4%, Private Equity 19.9%');
   });
 
-  it('leaves claseDetalle/temaDetalle null when boba has no match', async () => {
-    const pos = await dashboardWith(async () => null, [
+  it('leaves claseDetalle/temaDetalle null when the model forwards no breakdowns', async () => {
+    const pos = await dashboard([
       { n: 'Activo fuera del catálogo', c: 'Renta variable', a: 100, g: 'EEUU', liq: 'Media' },
     ]);
     expect(pos[0].claseDetalle).toBeNull();
     expect(pos[0].temaDetalle).toBeNull();
   });
 
-  it('is best-effort: a lookup failure never breaks the dashboard', async () => {
-    const pos = await dashboardWith(
-      async () => {
-        throw new Error('boba down');
+  it('does not expose the raw asset_class/underlying arrays in the view', async () => {
+    const pos = await dashboard([
+      {
+        n: 'NVIDIA',
+        c: 'Renta variable',
+        a: 600,
+        g: 'EEUU',
+        liq: 'Baja',
+        asset_class: [{ name: 'Renta Variable', percentage: 100 }],
+        underlying: [{ name: 'US Large Cap', percentage: 100 }],
       },
-      [{ n: 'NVIDIA', c: 'Renta variable', a: 600, g: 'EEUU', liq: 'Baja' }],
-    );
-    expect(pos[0].claseDetalle).toBeNull();
-    expect(pos[0].temaDetalle).toBeNull();
+    ]);
+    expect(pos[0].claseDetalle).toBe('Renta Variable 100%');
+    expect(pos[0] as Record<string, unknown>).not.toHaveProperty('asset_class');
+    expect(pos[0] as Record<string, unknown>).not.toHaveProperty('underlying');
   });
 });
