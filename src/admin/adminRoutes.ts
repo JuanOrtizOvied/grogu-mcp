@@ -77,19 +77,90 @@ function page(title: string, body: string, status = 200, headers: Record<string,
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-  h1 { font-size: 1.4rem; } label { display:block; margin:.6rem 0 .2rem; font-weight:600; font-size:.9rem; }
-  input, textarea { width:100%; padding:.5rem; box-sizing:border-box; font:inherit; }
-  button { margin-top:1rem; padding:.55rem 1rem; font:inherit; cursor:pointer; }
-  table { width:100%; border-collapse:collapse; margin-top:1.5rem; font-size:.9rem; }
-  th,td { text-align:left; padding:.4rem .5rem; border-bottom:1px solid #8884; }
-  .banner { padding:.8rem 1rem; border-radius:.4rem; margin:1rem 0; }
-  .ok { background:#1f8b4c22; border:1px solid #1f8b4c88; }
-  .err { background:#c0392b22; border:1px solid #c0392b88; }
-  .url { font-family:ui-monospace,monospace; word-break:break-all; user-select:all; }
-  .off { opacity:.5; }
-</style></head><body>${body}</body></html>`;
+  /* SABBI brand palette (same tokens as the dashboard panel), light + dark. */
+  :root{
+    color-scheme: light dark;
+    --surface-page:#f4f4ed; --surface-card:#fff; --surface-sunken:#eeeee4;
+    --text-strong:#223311; --text-body:#2f3a26; --text-muted:#6f6f63;
+    --text-brand:#334f1b; --border-subtle:#e2e2d6; --border-default:#d2d2c4;
+    --action-primary:#334f1b; --action-primary-hover:#2b4216; --action-primary-fg:#f4f4ed;
+    --accent:#c3ed74; --accent-hover:#b6e65f; --accent-fg:#223311;
+    --status-success:#4f8a1f; --status-success-bg:#e8f3d6;
+    --status-danger:#c0492f; --status-danger-bg:#f7e2dc;
+    --focus-ring:rgba(117,98,198,.45);
+    --radius-sm:8px; --radius-md:12px; --radius-lg:18px; --radius-pill:999px;
+    --shadow-sm:0 2px 6px rgba(34,51,17,.07); --shadow-md:0 8px 22px rgba(34,51,17,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --surface-page:#1a2710; --surface-card:#223311; --surface-sunken:#1f2e10;
+      --text-strong:#f4f4ed; --text-body:#dfe6d3; --text-muted:#b9c7a6;
+      --text-brand:#c3ed74; --border-subtle:rgba(244,244,237,.10); --border-default:rgba(244,244,237,.18);
+      --action-primary:#c3ed74; --action-primary-hover:#b6e65f; --action-primary-fg:#223311;
+      --status-success:#8fcf52; --status-success-bg:#2f4419;
+      --status-danger:#e88f79; --status-danger-bg:#4a251c;
+      --shadow-sm:0 2px 6px rgba(0,0,0,.3); --shadow-md:0 8px 22px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box}
+  body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:var(--surface-page); color:var(--text-body); line-height:1.5; margin:0;
+    -webkit-font-smoothing:antialiased;}
+  .topbar{background:var(--action-primary); color:var(--action-primary-fg);
+    padding:.9rem clamp(1rem,4vw,2rem); box-shadow:var(--shadow-sm);}
+  .topbar .mark{font-weight:700; letter-spacing:.02em;}
+  .topbar .mark b{color:var(--accent);}
+  @media (prefers-color-scheme: dark){ .topbar .mark b{color:var(--accent-fg);} }
+  .wrap{max-width:960px; margin:0 auto; padding:clamp(1.2rem,4vw,2.2rem) clamp(1rem,4vw,2rem);}
+  h1{font-size:1.6rem; color:var(--text-strong); margin:.2rem 0 1rem; font-weight:700;}
+  h2{font-size:1.1rem; color:var(--text-strong); margin:2rem 0 .6rem; font-weight:600;}
+  a{color:var(--text-brand); text-decoration:none; font-weight:600;}
+  a:hover{text-decoration:underline;}
+  p{color:var(--text-muted);}
+  label{display:block; margin:.7rem 0 .25rem; font-weight:600; font-size:.85rem; color:var(--text-strong);}
+  input,textarea{width:100%; padding:.6rem .7rem; font:inherit; color:var(--text-body);
+    background:var(--surface-card); border:1px solid var(--border-default); border-radius:var(--radius-sm);}
+  input:focus,textarea:focus{outline:none; border-color:var(--action-primary); box-shadow:0 0 0 3px var(--focus-ring);}
+  form.card{background:var(--surface-card); border:1px solid var(--border-subtle);
+    border-radius:var(--radius-lg); padding:1.2rem 1.3rem; box-shadow:var(--shadow-sm); margin:1rem 0; max-width:520px;}
+  button{margin-top:1rem; padding:.55rem 1.1rem; font:inherit; font-weight:600; cursor:pointer;
+    border:none; border-radius:var(--radius-pill); background:var(--action-primary);
+    color:var(--action-primary-fg); transition:background .15s, transform .05s;}
+  button:hover{background:var(--action-primary-hover);}
+  button:active{transform:translateY(1px);}
+  button.copy{background:var(--accent); color:var(--accent-fg); margin:0;}
+  button.copy:hover{background:var(--accent-hover);}
+  button.secondary{background:transparent; color:var(--text-brand); border:1px solid var(--border-default); margin:0;}
+  button.secondary:hover{background:var(--surface-sunken);}
+  button.danger{background:transparent; color:var(--status-danger); border:1px solid var(--status-danger);
+    margin:0; padding:.35rem .7rem; font-size:.85rem;}
+  button.danger:hover{background:var(--status-danger-bg);}
+  table{width:100%; border-collapse:collapse; margin-top:.6rem; font-size:.9rem;
+    background:var(--surface-card); border:1px solid var(--border-subtle); border-radius:var(--radius-md); overflow:hidden;}
+  th,td{text-align:left; padding:.6rem .7rem; border-bottom:1px solid var(--border-subtle); vertical-align:top;}
+  thead th{background:var(--surface-sunken); color:var(--text-muted); font-size:.72rem;
+    text-transform:uppercase; letter-spacing:.04em;}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr:hover{background:var(--surface-sunken);}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.82em; color:var(--text-muted);
+    background:var(--surface-sunken); padding:.1rem .35rem; border-radius:4px; word-break:break-all;}
+  .banner{padding:.85rem 1rem; border-radius:var(--radius-md); margin:1rem 0; border:1px solid transparent;}
+  .banner.ok{background:var(--status-success-bg); border-color:var(--status-success); color:var(--text-strong);}
+  .banner.err{background:var(--status-danger-bg); border-color:var(--status-danger); color:var(--text-strong);}
+  .url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; word-break:break-all; user-select:all;
+    background:var(--surface-sunken); border:1px solid var(--border-subtle); border-radius:var(--radius-sm);
+    padding:.55rem .7rem; margin:.5rem 0; font-size:.85rem; color:var(--text-body);}
+  .off{opacity:.55;}
+  dl{margin:.6rem 0; display:grid; grid-template-columns:minmax(120px,auto) 1fr; gap:.35rem 1.2rem;}
+  dt{color:var(--text-muted); font-weight:600; font-size:.85rem;}
+  dd{margin:0; color:var(--text-body); word-break:break-word;}
+  ul{margin:.4rem 0 .4rem 1.1rem; color:var(--text-body);}
+  li{margin:.25rem 0;}
+  em{color:var(--text-muted);}
+  strong{color:var(--text-strong);}
+</style></head><body>
+<div class="topbar"><span class="mark">SABBI · <b>Admin</b></span></div>
+<main class="wrap">${body}</main></body></html>`;
   return new Response(doc, {
     status,
     headers: { 'Content-Type': 'text/html; charset=utf-8', ...headers },
@@ -99,7 +170,7 @@ function page(title: string, body: string, status = 200, headers: Record<string,
 function loginPage(error?: string): string {
   return `<h1>Administración de accesos</h1>
 ${error ? `<div class="banner err">${esc(error)}</div>` : ''}
-<form method="post" action="/admin/login">
+<form class="card" method="post" action="/admin/login">
   <label for="secret">Secreto de administrador</label>
   <input id="secret" name="secret" type="password" autocomplete="current-password" autofocus>
   <button type="submit">Ingresar</button>
@@ -154,7 +225,7 @@ function adminPage(tokens: AccessTokenRow[], ctx: AdminPageCtx): string {
             const estado = t.activo
               ? `<form method="post" action="/admin/tokens/deactivate" onsubmit="return confirm('¿Desactivar este acceso?')">
                    <input type="hidden" name="subject" value="${esc(t.subject)}">
-                   <button type="submit">Desactivar</button>
+                   <button type="submit" class="danger">Desactivar</button>
                  </form>`
               : '<span class="off">desactivado</span>';
             const url = rowUrl(ctx, t);
@@ -176,11 +247,11 @@ function adminPage(tokens: AccessTokenRow[], ctx: AdminPageCtx): string {
           .join('');
 
   return `<h1>Administración de accesos</h1>
-<form method="post" action="/admin/logout" style="float:right;margin:0"><button type="submit">Salir</button></form>
+<form method="post" action="/admin/logout" style="float:right;margin:0"><button type="submit" class="secondary">Salir</button></form>
 <p><a href="/admin/investors">Ver inversionistas →</a></p>
 ${created}${err}
 <h2>Emitir nueva URL de acceso</h2>
-<form method="post" action="/admin/tokens">
+<form class="card" method="post" action="/admin/tokens">
   <label for="nombre">Nombre *</label><input id="nombre" name="nombre" required>
   <label for="apellidos">Apellidos *</label><input id="apellidos" name="apellidos" required>
   <label for="email">Email *</label><input id="email" name="email" type="email" required>
