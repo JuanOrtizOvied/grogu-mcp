@@ -17,6 +17,7 @@ import { consultarCanon } from './db/canonSearch.js';
 import { embed } from './embeddings/openai.js';
 import { getSeriesReturnByName } from './db/seriesReturns.js';
 import { getLeafByName } from './db/classifyProduct.js';
+import { getCatalogClassification } from './db/catalogClassification.js';
 import { upsertUser } from './db/users.js';
 import { logInteraction, listInteractionsByUser } from './db/interactions.js';
 import { savePortfolio, getPortfolio } from './db/portfolios.js';
@@ -249,6 +250,7 @@ export default {
         consultarCanon: (o) => consultarCanon(canon.executor, (t) => embed(t, { apiKey }), o),
         getSeriesReturn: (n) => getSeriesReturnByName(boba.executor, n),
         getLeaf: (n) => getLeafByName(boba.executor, n),
+        getClasificacion: (q) => getCatalogClassification(boba.executor, q),
         persistence: {
           upsertUser: (i) => upsertUser(grogu.executor, i),
           logInteraction: (i) => logInteraction(grogu.executor, i),

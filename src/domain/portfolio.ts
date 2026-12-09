@@ -45,6 +45,10 @@ export interface Posicion {
   d?: string;
   /** Classification into the taxonomy (a leaf id), or null when unclassified. */
   sub?: string | null;
+  /** boba asset_class breakdown formatted as "Name pct%, …", or null when unmatched. Derived, not user input. */
+  claseDetalle?: string | null;
+  /** boba underlying breakdown formatted as "Name pct%, …", or null when unmatched. Derived, not user input. */
+  temaDetalle?: string | null;
 }
 
 export interface PortfolioInput {
@@ -111,6 +115,8 @@ function normalizar(p: Posicion, i: number): PosicionNormalizada {
     cod: p.cod ?? '',
     d: p.d ?? '',
     sub: p.sub ?? null,
+    claseDetalle: p.claseDetalle ?? null,
+    temaDetalle: p.temaDetalle ?? null,
   };
 }
 

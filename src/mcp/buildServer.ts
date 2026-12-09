@@ -20,6 +20,8 @@ import {
 import { poolExecutor } from '../db/pool.js';
 import { getSeriesReturnByName, type SeriesReturn } from '../db/seriesReturns.js';
 import { getLeafByName } from '../db/classifyProduct.js';
+import { getCatalogClassification, type CatalogClassification } from '../db/catalogClassification.js';
+import { formatBreakdown } from '../domain/breakdown.js';
 import { consultarCanon, type CanonOpts, type CanonSearchResult } from '../db/canonSearch.js';
 import { canonExecutor } from '../db/canonPool.js';
 import { embed } from '../embeddings/openai.js';
@@ -140,6 +142,7 @@ export interface ServerDeps {
   persistence?: PersistenceDeps;
   getSeriesReturn?: (name: string) => Promise<SeriesReturn | null>;
   getLeaf?: (name: string) => Promise<string | null>;
+  getClasificacion?: (q: { code?: string | null; name?: string | null }) => Promise<CatalogClassification | null>;
 }
 
 /** Render one catalog product's classification as a single text line the model can read. */
@@ -208,6 +211,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   const getSeriesReturn =
     deps.getSeriesReturn ?? ((name: string) => getSeriesReturnByName(poolExecutor, name));
   const getLeaf = deps.getLeaf ?? ((name: string) => getLeafByName(poolExecutor, name));
+  const getClasificacion =
+    deps.getClasificacion ?? ((q: { code?: string | null; name?: string | null }) => getCatalogClassification(poolExecutor, q));
   const persistence: PersistenceDeps = deps.persistence ?? {
     upsertUser: (i) => upsertUser(groguExecutor, i),
     logInteraction: (i) => logInteraction(groguExecutor, i),
@@ -281,6 +286,18 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
             }
           } catch {
             /* best-effort: leave unclassified */
+          }
+          try {
+            // Clase/Tema columns show boba's asset_class/underlying breakdowns (with %).
+            // Match by code (exact) then name; leave null when unmatched so the panel
+            // falls back to the single class/theme the model sent.
+            const cls = await getClasificacion({ code: p.cod, name: p.n });
+            if (cls) {
+              p.claseDetalle = formatBreakdown(cls.asset_class);
+              p.temaDetalle = formatBreakdown(cls.underlying);
+            }
+          } catch {
+            /* best-effort: keep the single class/theme */
           }
         }),
       );

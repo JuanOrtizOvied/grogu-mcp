@@ -23,7 +23,12 @@ In the panel's "Activos" table, show per position:
 
 ## Tasks
 - [x] T1 — getCatalogClassification (by code/name) + formatBreakdown + tests. (1 commit)
-- [ ] T2 — Posicion/normalizar fields + mostrar_dashboard enrichment + buildServer/worker wiring + panel render + bundle + tests. (1 commit)
+- [x] T2 — Posicion/normalizar fields + mostrar_dashboard enrichment + buildServer/worker wiring + panel render + bundle + tests. (1 commit)
+
+## Evidence
+- T1 commit 617c0f8. T2 commit: see git log. Full suite 307 tests green; tsc main + worker clean; bundle rebuilt.
+- Match key: `cod` exact → name fuzzy ≥0.5. Unmatched → null → panel falls back to p.c / p.t.
+- Filters/charts unchanged (still keyed on primary class p.c).
 
 ## Checks
 - `npm test`, `tsc -p tsconfig.json`, `tsc -p tsconfig.worker.json`, `npm run assets` (rebuild panel bundle).
