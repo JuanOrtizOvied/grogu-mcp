@@ -45,6 +45,16 @@ export interface Posicion {
   d?: string;
   /** Classification into the taxonomy (a leaf id), or null when unclassified. */
   sub?: string | null;
+  /** Raw boba asset_class breakdown (array of {name, percentage}) the model copies from
+   * buscar_producto. Used to derive claseDetalle; never rendered directly, not persisted to the view. */
+  asset_class?: unknown;
+  /** Raw boba underlying breakdown (array of {name, percentage}) the model copies from
+   * buscar_producto. Used to derive temaDetalle; never rendered directly, not persisted to the view. */
+  underlying?: unknown;
+  /** boba asset_class breakdown formatted as "Name pct%, …", or null when absent. Derived, not user input. */
+  claseDetalle?: string | null;
+  /** boba underlying breakdown formatted as "Name pct%, …", or null when absent. Derived, not user input. */
+  temaDetalle?: string | null;
 }
 
 export interface PortfolioInput {
@@ -53,7 +63,9 @@ export interface PortfolioInput {
 }
 
 /** A position with every optional field resolved to a concrete value. */
-export type PosicionNormalizada = Required<Omit<Posicion, 'sub'>> & { sub: string | null };
+export type PosicionNormalizada = Required<Omit<Posicion, 'sub' | 'asset_class' | 'underlying'>> & {
+  sub: string | null;
+};
 
 export interface ClasePrincipal {
   clase: string;
@@ -111,6 +123,8 @@ function normalizar(p: Posicion, i: number): PosicionNormalizada {
     cod: p.cod ?? '',
     d: p.d ?? '',
     sub: p.sub ?? null,
+    claseDetalle: p.claseDetalle ?? null,
+    temaDetalle: p.temaDetalle ?? null,
   };
 }
 

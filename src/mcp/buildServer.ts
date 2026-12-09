@@ -20,6 +20,7 @@ import {
 import { poolExecutor } from '../db/pool.js';
 import { getSeriesReturnByName, type SeriesReturn } from '../db/seriesReturns.js';
 import { getLeafByName } from '../db/classifyProduct.js';
+import { formatBreakdown } from '../domain/breakdown.js';
 import { consultarCanon, type CanonOpts, type CanonSearchResult } from '../db/canonSearch.js';
 import { canonExecutor } from '../db/canonPool.js';
 import { embed } from '../embeddings/openai.js';
@@ -96,13 +97,39 @@ const posicionSchema = z.object({
     .string()
     .nullish()
     .describe('Subcategoría de la taxonomía Sabbi (id de leaf, p. ej. "pub-rv-us-large")'),
+  asset_class: z
+    .array(
+      z.object({
+        name: z.string().optional(),
+        slugs: z.array(z.string()).optional(),
+        percentage: z.number().optional(),
+      }),
+    )
+    .nullish()
+    .describe(
+      'Desglose de clase de activo. Copialo TAL CUAL del campo asset_class que devuelve buscar_producto ' +
+        '(array de {name, percentage}). Se muestra en la columna Clase del panel.',
+    ),
+  underlying: z
+    .array(
+      z.object({
+        name: z.string().optional(),
+        slugs: z.array(z.string()).optional(),
+        percentage: z.number().optional(),
+      }),
+    )
+    .nullish()
+    .describe(
+      'Desglose de subyacente. Copialo TAL CUAL del campo underlying que devuelve buscar_producto ' +
+        '(array de {name, percentage}). Se muestra en la columna Tema del panel.',
+    ),
 });
 
 /** Server-level guidance sent to clients on initialize. */
 const SERVER_INSTRUCTIONS = `Este servidor ayuda a una persona a (1) construir y visualizar su portafolio de inversión y (2) redactar su manifiesto de inversión ("Mi Filosofía de Inversión").
 
 Flujo recomendado:
-1. PRIMERO invitá a la persona a construir su portafolio: clasificá cada posición con buscar_producto y consultar_taxonomia, y armá el portafolio con mostrar_dashboard (que además lo guarda). Después de mostrar el dashboard, NO cierres la conversación por tu cuenta: preguntá si quiere agregar más posiciones o si prefiere pasar a crear su manifiesto, y esperá su respuesta.
+1. PRIMERO invitá a la persona a construir su portafolio: clasificá cada posición con buscar_producto y consultar_taxonomia, y armá el portafolio con mostrar_dashboard (que además lo guarda). Cuando una posición matchee un producto del catálogo con buscar_producto, incluí en esa posición los campos asset_class y underlying copiados TAL CUAL del resultado (se muestran en las columnas Clase y Tema del panel). Después de mostrar el dashboard, NO cierres la conversación por tu cuenta: preguntá si quiere agregar más posiciones o si prefiere pasar a crear su manifiesto, y esperá su respuesta.
 2. UNA VEZ que el portafolio esté construido, invitá a la persona a crear su manifiesto de inversión usando la prompt "crear_manifiesto". Al terminar, guardalo con guardar_manifiesto; se puede releer con mi_manifiesto.
 3. EN CUALQUIER MOMENTO, si la persona quiere conocer, indagar o investigar el pensamiento curado de Sabbi, abrí el panel del canon con mostrar_canon (o consultá en texto con consultar_canon). Respetá siempre el "estado" de cada ficha: CONSENSO es visión compartida; TESIS_SABBI es una tesis propia de Sabbi, NO consenso; ABIERTA es un tema sin cerrar. Señalá contraargumentos y conflictos.
 
@@ -282,6 +309,12 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           } catch {
             /* best-effort: leave unclassified */
           }
+          // Clase/Tema columns show boba's asset_class/underlying breakdowns (with %).
+          // The model is the semantic matcher: it copies these from buscar_producto into
+          // the position. We only format them; null (absent/invalid) → the panel falls
+          // back to the single class/theme the model sent.
+          p.claseDetalle = formatBreakdown(p.asset_class);
+          p.temaDetalle = formatBreakdown(p.underlying);
         }),
       );
       const view = buildPortfolioView({ posiciones, titulo: input.titulo });

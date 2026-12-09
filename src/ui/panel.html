@@ -1239,7 +1239,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     var body = document.getElementById("asset-body"); body.innerHTML = "";
     if (!rows.length) { body.innerHTML = '<tr><td colspan="7" class="empty">Ningún activo coincide con estos filtros.</td></tr>'; }
     rows.forEach(function (p) {
-      body.appendChild(prodRow(p, [[p.n], [p.c], [p.t || "Sin tema"], [fma(p.a), true], [fp(p.a / TOTAL), true], [retText(p), true], [LIQ_LABEL[p.liq]]]));
+      body.appendChild(prodRow(p, [[p.n], [p.claseDetalle || p.c], [p.temaDetalle || p.t || "Sin tema"], [fma(p.a), true], [fp(p.a / TOTAL), true], [retText(p), true], [LIQ_LABEL[p.liq]]]));
     });
     document.getElementById("asset-count").textContent = rows.length + " de " + POS.length + " activos. Toca una fila para ver la ficha.";
   }

@@ -665,3 +665,65 @@ describe('manifesto tools, prompt and instructions', () => {
     expect(ins).toContain('mostrar_dashboard');
   });
 });
+
+describe('mostrar_dashboard derives Clase/Tema from the breakdowns the model forwards', () => {
+  async function dashboard(posiciones: Array<Record<string, unknown>>) {
+    const server = buildServer();
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    const result = await client.callTool({ name: 'mostrar_dashboard', arguments: { posiciones } });
+    await client.close();
+    return (result.structuredContent as {
+      posiciones: Array<{ claseDetalle: string | null; temaDetalle: string | null }>;
+    }).posiciones;
+  }
+
+  it('formats asset_class into claseDetalle and underlying into temaDetalle', async () => {
+    const pos = await dashboard([
+      {
+        n: 'Sabbi Oportunidad',
+        c: 'Fondos alternativos',
+        a: 180,
+        g: 'Global',
+        liq: 'Baja',
+        asset_class: [
+          { name: 'Club Deals', percentage: 19.8 },
+          { name: 'Mercados Privados', percentage: 80.2 },
+        ],
+        underlying: [
+          { name: 'Private Credit Senior', percentage: 32.4 },
+          { name: 'Private Equity', percentage: 19.9 },
+        ],
+      },
+    ]);
+    // formatBreakdown sorts by percentage desc.
+    expect(pos[0].claseDetalle).toBe('Mercados Privados 80.2%, Club Deals 19.8%');
+    expect(pos[0].temaDetalle).toBe('Private Credit Senior 32.4%, Private Equity 19.9%');
+  });
+
+  it('leaves claseDetalle/temaDetalle null when the model forwards no breakdowns', async () => {
+    const pos = await dashboard([
+      { n: 'Activo fuera del catálogo', c: 'Renta variable', a: 100, g: 'EEUU', liq: 'Media' },
+    ]);
+    expect(pos[0].claseDetalle).toBeNull();
+    expect(pos[0].temaDetalle).toBeNull();
+  });
+
+  it('does not expose the raw asset_class/underlying arrays in the view', async () => {
+    const pos = await dashboard([
+      {
+        n: 'NVIDIA',
+        c: 'Renta variable',
+        a: 600,
+        g: 'EEUU',
+        liq: 'Baja',
+        asset_class: [{ name: 'Renta Variable', percentage: 100 }],
+        underlying: [{ name: 'US Large Cap', percentage: 100 }],
+      },
+    ]);
+    expect(pos[0].claseDetalle).toBe('Renta Variable 100%');
+    expect(pos[0] as Record<string, unknown>).not.toHaveProperty('asset_class');
+    expect(pos[0] as Record<string, unknown>).not.toHaveProperty('underlying');
+  });
+});
