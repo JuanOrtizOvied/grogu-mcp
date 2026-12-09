@@ -63,6 +63,14 @@ describe('handleFetch', () => {
     expect(body.authorization_servers).toContain(ISSUER);
   });
 
+  it('404s the OAuth metadata in token/none mode (no issuer) so hosts do not default to OAuth', async () => {
+    const res = await handleFetch(
+      new Request(`${PUBLIC_URL}/.well-known/oauth-protected-resource`),
+      baseDeps({ issuer: undefined }),
+    );
+    expect(res.status).toBe(404);
+  });
+
   it('GET and DELETE /mcp -> 405', async () => {
     for (const method of ['GET', 'DELETE']) {
       const res = await handleFetch(new Request(`${PUBLIC_URL}/mcp`, { method }), baseDeps());
