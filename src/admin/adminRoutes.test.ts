@@ -116,6 +116,34 @@ describe('handleAdmin', () => {
     });
   });
 
+  it('creates a token WITHOUT an email (email is optional)', async () => {
+    const { deps, state } = fakeDeps();
+    const cookie = await login(deps);
+    const req = new Request('https://x/admin/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+      body: new URLSearchParams({ nombre: 'Geraldo', apellidos: 'Arosemena Hague' }).toString(),
+    });
+    const res = await handleAdmin(req, deps);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain(`${PUBLIC_URL}/mcp/${GENERATED}`);
+    expect(state.registered[0]).toMatchObject({
+      id: { nombre: 'Geraldo', apellidos: 'Arosemena Hague', email: null },
+    });
+  });
+
+  it('still requires nombre and apellidos (400 otherwise)', async () => {
+    const { deps } = fakeDeps();
+    const cookie = await login(deps);
+    const req = new Request('https://x/admin/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+      body: new URLSearchParams({ nombre: 'Solo' }).toString(),
+    });
+    const res = await handleAdmin(req, deps);
+    expect(res.status).toBe(400);
+  });
+
   it('shows a copy-URL button with the full connector URL for a recoverable active token', async () => {
     const { deps } = fakeDeps({
       decryptToken: (enc) => (enc === 'ENC' ? 'raw-token-xyz' : null),

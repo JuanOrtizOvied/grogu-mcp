@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS access_tokens (
   subject    text PRIMARY KEY,                   -- = tokenToSub(rawToken); raw token NEVER stored
   nombre     text NOT NULL,
   apellidos  text NOT NULL,
-  email      text NOT NULL,
+  email      text,
   empresa    text,
   notas      text,
   activo     boolean NOT NULL DEFAULT true,
@@ -120,6 +120,8 @@ CREATE TABLE IF NOT EXISTS access_tokens (
 );
 -- Recoverable (encrypted) token, added after the initial table shipped.
 ALTER TABLE access_tokens ADD COLUMN IF NOT EXISTS token_enc text;
+-- Email is optional (bulk rosters may carry only nombre/apellidos).
+ALTER TABLE access_tokens ALTER COLUMN email DROP NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_portfolio_items_portfolio ON portfolio_items(portfolio_id);
 CREATE INDEX IF NOT EXISTS idx_interactions_user ON interactions(user_id, created_at DESC);

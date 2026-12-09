@@ -254,7 +254,7 @@ ${created}${err}
 <form class="card" method="post" action="/admin/tokens">
   <label for="nombre">Nombre *</label><input id="nombre" name="nombre" required>
   <label for="apellidos">Apellidos *</label><input id="apellidos" name="apellidos" required>
-  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <label for="email">Email</label><input id="email" name="email" type="email">
   <label for="empresa">Empresa</label><input id="empresa" name="empresa">
   <label for="notas">Notas</label><textarea id="notas" name="notas" rows="2"></textarea>
   <button type="submit">Crear URL</button>
@@ -441,18 +441,18 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const email = String(f.get('email') ?? '').trim();
     const empresa = String(f.get('empresa') ?? '').trim() || null;
     const notas = String(f.get('notas') ?? '').trim() || null;
-    if (!nombre || !apellidos || !email) {
+    if (!nombre || !apellidos) {
       return page(
         'Administración de accesos',
         adminPage(await deps.listAccessTokens(), {
           ...pageCtx(),
-          error: 'Nombre, apellidos y email son obligatorios.',
+          error: 'Nombre y apellidos son obligatorios.',
         }),
         400,
       );
     }
     const rawToken = (deps.generateToken ?? defaultGenerateToken)();
-    await deps.registerAccessToken(rawToken, { nombre, apellidos, email, empresa, notas });
+    await deps.registerAccessToken(rawToken, { nombre, apellidos, email: email || null, empresa, notas });
     const createdUrl = `${deps.publicUrl}/mcp/${encodeURIComponent(rawToken)}`;
     return page(
       'Administración de accesos',
