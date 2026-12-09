@@ -116,6 +116,76 @@ describe('handleAdmin', () => {
     });
   });
 
+  it('creates a token WITHOUT an email (email is optional)', async () => {
+    const { deps, state } = fakeDeps();
+    const cookie = await login(deps);
+    const req = new Request('https://x/admin/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+      body: new URLSearchParams({ nombre: 'Geraldo', apellidos: 'Arosemena Hague' }).toString(),
+    });
+    const res = await handleAdmin(req, deps);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain(`${PUBLIC_URL}/mcp/${GENERATED}`);
+    expect(state.registered[0]).toMatchObject({
+      id: { nombre: 'Geraldo', apellidos: 'Arosemena Hague', email: null },
+    });
+  });
+
+  it('still requires nombre and apellidos (400 otherwise)', async () => {
+    const { deps } = fakeDeps();
+    const cookie = await login(deps);
+    const req = new Request('https://x/admin/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+      body: new URLSearchParams({ nombre: 'Solo' }).toString(),
+    });
+    const res = await handleAdmin(req, deps);
+    expect(res.status).toBe(400);
+  });
+
+  it('bulk-creates one token per roster line and lists every URL', async () => {
+    let n = 0;
+    const { deps, state } = fakeDeps({ generateToken: () => `tok-${++n}-aaaaaaaaaaaaaaaaaaaa` });
+    const cookie = await login(deps);
+    const roster = 'Nombre\tApellidos\nGeraldo\tArosemena Hague\nJose\tBenavides Ratto\nBAD';
+    const req = new Request('https://x/admin/tokens/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+      body: new URLSearchParams({ roster }).toString(),
+    });
+    const res = await handleAdmin(req, deps);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(state.registered).toHaveLength(2);
+    expect(state.registered[0].id).toMatchObject({ nombre: 'Geraldo', apellidos: 'Arosemena Hague', email: null });
+    expect(body).toContain(`${PUBLIC_URL}/mcp/tok-1-aaaaaaaaaaaaaaaaaaaa`);
+    expect(body).toContain(`${PUBLIC_URL}/mcp/tok-2-aaaaaaaaaaaaaaaaaaaa`);
+    expect(body).toContain('omitidas'); // the BAD line is reported as skipped
+  });
+
+  it('bulk with no valid rows returns 400', async () => {
+    const { deps } = fakeDeps();
+    const cookie = await login(deps);
+    const req = new Request('https://x/admin/tokens/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+      body: new URLSearchParams({ roster: 'Nombre\tApellidos\n\n' }).toString(),
+    });
+    const res = await handleAdmin(req, deps);
+    expect(res.status).toBe(400);
+  });
+
+  it('refuses bulk creation without a valid cookie (401)', async () => {
+    const { deps, state } = fakeDeps();
+    const res = await handleAdmin(
+      form('https://x/admin/tokens/bulk', { roster: 'Juan\tMoreyra' }),
+      deps,
+    );
+    expect(res.status).toBe(401);
+    expect(state.registered).toHaveLength(0);
+  });
+
   it('shows a copy-URL button with the full connector URL for a recoverable active token', async () => {
     const { deps } = fakeDeps({
       decryptToken: (enc) => (enc === 'ENC' ? 'raw-token-xyz' : null),

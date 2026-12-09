@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import type { AccessTokenIdentity, AccessTokenRow } from '../db/accessTokens.js';
 import type { InvestorSummary } from '../db/investors.js';
 import type { InvestorDetail } from './investorData.js';
+import { parseRoster } from './roster.js';
 
 /**
  * ADMIN-ONLY token provisioning UI, served on /admin — completely separate from
@@ -254,16 +255,60 @@ ${created}${err}
 <form class="card" method="post" action="/admin/tokens">
   <label for="nombre">Nombre *</label><input id="nombre" name="nombre" required>
   <label for="apellidos">Apellidos *</label><input id="apellidos" name="apellidos" required>
-  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <label for="email">Email</label><input id="email" name="email" type="email">
   <label for="empresa">Empresa</label><input id="empresa" name="empresa">
   <label for="notas">Notas</label><textarea id="notas" name="notas" rows="2"></textarea>
   <button type="submit">Crear URL</button>
+</form>
+<h2>Carga masiva</h2>
+<form class="card" method="post" action="/admin/tokens/bulk">
+  <label for="roster">Una persona por línea — <code>Nombre</code> &lt;TAB&gt; <code>Apellidos</code> (opcional: &lt;TAB&gt;email&lt;TAB&gt;empresa). También sirve con 2+ espacios entre columnas.</label>
+  <textarea id="roster" name="roster" rows="8" placeholder="Geraldo&#9;Arosemena Hague&#10;Jose&#9;Benavides Ratto"></textarea>
+  <button type="submit">Crear URLs en bloque</button>
 </form>
 <h2>Accesos emitidos</h2>
 <table>
   <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Creado</th><th>Subject</th><th>URL</th><th>Estado</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>
+${COPY_SCRIPT}`;
+}
+
+interface BulkCreated {
+  nombre: string;
+  apellidos: string;
+  url: string;
+}
+
+function bulkResultPage(created: BulkCreated[], skipped: Array<{ line: string; reason: string }>): string {
+  const allText = created.map((c) => `${c.nombre} ${c.apellidos}\t${c.url}`).join('\n');
+  const rows = created
+    .map(
+      (c) => `<tr>
+        <td>${esc(c.nombre)} ${esc(c.apellidos)}</td>
+        <td><div class="url">${esc(c.url)}</div></td>
+        <td>${copyButton(c.url)}</td>
+      </tr>`,
+    )
+    .join('');
+  const skippedBlock =
+    skipped.length === 0
+      ? ''
+      : `<h2>Líneas omitidas (${skipped.length})</h2>
+         <ul>${skipped.map((s) => `<li><code>${esc(s.line)}</code> — ${esc(s.reason)}</li>`).join('')}</ul>`;
+  const createdBlock =
+    created.length === 0
+      ? '<p>No se creó ninguna URL.</p>'
+      : `<div class="banner ok"><strong>${created.length} URL(s) creada(s).</strong> Enviá cada una por un canal seguro; no se vuelven a mostrar completas.</div>
+         <p><button type="button" class="copy" data-url="${esc(allText)}">Copiar todas (Nombre + URL)</button></p>
+         <table>
+           <thead><tr><th>Persona</th><th>URL del conector</th><th></th></tr></thead>
+           <tbody>${rows}</tbody>
+         </table>`;
+  return `<h1>Carga masiva de accesos</h1>
+<p><a href="/admin">← Volver a accesos</a></p>
+${createdBlock}
+${skippedBlock}
 ${COPY_SCRIPT}`;
 }
 
@@ -441,18 +486,18 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const email = String(f.get('email') ?? '').trim();
     const empresa = String(f.get('empresa') ?? '').trim() || null;
     const notas = String(f.get('notas') ?? '').trim() || null;
-    if (!nombre || !apellidos || !email) {
+    if (!nombre || !apellidos) {
       return page(
         'Administración de accesos',
         adminPage(await deps.listAccessTokens(), {
           ...pageCtx(),
-          error: 'Nombre, apellidos y email son obligatorios.',
+          error: 'Nombre y apellidos son obligatorios.',
         }),
         400,
       );
     }
     const rawToken = (deps.generateToken ?? defaultGenerateToken)();
-    await deps.registerAccessToken(rawToken, { nombre, apellidos, email, empresa, notas });
+    await deps.registerAccessToken(rawToken, { nombre, apellidos, email: email || null, empresa, notas });
     const createdUrl = `${deps.publicUrl}/mcp/${encodeURIComponent(rawToken)}`;
     return page(
       'Administración de accesos',
@@ -462,6 +507,34 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
         createdFor: `${nombre} ${apellidos}`,
       }),
     );
+  }
+
+  if (pathname === '/admin/tokens/bulk' && method === 'POST') {
+    const roster = String((await request.formData()).get('roster') ?? '');
+    const { rows, skipped } = parseRoster(roster);
+    if (rows.length === 0) {
+      return page(
+        'Administración de accesos',
+        adminPage(await deps.listAccessTokens(), {
+          ...pageCtx(),
+          error: 'No se encontró ninguna fila válida (se requiere al menos Nombre y Apellidos por línea).',
+        }),
+        400,
+      );
+    }
+    const gen = deps.generateToken ?? defaultGenerateToken;
+    const created: BulkCreated[] = [];
+    for (const r of rows) {
+      const raw = gen();
+      await deps.registerAccessToken(raw, {
+        nombre: r.nombre,
+        apellidos: r.apellidos,
+        email: r.email,
+        empresa: r.empresa,
+      });
+      created.push({ nombre: r.nombre, apellidos: r.apellidos, url: `${deps.publicUrl}/mcp/${encodeURIComponent(raw)}` });
+    }
+    return page('Carga masiva', bulkResultPage(created, skipped));
   }
 
   if (pathname === '/admin/tokens/deactivate' && method === 'POST') {

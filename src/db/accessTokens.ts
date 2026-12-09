@@ -12,13 +12,16 @@ import { tokenToSub } from '../auth/tokenAuth.js';
 export interface AccessTokenIdentity {
   nombre: string;
   apellidos: string;
-  email: string;
+  /** Optional: bulk rosters may carry only nombre/apellidos. */
+  email?: string | null;
   empresa?: string | null;
   notas?: string | null;
 }
 
 export interface AccessTokenRow extends AccessTokenIdentity {
   subject: string;
+  /** Always a string in a row (empty when the stored email is null). */
+  email: string;
   empresa: string | null;
   notas: string | null;
   activo: boolean;
@@ -63,7 +66,7 @@ export async function registerAccessToken(
       subject,
       identity.nombre,
       identity.apellidos,
-      identity.email,
+      identity.email ?? null,
       identity.empresa ?? null,
       identity.notas ?? null,
       tokenEnc,

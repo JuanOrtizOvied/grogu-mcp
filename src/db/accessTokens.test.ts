@@ -85,6 +85,13 @@ describe('accessTokens registry', () => {
     expect(row?.token_enc).toBeNull();
   });
 
+  it('registers without an email (optional) and reads it back as empty', async () => {
+    const { exec } = fakeDb();
+    const subject = await registerAccessToken(exec, RAW, { nombre: 'Geraldo', apellidos: 'Arosemena Hague' });
+    const row = await getAccessToken(exec, subject);
+    expect(row).toMatchObject({ nombre: 'Geraldo', apellidos: 'Arosemena Hague', email: '', activo: true });
+  });
+
   it('returns null for an unknown subject', async () => {
     const { exec } = fakeDb();
     expect(await getAccessToken(exec, 'tok_unknown')).toBeNull();
