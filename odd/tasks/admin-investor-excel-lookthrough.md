@@ -65,6 +65,16 @@ without a homologation step.
       classifyPositions via CROSSWALK + LLM; degrades to empty on LLM error. commit `4105ead`;
       suite 348/348; tsc clean.
 
+## Fix: unclassified holdings (Pietro Solari — Excel summed 81.5%)
+- Root cause (verified on real DB + real LLM): 5 holdings had no `sub` and no `underlying`
+  (AFP Profuturo Fondo 2 + 4 "Plan de retención AJG" = 18.5%); the LLM fallback was active but
+  returned NONE because the prompt offered NONE as an easy out. No positions were dropped (sum=100%).
+- Fix (commits `39fa522`, `fdd251a`): leafClassifier prompt now ALWAYS picks the closest leaf
+  (NONE only for empty/non-holding), with heuristics; geography/credit follows the PAYER, not the
+  investor's country. Verified: Pietro now totals 100%; retention plans → US Treasuries, AFP → Perú.
+- Note: forced best-fit means some edge mappings are approximate; the "Clasificación" section
+  surfaces each one for review. Per-name overrides were explicitly NOT used (user chose the LLM).
+
 ## Decisions settled during build
 - Excel TEMPLATE file is NOT changed (user, 2026-12-17). Generation only writes column D
   and the geo formulas; categories/subcategories/rows are untouched. Same template for
