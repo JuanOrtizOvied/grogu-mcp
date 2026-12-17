@@ -337,6 +337,105 @@ describe('handleAdmin', () => {
     expect(res.status).toBe(404);
   });
 
+  const investorOne = {
+    userId: 'u1',
+    oauth_sub: 'tok_aaa',
+    email: 'u1@mcp',
+    display_name: null,
+    created_at: '2026-02-01',
+    nombre: 'Juan',
+    apellidos: 'Pérez',
+    tokenEmail: 'juan@sabbi.io',
+    empresa: 'SABBI',
+    activo: true,
+  };
+
+  it('downloads the look-through Excel for an investor (xlsx attachment)', async () => {
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]); // "PK.." (zip/xlsx magic)
+    const { deps } = fakeDeps({
+      descargarExcelInversionista: async (id) =>
+        id === 'u1' ? { bytes, filename: 'portafolio-sabbi.xlsx', unresolved: [] } : null,
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(
+      new Request('https://x/admin/investors/u1/excel', { headers: { Cookie: cookie } }),
+      deps,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('spreadsheetml.sheet');
+    expect(res.headers.get('Content-Disposition')).toContain('attachment');
+    const buf = new Uint8Array(await res.arrayBuffer());
+    expect(Array.from(buf.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+  });
+
+  it('requires auth to download the Excel (401)', async () => {
+    const { deps } = fakeDeps({
+      descargarExcelInversionista: async () => ({
+        bytes: new Uint8Array([1]),
+        filename: 'x.xlsx',
+        unresolved: [],
+      }),
+    });
+    const res = await handleAdmin(new Request('https://x/admin/investors/u1/excel'), deps);
+    expect(res.status).toBe(401);
+  });
+
+  it('404s the Excel for an investor without a saved portfolio', async () => {
+    const { deps } = fakeDeps({ descargarExcelInversionista: async () => null });
+    const cookie = await login(deps);
+    const res = await handleAdmin(
+      new Request('https://x/admin/investors/none/excel', { headers: { Cookie: cookie } }),
+      deps,
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it('flags unresolved classifications via a header (download still succeeds)', async () => {
+    const { deps } = fakeDeps({
+      descargarExcelInversionista: async () => ({
+        bytes: new Uint8Array([1]),
+        filename: 'p.xlsx',
+        unresolved: ['mystery'],
+      }),
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(
+      new Request('https://x/admin/investors/u1/excel', { headers: { Cookie: cookie } }),
+      deps,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('X-Grogu-Unresolved')).toBe('1');
+  });
+
+  it('offers an Excel download link in the investors list', async () => {
+    const { deps } = fakeDeps({ listInvestors: async () => [investorOne] });
+    const cookie = await login(deps);
+    const res = await handleAdmin(
+      new Request('https://x/admin/investors', { headers: { Cookie: cookie } }),
+      deps,
+    );
+    expect(await res.text()).toContain('/admin/investors/u1/excel');
+  });
+
+  it('offers an Excel download link on the investor detail', async () => {
+    const { deps } = fakeDeps({
+      getInvestor: async () => ({
+        investor: investorOne,
+        posiciones: [{ n: 'A', c: 'Renta variable', a: 100, g: 'EEUU', liq: 'Alta' }],
+        interactions: [],
+        manifesto: null,
+        manifestoVersions: [],
+        interview: null,
+      }),
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(
+      new Request('https://x/admin/investors/u1', { headers: { Cookie: cookie } }),
+      deps,
+    );
+    expect(await res.text()).toContain('/admin/investors/u1/excel');
+  });
+
   it('escapes identity values in the listing (no HTML injection)', async () => {
     const { deps } = fakeDeps({
       listAccessTokens: async () => [

@@ -23,6 +23,15 @@ export interface AdminDeps {
   /** Investor console (read-only). Absent → the console links/pages are hidden/404. */
   listInvestors?: () => Promise<InvestorSummary[]>;
   getInvestor?: (userId: string) => Promise<InvestorDetail | null>;
+  /**
+   * Build the SABBI dashboard Excel for one investor from their stored portfolio
+   * (look-through homologation into the existing template). null when the investor
+   * has no saved portfolio. `unresolved` lists classifications that could not be
+   * mapped (surfaced, never forced into a wrong row). Absent → the download is 404.
+   */
+  descargarExcelInversionista?: (
+    userId: string,
+  ) => Promise<{ bytes: Uint8Array; filename: string; unresolved: string[] } | null>;
   /** Decrypt a stored token blob to its raw token (for "copy URL"); null if unrecoverable. Absent → no per-row copy. */
   decryptToken?: (enc: string | null) => string | null;
   /** Injectable for tests; defaults to a random UUID. */
@@ -325,22 +334,24 @@ function personName(i: InvestorSummary): string {
 function investorsPage(list: InvestorSummary[]): string {
   const rows =
     list.length === 0
-      ? `<tr><td colspan="5">Sin inversionistas todavía.</td></tr>`
+      ? `<tr><td colspan="6">Sin inversionistas todavía.</td></tr>`
       : list
-          .map(
-            (i) => `<tr class="${i.activo === false ? 'off' : ''}">
-              <td><a href="/admin/investors/${encodeURIComponent(i.userId)}">${esc(personName(i))}</a></td>
+          .map((i) => {
+            const id = encodeURIComponent(i.userId);
+            return `<tr class="${i.activo === false ? 'off' : ''}">
+              <td><a href="/admin/investors/${id}">${esc(personName(i))}</a></td>
               <td>${esc(i.tokenEmail ?? i.email ?? '')}</td>
               <td>${esc(i.empresa ?? '')}</td>
               <td>${esc(i.created_at)}</td>
               <td>${tokenStatus(i.activo)}</td>
-            </tr>`,
-          )
+              <td><a href="/admin/investors/${id}/excel">Excel ↓</a></td>
+            </tr>`;
+          })
           .join('');
   return `<h1>Inversionistas</h1>
 <p><a href="/admin">← Volver a accesos</a></p>
 <table>
-  <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Primer uso</th><th>Token</th></tr></thead>
+  <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Primer uso</th><th>Token</th><th>Portafolio</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>`;
 }
@@ -421,7 +432,10 @@ ${section('Identidad', `<dl>
   <dt>Primer uso</dt><dd>${esc(i.created_at)}</dd>
   <dt>Token</dt><dd>${tokenStatus(i.activo)}</dd>
 </dl>`)}
-${section('Portafolio', portfolioTable(d))}
+${section(
+  'Portafolio',
+  `${d.posiciones.length > 0 ? `<p><a href="/admin/investors/${encodeURIComponent(i.userId)}/excel">Descargar Excel ↓</a></p>` : ''}${portfolioTable(d)}`,
+)}
 ${section('Interacciones', interactionsTable(d))}
 ${section('Manifiesto', manifestoBlock(d))}
 ${section('Entrevista del manifiesto', interviewBlock(d))}`;
@@ -464,6 +478,32 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
   if (pathname === '/admin/investors' && method === 'GET') {
     const investors = deps.listInvestors ? await deps.listInvestors() : [];
     return page('Inversionistas', investorsPage(investors));
+  }
+
+  const excelMatch = /^\/admin\/investors\/([^/]+)\/excel$/.exec(pathname);
+  if (excelMatch && method === 'GET') {
+    const userId = decodeURIComponent(excelMatch[1]);
+    const file = deps.descargarExcelInversionista
+      ? await deps.descargarExcelInversionista(userId)
+      : null;
+    if (!file) {
+      return page(
+        'Inversionista',
+        '<h1>Portafolio</h1><p>Sin portafolio para exportar.</p><p><a href="/admin/investors">← Volver</a></p>',
+        404,
+      );
+    }
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${file.filename}"`,
+    };
+    if (file.unresolved.length > 0) headers['X-Grogu-Unresolved'] = String(file.unresolved.length);
+    // Hand a concrete ArrayBuffer to Response (sidesteps the TS 5.7 Uint8Array<ArrayBufferLike> / BodyInit friction).
+    const body = file.bytes.buffer.slice(
+      file.bytes.byteOffset,
+      file.bytes.byteOffset + file.bytes.byteLength,
+    ) as ArrayBuffer;
+    return new Response(body, { status: 200, headers });
   }
 
   if (pathname.startsWith('/admin/investors/') && method === 'GET') {

@@ -2,7 +2,7 @@ import type { QueryExecutor } from './pool.js';
 import { isValidLeafId } from '../domain/taxonomy.js';
 
 /** Catalog underlying slug -> Sabbi taxonomy leaf id. `reits-publicos` is intentionally absent. */
-const CROSSWALK: Record<string, string> = {
+export const CROSSWALK: Record<string, string> = {
   'acciones-peru': 'pub-rv-peru',
   'bonos-corporativos-investment-grade-aaa-bbb': 'pub-rf-ig',
   'bonos-high-yield': 'pub-rf-high-yield',

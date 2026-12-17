@@ -44,16 +44,28 @@ without a homologation step.
 
 ## Tasks
 
-- [ ] T1 `src/domain/lookThrough.ts` + test — look-through allocation, injectable async
+- [x] T1 `src/domain/lookThrough.ts` + test — look-through allocation, injectable async
       `LeafClassifier`, returns `{ rows: DRowFraction[]; unresolved: string[] }`.
-- [ ] T2 `src/domain/leafClassifier.ts` (or db/) + test — OpenAI-backed `LeafClassifier`
-      fallback (injected fetch), constrained to leaf ids, cached.
-- [ ] T3 refactor `src/excel/generate.ts` — `generarExcelDesdeAsignacion(rows)` consumed by
-      both the dashboard path and the admin path; keep geo formulas. + test.
-- [ ] T4 `src/admin/adminRoutes.ts` — `GET /admin/investors/<id>/excel` route + "Descargar
-      Excel" buttons (investors list + detail) + `AdminDeps.generarExcelInversionista?`. + test.
-- [ ] T5 `src/worker.ts` — wire the excel dep: getPortfolio -> itemsToPosiciones ->
-      lookThrough (crosswalk + catalog getLeafByName + LLM) -> generarExcelDesdeAsignacion. + test.
+      DONE commit `0e44c18`; 10 tests green; full suite 324/324; tsc clean.
+- [x] T2 `src/domain/leafClassifier.ts` + test — OpenAI-backed `LeafClassifier` fallback
+      (injected fetch), constrained to leaf ids, cached, degrades to null. commit `08193fe`; 7 tests.
+- [x] T3 refactor `src/excel/generate.ts` — `generarExcelDesdeAsignacion(rows)`; template
+      untouched (only column D + geo formulas). commit `5db1dd9`; 8 tests.
+- [x] T4 `src/admin/adminRoutes.ts` — `GET /admin/investors/<id>/excel` route + "Excel ↓"
+      links (list + detail) + `AdminDeps.descargarExcelInversionista?` + `X-Grogu-Unresolved`
+      header. commit pending; 27 admin tests.
+- [x] T5 `src/worker.ts` — wired the excel dep: getPortfolio -> itemsToPosiciones ->
+      lookThroughAllocation(CROSSWALK + LLM fallback) -> generarExcelDesdeAsignacion. Exported
+      CROSSWALK from classifyProduct.ts. Typecheck (app + worker) clean; full suite 340/340.
+
+## Decisions settled during build
+- Excel TEMPLATE file is NOT changed (user, 2026-12-17). Generation only writes column D
+  and the geo formulas; categories/subcategories/rows are untouched. Same template for
+  dashboard and admin download.
+- Look-through applies to the ADMIN download. The live dashboard `descargar_excel` tool is
+  left unchanged (still dominant-leaf via conversation-time `sub`). Unifying it is a follow-up.
+- LLM classifier chaining to `getLeafByName` (boba catalog fuzzy) before the LLM is a
+  possible future refinement; current fallback is crosswalk -> LLM only.
 
 ## Acceptance
 

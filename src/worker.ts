@@ -16,7 +16,7 @@ import { buscarProducto } from './db/catalogSearch.js';
 import { consultarCanon } from './db/canonSearch.js';
 import { embed } from './embeddings/openai.js';
 import { getSeriesReturnByName } from './db/seriesReturns.js';
-import { getLeafByName } from './db/classifyProduct.js';
+import { getLeafByName, CROSSWALK } from './db/classifyProduct.js';
 import { upsertUser } from './db/users.js';
 import { logInteraction, listInteractionsByUser } from './db/interactions.js';
 import { savePortfolio, getPortfolio } from './db/portfolios.js';
@@ -39,6 +39,10 @@ import {
 import { listInvestors, getInvestor } from './db/investors.js';
 import { loadInvestorDetail } from './admin/investorData.js';
 import { encryptToken, decryptToken } from './admin/tokenCrypto.js';
+import { itemsToPosiciones } from './mcp/userContext.js';
+import { lookThroughAllocation } from './domain/lookThrough.js';
+import { makeLlmLeafClassifier } from './domain/leafClassifier.js';
+import { generarExcelDesdeAsignacion } from './excel/generate.js';
 
 /** How the /mcp endpoint authenticates. */
 export type AuthMode = 'oauth' | 'token' | 'none';
@@ -292,6 +296,17 @@ export default {
               },
               userId,
             ),
+          descargarExcelInversionista: async (userId) => {
+            const portfolio = await getPortfolio(grogu.executor, userId);
+            if (!portfolio) return null;
+            const posiciones = itemsToPosiciones(portfolio.items);
+            if (posiciones.length === 0) return null;
+            // LLM classifier is the look-through fallback for slugs the crosswalk can't map.
+            const classify = makeLlmLeafClassifier({ apiKey });
+            const { rows, unresolved } = await lookThroughAllocation(posiciones, classify, CROSSWALK);
+            const bytes = await generarExcelDesdeAsignacion(rows);
+            return { bytes, filename: 'portafolio-sabbi.xlsx', unresolved };
+          },
         }
       : undefined;
 
