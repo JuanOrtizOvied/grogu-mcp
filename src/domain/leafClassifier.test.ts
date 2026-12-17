@@ -52,6 +52,17 @@ describe('makeLlmLeafClassifier', () => {
     expect(body).toContain('otros-cripto-btc'); // allowed-set appears in the prompt
   });
 
+  it('instructs the model to always pick the closest leaf for a real holding (NONE is not the easy out)', async () => {
+    let body = '';
+    const fetchFn = vi.fn(async (_url: string, init?: RequestInit) => {
+      body = String(init?.body ?? '');
+      return okResponse('cash-depositos-mm');
+    });
+    const classify = makeLlmLeafClassifier({ fetchFn: fetchFn as unknown as typeof fetch, apiKey: 'k' });
+    await classify({ nombre: 'AFP Profuturo (Fondo 2)' });
+    expect(body.toLowerCase()).toContain('más cercana');
+  });
+
   it('returns null (degrades) when the API responds with an error', async () => {
     const fetchFn = vi.fn(async () => new Response('boom', { status: 500 }));
     const classify = makeLlmLeafClassifier({ fetchFn: fetchFn as unknown as typeof fetch, apiKey: 'k' });

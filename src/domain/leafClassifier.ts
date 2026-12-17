@@ -16,9 +16,18 @@ const ALLOWED = TAXONOMY.map(
 ).join('\n');
 
 const SYSTEM = [
-  'Clasificás un producto de inversión o una sub-clase de activo en EXACTAMENTE una',
-  'hoja (leaf) de la taxonomía SABBI del template de Excel. Respondé SOLO con el id de',
-  'la hoja de la lista permitida, o la palabra NONE si ninguna aplica. Sin explicación.',
+  'Clasificás un holding de inversión (o una sub-clase de activo) en EXACTAMENTE una hoja',
+  '(leaf) de la taxonomía SABBI del template de Excel. SIEMPRE elegí la hoja más cercana por',
+  'la naturaleza económica del activo, aunque el calce no sea perfecto: no hay categoría',
+  '"otros" ni "no clasificado". Guía para calzar el subyacente real:',
+  '- Fondo de pensiones / AFP / fondo mixto balanceado → su clase pública dominante',
+  '  (renta variable o renta fija de mercados públicos según su perfil).',
+  '- Cuenta bancaria, efectivo, depósito a plazo, money market → Cash.',
+  '- Compensación diferida, plan de retención, cuenta por cobrar futura → la renta fija',
+  '  o el efectivo más parecido por plazo y certeza del flujo.',
+  '- Nota estructurada → la clase de su subyacente (p. ej. índice de acciones → renta variable).',
+  'Respondé SOLO con el id de la hoja de la lista permitida. Devolvé NONE ÚNICAMENTE si el',
+  'texto está vacío o no describe un activo/holding financiero. Sin explicación.',
   '',
   'Hojas permitidas (id = Categoría > Rubro > Subcategoría):',
   ALLOWED,
@@ -58,7 +67,7 @@ export function makeLlmLeafClassifier(deps: LlmClassifierDeps = {}): LeafClassif
       slug ? `slug underlying: ${slug}` : null,
       `producto: ${nombre}`,
       clase ? `clase informada: ${clase}` : null,
-      '¿Qué hoja (id) corresponde? Respondé solo el id o NONE.',
+      '¿Qué hoja (id) es la más cercana? Respondé solo el id.',
     ]
       .filter(Boolean)
       .join('\n');
