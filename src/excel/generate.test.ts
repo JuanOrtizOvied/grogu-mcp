@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import XlsxPopulate from 'xlsx-populate';
-import { generarExcel, generarExcelBase64 } from './generate.js';
+import {
+  generarExcel,
+  generarExcelBase64,
+  generarExcelDesdeAsignacion,
+} from './generate.js';
 import type { Posicion } from '../domain/portfolio.js';
 
 function pos(overrides: Partial<Posicion> = {}): Posicion {
@@ -56,5 +60,37 @@ describe('generarExcel', () => {
     const b64 = await generarExcelBase64(sample);
     const wb = await XlsxPopulate.fromDataAsync(Buffer.from(b64, 'base64'));
     expect(wb.sheet('Sheet1').cell('D17').value()).toBeCloseTo(0.25, 10);
+  });
+});
+
+describe('generarExcelDesdeAsignacion', () => {
+  it('fills Actual% cells from precomputed dRow fractions', async () => {
+    const wb = await XlsxPopulate.fromDataAsync(
+      await generarExcelDesdeAsignacion([
+        { dRow: 17, fraction: 0.25 },
+        { dRow: 59, fraction: 0.75 },
+      ]),
+    );
+    const ws = wb.sheet('Sheet1');
+    expect(ws.cell('D17').value()).toBeCloseTo(0.25, 10);
+    expect(ws.cell('D59').value()).toBeCloseTo(0.75, 10);
+  });
+
+  it('adds the same geographic formulas and preserves the template', async () => {
+    const wb = await XlsxPopulate.fromDataAsync(
+      await generarExcelDesdeAsignacion([{ dRow: 89, fraction: 1 }]),
+    );
+    const ws = wb.sheet('Sheet1');
+    const f = (addr: string) => ws.cell(addr).formula()?.replace(/^=/, '');
+    expect(f('D102')).toBe('D17+D18+D19+D45+D48+D51+D63+D70+D89');
+    expect(f('D20')).toBe('SUM(D17:D19)');
+  });
+
+  it('accepts an empty allocation (template unchanged, geo formulas still set)', async () => {
+    const wb = await XlsxPopulate.fromDataAsync(await generarExcelDesdeAsignacion([]));
+    const ws = wb.sheet('Sheet1');
+    const d17 = ws.cell('D17').value();
+    expect(d17 === undefined || d17 === null).toBe(true);
+    expect(ws.cell('D107').formula()?.replace(/^=/, '')).toBe('D102*D9');
   });
 });
