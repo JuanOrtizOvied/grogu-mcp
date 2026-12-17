@@ -58,6 +58,13 @@ without a homologation step.
       lookThroughAllocation(CROSSWALK + LLM fallback) -> generarExcelDesdeAsignacion. Exported
       CROSSWALK from classifyProduct.ts. Typecheck (app + worker) clean; full suite 340/340.
 
+- [x] T6 Per-product classification VIEW (user request): `classifyPositionsToTemplate` per-product
+      primitive (lookThroughAllocation now aggregates on top of it); `InvestorDetail.clasificacion`
+      + `InvestorDataDeps.classifyPositions`; admin detail section "Clasificación según el template"
+      (Producto | Ponderación | Categoría › Rubro › Subcategoría con % + no-clasificados); worker wires
+      classifyPositions via CROSSWALK + LLM; degrades to empty on LLM error. commit `4105ead`;
+      suite 348/348; tsc clean.
+
 ## Decisions settled during build
 - Excel TEMPLATE file is NOT changed (user, 2026-12-17). Generation only writes column D
   and the geo formulas; categories/subcategories/rows are untouched. Same template for
