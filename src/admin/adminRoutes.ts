@@ -378,6 +378,41 @@ function portfolioTable(d: InvestorDetail): string {
 <tbody>${rows}</tbody></table>`;
 }
 
+function pct1(fraction: number): string {
+  const r = Math.round(fraction * 1000) / 10;
+  return (Number.isInteger(r) ? String(r) : r.toFixed(1)) + '%';
+}
+
+/** How each product maps into the existing Excel template (categoría › rubro › subcategoría). */
+function classificationTable(d: InvestorDetail): string {
+  const cls = d.clasificacion ?? [];
+  if (cls.length === 0) return '';
+  const rows = cls
+    .map((c) => {
+      const mapeo =
+        c.leaves.length === 0
+          ? '<span class="off">sin clasificar</span>'
+          : c.leaves
+              .map(
+                (l) =>
+                  `${esc(l.categoria)} › ${esc(l.rubro)} › ${esc(l.sub)} <strong>${pct1(l.portion)}</strong>`,
+              )
+              .join('<br>');
+      const pend = c.unresolved.length
+        ? `<br><span class="off">sin clasificar: ${c.unresolved.map(esc).join(', ')}</span>`
+        : '';
+      return `<tr>
+        <td>${esc(c.nombre)}</td>
+        <td>${pct1(c.peso / 100)}</td>
+        <td>${mapeo}${pend}</td>
+      </tr>`;
+    })
+    .join('');
+  return `<p><em>Cómo se acomodó cada producto a las categorías/subcategorías del template (% dentro del producto).</em></p>
+<table><thead><tr><th>Producto</th><th>Ponderación</th><th>Mapeo al template (Categoría › Rubro › Subcategoría)</th></tr></thead>
+<tbody>${rows}</tbody></table>`;
+}
+
 function interactionsTable(d: InvestorDetail): string {
   if (d.interactions.length === 0) return '<p>Sin interacciones registradas.</p>';
   const rows = d.interactions
@@ -436,6 +471,7 @@ ${section(
   'Portafolio',
   `${d.posiciones.length > 0 ? `<p><a href="/admin/investors/${encodeURIComponent(i.userId)}/excel">Descargar Excel ↓</a></p>` : ''}${portfolioTable(d)}`,
 )}
+${(d.clasificacion ?? []).length > 0 ? section('Clasificación según el template', classificationTable(d)) : ''}
 ${section('Interacciones', interactionsTable(d))}
 ${section('Manifiesto', manifestoBlock(d))}
 ${section('Entrevista del manifiesto', interviewBlock(d))}`;

@@ -40,7 +40,7 @@ import { listInvestors, getInvestor } from './db/investors.js';
 import { loadInvestorDetail } from './admin/investorData.js';
 import { encryptToken, decryptToken } from './admin/tokenCrypto.js';
 import { itemsToPosiciones } from './mcp/userContext.js';
-import { lookThroughAllocation } from './domain/lookThrough.js';
+import { lookThroughAllocation, classifyPositionsToTemplate } from './domain/lookThrough.js';
 import { makeLlmLeafClassifier } from './domain/leafClassifier.js';
 import { generarExcelDesdeAsignacion } from './excel/generate.js';
 
@@ -293,6 +293,8 @@ export default {
                 getManifesto: (id) => getLatestManifesto(grogu.executor, id),
                 listManifestoVersions: (id) => listManifestoVersions(grogu.executor, id),
                 getInterview: (id) => getInterview(grogu.executor, id),
+                classifyPositions: (posiciones) =>
+                  classifyPositionsToTemplate(posiciones, makeLlmLeafClassifier({ apiKey }), CROSSWALK),
               },
               userId,
             ),

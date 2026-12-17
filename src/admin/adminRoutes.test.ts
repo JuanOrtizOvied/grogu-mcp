@@ -417,6 +417,54 @@ describe('handleAdmin', () => {
     expect(await res.text()).toContain('/admin/investors/u1/excel');
   });
 
+  it('shows how each product was classified against the Excel template', async () => {
+    const { deps } = fakeDeps({
+      getInvestor: async () => ({
+        investor: investorOne,
+        posiciones: [{ n: 'Fondo Mixto', c: 'Mixto', a: 10, g: 'EEUU', liq: 'Media' }],
+        interactions: [],
+        manifesto: null,
+        manifestoVersions: [],
+        interview: null,
+        clasificacion: [
+          {
+            nombre: 'Fondo Mixto',
+            peso: 10,
+            leaves: [
+              {
+                dRow: 28,
+                leafId: 'mp-deuda-privada',
+                categoria: 'Mercados Privados',
+                rubro: 'Deuda Privada',
+                sub: 'Private Debt',
+                portion: 0.8,
+              },
+              {
+                dRow: 45,
+                leafId: 'cd-real-estate-peru',
+                categoria: 'Club Deals',
+                rubro: 'Real Estate',
+                sub: 'Perú',
+                portion: 0.2,
+              },
+            ],
+            unresolved: ['algo-raro'],
+          },
+        ],
+      }),
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(
+      new Request('https://x/admin/investors/u1', { headers: { Cookie: cookie } }),
+      deps,
+    );
+    const body = await res.text();
+    expect(body).toContain('Private Debt');
+    expect(body).toContain('Mercados Privados');
+    expect(body).toContain('80%'); // within-product portion
+    expect(body).toContain('algo-raro'); // unresolved surfaced
+  });
+
   it('offers an Excel download link on the investor detail', async () => {
     const { deps } = fakeDeps({
       getInvestor: async () => ({

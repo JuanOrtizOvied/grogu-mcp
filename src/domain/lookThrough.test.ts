@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import { lookThroughAllocation, type LeafClassifier } from './lookThrough.js';
+import {
+  lookThroughAllocation,
+  classifyPositionsToTemplate,
+  type LeafClassifier,
+} from './lookThrough.js';
 import type { Posicion } from './portfolio.js';
 
 // Minimal crosswalk for tests: underlying slug -> taxonomy leaf id.
@@ -170,7 +174,7 @@ describe('lookThroughAllocation', () => {
     await expect(lookThroughAllocation([], neverClassify, CW)).rejects.toThrow(/al menos una posición/);
   });
 
-  it('dedupes repeated unresolved slugs', async () => {
+  it('dedupes repeated unresolved slugs (aggregate)', async () => {
     const { unresolved } = await lookThroughAllocation(
       [
         pos({ a: 50, underlying: [{ slugs: ['mystery'], percentage: 100 }] }),
@@ -180,5 +184,102 @@ describe('lookThroughAllocation', () => {
       CW,
     );
     expect(unresolved).toEqual(['mystery']);
+  });
+});
+
+describe('classifyPositionsToTemplate', () => {
+  it('reports per product the template leaves it maps to, with within-product portions', async () => {
+    const result = await classifyPositionsToTemplate(
+      [
+        pos({
+          n: 'Fondo Mixto',
+          a: 10,
+          underlying: [
+            { slugs: ['private-credit-senior'], percentage: 80 },
+            { slugs: ['club-deals-real-estate-peru'], percentage: 20 },
+          ],
+        }),
+      ],
+      neverClassify,
+      CW,
+    );
+    expect(result).toHaveLength(1);
+    const pc = result[0];
+    expect(pc.nombre).toBe('Fondo Mixto');
+    expect(pc.peso).toBe(10);
+    expect(pc.unresolved).toEqual([]);
+    expect(pc.leaves).toEqual([
+      {
+        dRow: 28,
+        leafId: 'mp-deuda-privada',
+        categoria: 'Mercados Privados',
+        rubro: 'Deuda Privada',
+        sub: 'Private Debt',
+        portion: 0.8,
+      },
+      {
+        dRow: 45,
+        leafId: 'cd-real-estate-peru',
+        categoria: 'Club Deals',
+        rubro: 'Real Estate',
+        sub: 'Perú',
+        portion: 0.2,
+      },
+    ]);
+  });
+
+  it('uses a valid sub (portion 1) when there is no underlying breakdown', async () => {
+    const [pc] = await classifyPositionsToTemplate(
+      [pos({ n: 'ETF', a: 5, sub: 'pub-rv-us-large' })],
+      neverClassify,
+      CW,
+    );
+    expect(pc.leaves).toEqual([
+      {
+        dRow: 59,
+        leafId: 'pub-rv-us-large',
+        categoria: 'Mercados Públicos',
+        rubro: 'Renta Variable Mercados Publicos',
+        sub: 'US Large Cap',
+        portion: 1,
+      },
+    ]);
+  });
+
+  it('lists a per-product unresolved slug and keeps the resolved leaves', async () => {
+    const [pc] = await classifyPositionsToTemplate(
+      [
+        pos({
+          n: 'Parcial',
+          a: 8,
+          underlying: [
+            { slugs: ['cash'], percentage: 60 },
+            { slugs: ['mystery'], percentage: 40 },
+          ],
+        }),
+      ],
+      neverClassify,
+      CW,
+    );
+    expect(pc.leaves.map((l) => l.leafId)).toEqual(['cash-depositos-mm']);
+    expect(pc.unresolved).toEqual(['mystery']);
+  });
+
+  it('is the basis for the aggregate (same dRow fractions)', async () => {
+    const posiciones = [
+      pos({ a: 50, underlying: [{ slugs: ['us-large-cap'], percentage: 100 }] }),
+      pos({
+        a: 50,
+        underlying: [
+          { slugs: ['us-large-cap'], percentage: 40 },
+          { slugs: ['cash'], percentage: 60 },
+        ],
+      }),
+    ];
+    const agg = await lookThroughAllocation(posiciones, neverClassify, CW);
+    expect(agg.rows).toEqual([
+      { dRow: 59, fraction: 0.7 },
+      { dRow: 89, fraction: 0.3 },
+    ]);
   });
 });

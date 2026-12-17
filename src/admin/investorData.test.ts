@@ -56,4 +56,47 @@ describe('loadInvestorDetail', () => {
     const out = await loadInvestorDetail(deps({ getPortfolio: async () => null }), 'u1');
     expect(out!.posiciones).toEqual([]);
   });
+
+  it('attaches the per-product template classification when classifyPositions is provided', async () => {
+    const out = await loadInvestorDetail(
+      deps({
+        classifyPositions: async (posiciones) =>
+          posiciones.map((p) => ({
+            nombre: p.n,
+            peso: p.a,
+            leaves: [
+              {
+                dRow: 59,
+                leafId: 'pub-rv-us-large',
+                categoria: 'Mercados Públicos',
+                rubro: 'Renta Variable Mercados Publicos',
+                sub: 'US Large Cap',
+                portion: 1,
+              },
+            ],
+            unresolved: [],
+          })),
+      }),
+      'u1',
+    );
+    expect(out!.clasificacion?.map((c) => c.nombre)).toEqual(['A', 'B']);
+    expect(out!.clasificacion?.[0].leaves[0].sub).toBe('US Large Cap');
+  });
+
+  it('leaves classification empty (no throw) when classifyPositions is absent', async () => {
+    const out = await loadInvestorDetail(deps(), 'u1');
+    expect(out!.clasificacion ?? []).toEqual([]);
+  });
+
+  it('degrades to empty classification when classifyPositions throws', async () => {
+    const out = await loadInvestorDetail(
+      deps({
+        classifyPositions: async () => {
+          throw new Error('LLM down');
+        },
+      }),
+      'u1',
+    );
+    expect(out!.clasificacion ?? []).toEqual([]);
+  });
 });

@@ -4,6 +4,7 @@ import type { PortfolioItem } from '../db/portfolios.js';
 import type { ManifestoSnapshot, ManifestoVersionSummary } from '../db/manifestos.js';
 import type { InterviewState } from '../db/manifestoInterview.js';
 import type { Posicion } from '../domain/portfolio.js';
+import type { PositionClassification } from '../domain/lookThrough.js';
 import { itemsToPosiciones } from '../mcp/userContext.js';
 
 /**
@@ -18,6 +19,8 @@ export interface InvestorDetail {
   manifesto: ManifestoSnapshot | null;
   manifestoVersions: ManifestoVersionSummary[];
   interview: InterviewState | null;
+  /** How each product was homologated into the Excel template (empty when not computed). */
+  clasificacion?: PositionClassification[];
 }
 
 /** Per-user read operations the detail view composes (injectable for tests). */
@@ -28,6 +31,8 @@ export interface InvestorDataDeps {
   getManifesto: (userId: string) => Promise<ManifestoSnapshot | null>;
   listManifestoVersions: (userId: string) => Promise<ManifestoVersionSummary[]>;
   getInterview: (userId: string) => Promise<InterviewState | null>;
+  /** Optional: homologate the reconstructed positions into template leaves (LLM-backed). */
+  classifyPositions?: (posiciones: Posicion[]) => Promise<PositionClassification[]>;
 }
 
 export async function loadInvestorDetail(
@@ -45,13 +50,26 @@ export async function loadInvestorDetail(
     deps.getInterview(userId),
   ]);
 
+  // peso (%) -> Posicion.a; legacy montos are ignored by itemsToPosiciones.
+  const posiciones = portfolio ? itemsToPosiciones(portfolio.items) : [];
+
+  // Best-effort homologation for display; an LLM failure must not break the detail page.
+  let clasificacion: PositionClassification[] = [];
+  if (deps.classifyPositions && posiciones.length > 0) {
+    try {
+      clasificacion = await deps.classifyPositions(posiciones);
+    } catch (e) {
+      console.error('classifyPositions error (ignored):', e instanceof Error ? e.message : e);
+    }
+  }
+
   return {
     investor,
-    // peso (%) -> Posicion.a; legacy montos are ignored by itemsToPosiciones.
-    posiciones: portfolio ? itemsToPosiciones(portfolio.items) : [],
+    posiciones,
     interactions,
     manifesto,
     manifestoVersions,
     interview,
+    clasificacion,
   };
 }
