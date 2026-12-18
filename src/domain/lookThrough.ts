@@ -97,6 +97,30 @@ function leafShare(leafId: string, portion: number): LeafShare {
   };
 }
 
+/**
+ * Rebuild a PositionClassification from the homologation PERSISTED on the position
+ * (`clasificacionTemplate` + `sinClasificar`, written at save time). Leaf labels are
+ * taken canonically from the taxonomy (by leafId), so a template change is reflected;
+ * invalid leaf ids are dropped. Returns null when nothing was persisted, so the caller
+ * recomputes. No classifier call is made here.
+ */
+export function storedClassification(p: Posicion): PositionClassification | null {
+  const raw = (p as { clasificacionTemplate?: unknown }).clasificacionTemplate;
+  if (!Array.isArray(raw)) return null;
+  const leaves: LeafShare[] = [];
+  for (const e of raw) {
+    const leafId = e && typeof e === 'object' ? (e as { leafId?: unknown }).leafId : undefined;
+    const portion = Number((e as { portion?: unknown })?.portion);
+    if (typeof leafId === 'string' && isValidLeafId(leafId) && Number.isFinite(portion)) {
+      leaves.push(leafShare(leafId, portion));
+    }
+  }
+  const sc = (p as { sinClasificar?: unknown }).sinClasificar;
+  const unresolved = Array.isArray(sc) ? sc.filter((x): x is string => typeof x === 'string') : [];
+  const peso = typeof p.a === 'number' && Number.isFinite(p.a) && p.a > 0 ? p.a : 0;
+  return { nombre: p.n, peso, leaves, unresolved };
+}
+
 /** Classify ONE product into template leaf shares (the per-product primitive). */
 async function classifyOne(
   p: Posicion,
@@ -145,12 +169,17 @@ export async function classifyPositionsToTemplate(
   posiciones: Posicion[],
   classify: LeafClassifier,
   crosswalk: Record<string, string>,
+  opts: { preferStored?: boolean } = {},
 ): Promise<PositionClassification[]> {
   if (!Array.isArray(posiciones) || posiciones.length === 0) {
     throw new Error('Se necesita al menos una posición para calcular la asignación actual');
   }
   const out: PositionClassification[] = [];
-  for (const p of posiciones) out.push(await classifyOne(p, classify, crosswalk));
+  for (const p of posiciones) {
+    // Prefer the homologation already persisted on the position; recompute only when absent.
+    const stored = opts.preferStored ? storedClassification(p) : null;
+    out.push(stored ?? (await classifyOne(p, classify, crosswalk)));
+  }
   return out;
 }
 
@@ -164,8 +193,9 @@ export async function lookThroughAllocation(
   posiciones: Posicion[],
   classify: LeafClassifier,
   crosswalk: Record<string, string>,
+  opts: { preferStored?: boolean } = {},
 ): Promise<LookThroughResult> {
-  const perPos = await classifyPositionsToTemplate(posiciones, classify, crosswalk);
+  const perPos = await classifyPositionsToTemplate(posiciones, classify, crosswalk, opts);
 
   const byRow = new Map<number, number>();
   const unresolved: string[] = [];

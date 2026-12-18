@@ -41,7 +41,7 @@ import { loadInvestorDetail } from './admin/investorData.js';
 import { encryptToken, decryptToken } from './admin/tokenCrypto.js';
 import { itemsToPosiciones } from './mcp/userContext.js';
 import { lookThroughAllocation, classifyPositionsToTemplate } from './domain/lookThrough.js';
-import { makeLlmLeafClassifier } from './domain/leafClassifier.js';
+import { makeLlmLeafClassifier, composeLeafClassifier } from './domain/leafClassifier.js';
 import { generarExcelDesdeAsignacion } from './excel/generate.js';
 
 /** How the /mcp endpoint authenticates. */
@@ -274,6 +274,12 @@ export default {
       : undefined;
 
     const encKey = env.TOKEN_ENC_KEY;
+    // Recompute homologation for OLD portfolios (saved before classification was persisted):
+    // catalog fuzzy (getLeafByName over the boba catalog) first, then the LLM fallback.
+    const adminClassifier = composeLeafClassifier(
+      (n) => getLeafByName(boba.executor, n),
+      makeLlmLeafClassifier({ apiKey }),
+    );
     const admin: AdminDeps | undefined = env.ADMIN_SECRET
       ? {
           adminSecret: env.ADMIN_SECRET,
@@ -293,8 +299,9 @@ export default {
                 getManifesto: (id) => getLatestManifesto(grogu.executor, id),
                 listManifestoVersions: (id) => listManifestoVersions(grogu.executor, id),
                 getInterview: (id) => getInterview(grogu.executor, id),
+                // Prefer the classification persisted at save time; recompute (catalog → LLM) only when absent.
                 classifyPositions: (posiciones) =>
-                  classifyPositionsToTemplate(posiciones, makeLlmLeafClassifier({ apiKey }), CROSSWALK),
+                  classifyPositionsToTemplate(posiciones, adminClassifier, CROSSWALK, { preferStored: true }),
               },
               userId,
             ),
@@ -303,9 +310,10 @@ export default {
             if (!portfolio) return null;
             const posiciones = itemsToPosiciones(portfolio.items);
             if (posiciones.length === 0) return null;
-            // LLM classifier is the look-through fallback for slugs the crosswalk can't map.
-            const classify = makeLlmLeafClassifier({ apiKey });
-            const { rows, unresolved } = await lookThroughAllocation(posiciones, classify, CROSSWALK);
+            // Prefer the stored homologation; recompute (catalog → LLM) only for products without it.
+            const { rows, unresolved } = await lookThroughAllocation(posiciones, adminClassifier, CROSSWALK, {
+              preferStored: true,
+            });
             const bytes = await generarExcelDesdeAsignacion(rows);
             return { bytes, filename: 'portafolio-sabbi.xlsx', unresolved };
           },

@@ -55,6 +55,10 @@ export interface Posicion {
   claseDetalle?: string | null;
   /** boba underlying breakdown formatted as "Name pct%, …", or null when absent. Derived, not user input. */
   temaDetalle?: string | null;
+  /** Persisted Excel-template homologation (array of leaf shares), set at save time. Not user input. */
+  clasificacionTemplate?: unknown;
+  /** Persisted unresolved slugs/names from the homologation. Not user input. */
+  sinClasificar?: unknown;
 }
 
 export interface PortfolioInput {
@@ -63,7 +67,9 @@ export interface PortfolioInput {
 }
 
 /** A position with every optional field resolved to a concrete value. */
-export type PosicionNormalizada = Required<Omit<Posicion, 'sub' | 'asset_class' | 'underlying'>> & {
+export type PosicionNormalizada = Required<
+  Omit<Posicion, 'sub' | 'asset_class' | 'underlying' | 'clasificacionTemplate' | 'sinClasificar'>
+> & {
   sub: string | null;
 };
 

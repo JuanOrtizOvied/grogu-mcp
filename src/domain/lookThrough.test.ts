@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   lookThroughAllocation,
   classifyPositionsToTemplate,
+  storedClassification,
   type LeafClassifier,
 } from './lookThrough.js';
 import type { Posicion } from './portfolio.js';
@@ -281,5 +282,70 @@ describe('classifyPositionsToTemplate', () => {
       { dRow: 59, fraction: 0.7 },
       { dRow: 89, fraction: 0.3 },
     ]);
+  });
+});
+
+describe('storedClassification', () => {
+  it('reads a persisted clasificacionTemplate back into a PositionClassification', () => {
+    const p = {
+      ...pos({ n: 'Guardado', a: 12 }),
+      clasificacionTemplate: [{ leafId: 'cash-depositos-mm', portion: 0.6 }, { leafId: 'pub-rv-us-large', portion: 0.4 }],
+      sinClasificar: ['algo'],
+    } as never;
+    const sc = storedClassification(p);
+    expect(sc).not.toBeNull();
+    expect(sc!.nombre).toBe('Guardado');
+    expect(sc!.peso).toBe(12);
+    expect(sc!.leaves.map((l) => [l.leafId, l.dRow, l.portion])).toEqual([
+      ['cash-depositos-mm', 89, 0.6],
+      ['pub-rv-us-large', 59, 0.4],
+    ]);
+    // canonical labels come from the taxonomy, not the stored blob
+    expect(sc!.leaves[0].sub).toContain('Money Market');
+    expect(sc!.unresolved).toEqual(['algo']);
+  });
+
+  it('returns null when there is no stored classification (so the caller recomputes)', () => {
+    expect(storedClassification(pos({ n: 'X' }))).toBeNull();
+  });
+
+  it('drops invalid leaf ids from the stored blob', () => {
+    const p = { ...pos({ n: 'Y', a: 5 }), clasificacionTemplate: [{ leafId: 'not-a-leaf', portion: 1 }] } as never;
+    const sc = storedClassification(p);
+    expect(sc!.leaves).toEqual([]);
+  });
+});
+
+describe('classifyPositionsToTemplate preferStored', () => {
+  it('uses the stored classification and does NOT call the classifier for it', async () => {
+    const classify = vi.fn<LeafClassifier>(async () => null);
+    const stored = {
+      ...pos({ n: 'Stored', a: 10 }),
+      clasificacionTemplate: [{ leafId: 'cash-depositos-mm', portion: 1 }],
+      sinClasificar: [],
+    } as never;
+    const result = await classifyPositionsToTemplate([stored], classify, CW, { preferStored: true });
+    expect(result[0].leaves[0].leafId).toBe('cash-depositos-mm');
+    expect(classify).not.toHaveBeenCalled();
+  });
+
+  it('recomputes a position that has no stored classification', async () => {
+    const classify = vi.fn<LeafClassifier>(async () => 'pub-rv-us-large');
+    const fresh = pos({ n: 'Fresh', a: 10, sub: null });
+    const [r] = await classifyPositionsToTemplate([fresh], classify, CW, { preferStored: true });
+    expect(r.leaves[0].leafId).toBe('pub-rv-us-large');
+    expect(classify).toHaveBeenCalled();
+  });
+
+  it('lookThroughAllocation preferStored aggregates from stored leaves', async () => {
+    const classify = vi.fn<LeafClassifier>(async () => null);
+    const stored = {
+      ...pos({ n: 'S', a: 10 }),
+      clasificacionTemplate: [{ leafId: 'cash-depositos-mm', portion: 1 }],
+      sinClasificar: [],
+    } as never;
+    const { rows } = await lookThroughAllocation([stored], classify, CW, { preferStored: true });
+    expect(rows).toEqual([{ dRow: 89, fraction: 1 }]);
+    expect(classify).not.toHaveBeenCalled();
   });
 });
