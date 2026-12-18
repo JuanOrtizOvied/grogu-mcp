@@ -101,6 +101,25 @@ without a homologation step.
   items, all to populate; classifications sensible (incl. multi-leaf look-through). APPLY pending user
   go-ahead (prod write).
 
+## T9 Per-investor "Clasificar y guardar" button (user: option 1, conditional)
+- Decision (user): a per-investor button (safe for Worker limits), shown ONLY when the
+  investor has pending products. "Pendiente" = NOT (persisted AND fully resolved): never
+  saved, OR saved but unresolved. Visibility reads the STORED state, not the on-view recompute.
+- Read side: lookThrough `isStoredResolved(p)` + `hayClasificacionPendiente(posiciones)`;
+  investorData exposes `clasificacionPendiente`; adminRoutes renders the button + `POST
+  /admin/investors/<id>/clasificar` (auth-gated, 303 back). worker `clasificarInversionista`
+  recomputes (catalog→LLM) the pending ones and persists in place.
+- Persist safely: db `updateItemMetadata(exec,id,meta)` (additive UPDATE by id; NO
+  delete/reinsert → no data loss, no dropped items). getPortfolio now returns item `id`.
+- Shared `src/domain/clasificacionBackfill.ts` `computeClasificacionUpdates(items,...)` backs
+  BOTH the button and the backfill script (same rule). Candidate gate = itemsToPosiciones
+  contract (`isLivePosition`: n/c/g/liq + peso>0). CRITICAL: legacy rows carrying only an old
+  absolute `a` (monto, confidential) and NO `peso` are excluded and never read as a weight.
+- VERIFIED (read-only): backfill dry-run dropped from candidatos=260/sin_resolver=143 to
+  candidatos=117/sin_resolver=0 once the legacy gate was applied — i.e. ALL 117 real live
+  positions classify cleanly; the 143 were dead seed/demo rows the live app already ignores.
+  Suite 379/379; tsc clean (app+worker). Commit f21be49.
+
 ## Decisions settled during build
 - Excel TEMPLATE file is NOT changed (user, 2026-12-17). Generation only writes column D
   and the geo formulas; categories/subcategories/rows are untouched. Same template for
