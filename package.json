@@ -13,6 +13,7 @@
     "preview": "tsx src/ui/preview.ts",
     "migrate:grogu": "tsx src/db/migrate-grogu.ts",
     "purge:montos": "tsx src/db/purge-montos.ts",
+    "backfill:clasificacion": "tsx src/db/backfill-clasificacion.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "cf-typegen": "wrangler types",
