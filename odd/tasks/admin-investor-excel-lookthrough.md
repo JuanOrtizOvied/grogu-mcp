@@ -75,6 +75,19 @@ without a homologation step.
 - Note: forced best-fit means some edge mappings are approximate; the "Clasificación" section
   surfaces each one for review. Per-name overrides were explicitly NOT used (user chose the LLM).
 
+## T7 Persist template classification per product (user request)
+- On save (`mostrar_dashboard`, fresh positions), each product's look-through classification is
+  computed and stored in `metadata.clasificacionTemplate` (array of {leafId, categoria, rubro,
+  sub, portion}) + `metadata.sinClasificar`. Commit `7e97539`.
+- New pure helpers (TDD): `mergeClasificacion(items, cls)` in userContext.ts; `composeLeafClassifier(byName, fallback)`
+  in leafClassifier.ts (catalog getLeafByName → LLM). buildServer wires `classifyPositions` default =
+  classifyPositionsToTemplate(pos, compose(getLeaf, LLM), CROSSWALK) and calls it in the save branch (best-effort).
+- Verified live (read-only) on Pietro: every product maps, cobertura 100% (PIMCO→High Yield, AFP→Perú,
+  retention plans→US Treasuries, Casa→Residencial, cuentas→Cash). Suite 355/355; tsc clean.
+- CAVEATS (open): (1) forward-only — existing saved portfolios lack the field until re-saved (backfill
+  migration pending if wanted). (2) Nothing READS the stored field yet — admin view/download still
+  recompute via LLM; wiring them to prefer the stored classification is the natural follow-up.
+
 ## Decisions settled during build
 - Excel TEMPLATE file is NOT changed (user, 2026-12-17). Generation only writes column D
   and the geo formulas; categories/subcategories/rows are untouched. Same template for
