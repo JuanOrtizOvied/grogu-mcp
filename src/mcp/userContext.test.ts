@@ -2,10 +2,12 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   mapPositionsToItems,
   itemsToPosiciones,
+  mergeClasificacion,
   authSub,
   recordToolCall,
   type PersistenceDeps,
 } from './userContext.js';
+import type { PositionClassification } from '../domain/lookThrough.js';
 
 function fakeDeps(over: Partial<PersistenceDeps> = {}): PersistenceDeps {
   return {
@@ -120,5 +122,46 @@ describe('recordToolCall', () => {
     const deps = fakeDeps({ upsertUser: vi.fn(async () => { throw new Error('db down'); }) });
     await expect(recordToolCall(deps, extraWithAuth, 't', {})).resolves.toBeNull();
     err.mockRestore();
+  });
+});
+
+describe('mergeClasificacion', () => {
+  const leaf = (leafId: string, dRow: number, portion: number) => ({
+    dRow,
+    leafId,
+    categoria: 'Cash y Equivalentes',
+    rubro: 'Cash',
+    sub: 'Depósitos a Plazo, Fondos de Money Market',
+    portion,
+  });
+  const cls: PositionClassification[] = [
+    { nombre: 'A', peso: 60, leaves: [leaf('cash-depositos-mm', 89, 1)], unresolved: [] },
+    { nombre: 'B', peso: 40, leaves: [], unresolved: ['mystery'] },
+  ];
+
+  it('attaches clasificacionTemplate + sinClasificar into each item metadata, preserving the rest', () => {
+    const items = mapPositionsToItems([
+      { n: 'A', a: 60, c: 'Cash', g: 'Perú', liq: 'Alta' } as never,
+      { n: 'B', a: 40, c: 'Mixto', g: 'EEUU', liq: 'Media' } as never,
+    ]);
+    const out = mergeClasificacion(items, cls);
+    const m0 = out[0].metadata as Record<string, unknown>;
+    const m1 = out[1].metadata as Record<string, unknown>;
+    expect((m0.clasificacionTemplate as unknown[]).length).toBe(1);
+    expect((m0.clasificacionTemplate as Array<{ sub: string }>)[0].sub).toContain('Money Market');
+    expect(m0.sinClasificar).toEqual([]);
+    expect(m1.clasificacionTemplate).toEqual([]);
+    expect(m1.sinClasificar).toEqual(['mystery']);
+    // Existing metadata preserved; no amount value leaks (monto column stays null, no `a`).
+    expect(m0.n).toBe('A');
+    expect(m0.peso).toBe(60);
+    expect(out[0].monto).toBeNull();
+    expect(m0.a).toBeUndefined();
+  });
+
+  it('returns the items unchanged when lengths do not align (never corrupts)', () => {
+    const items = mapPositionsToItems([{ n: 'A', a: 100, c: 'Cash', g: 'Perú', liq: 'Alta' } as never]);
+    const out = mergeClasificacion(items, cls); // cls has 2, items 1
+    expect(out).toBe(items);
   });
 });

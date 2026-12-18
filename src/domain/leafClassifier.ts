@@ -60,6 +60,27 @@ function extractLeaf(content: unknown): string | null {
  * caller leaves the share unresolved rather than mapping it to a wrong row.
  * Results are cached in-process by input to avoid re-classifying the same slug.
  */
+/**
+ * Chain a deterministic by-name resolver (e.g. the boba catalog fuzzy match,
+ * `getLeafByName`) BEFORE a fallback classifier (the LLM): if the resolver returns
+ * a valid leaf id, use it; otherwise defer to the fallback. The resolver is
+ * best-effort — a thrown error just falls through to the fallback.
+ */
+export function composeLeafClassifier(
+  byName: (nombre: string) => Promise<string | null>,
+  fallback: LeafClassifier,
+): LeafClassifier {
+  return async (input) => {
+    try {
+      const viaName = await byName(input.nombre);
+      if (typeof viaName === 'string' && isValidLeafId(viaName)) return viaName;
+    } catch {
+      /* best-effort: fall through to the fallback */
+    }
+    return fallback(input);
+  };
+}
+
 export function makeLlmLeafClassifier(deps: LlmClassifierDeps = {}): LeafClassifier {
   const apiKey = deps.apiKey ?? process.env.OPENAI_API_KEY ?? '';
   const fetchFn = deps.fetchFn ?? fetch;

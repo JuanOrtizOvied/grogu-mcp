@@ -1,5 +1,6 @@
 import type { PortfolioItem } from '../db/portfolios.js';
 import type { Posicion } from '../domain/portfolio.js';
+import type { PositionClassification } from '../domain/lookThrough.js';
 import type {
   ManifestoSections,
   ManifestoSnapshot,
@@ -72,6 +73,29 @@ export function mapPositionsToItems(
       metadata: { ...sinMonto, peso: relativeWeight(p.a, total) },
     };
   });
+}
+
+/**
+ * Persist the Excel-template homologation alongside each product: writes the
+ * look-through leaves (categoría/rubro/subcategoría + portion) into
+ * `metadata.clasificacionTemplate` and anything unmapped into `metadata.sinClasificar`.
+ * Items and `cls` are aligned 1:1 by index (both derive from the same positions, in
+ * order). If the lengths disagree, the items are returned untouched so a mismatch
+ * never corrupts the stored portfolio. No montos are involved.
+ */
+export function mergeClasificacion(
+  items: PortfolioItem[],
+  cls: PositionClassification[],
+): PortfolioItem[] {
+  if (items.length !== cls.length) return items;
+  return items.map((it, i) => ({
+    ...it,
+    metadata: {
+      ...((it.metadata as Record<string, unknown> | null | undefined) ?? {}),
+      clasificacionTemplate: cls[i].leaves,
+      sinClasificar: cls[i].unresolved,
+    },
+  }));
 }
 
 const LIQ_VALUES = new Set(['Alta', 'Media', 'Baja']);

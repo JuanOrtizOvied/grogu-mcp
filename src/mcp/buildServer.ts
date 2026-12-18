@@ -19,7 +19,9 @@ import {
 } from '../db/catalogSearch.js';
 import { poolExecutor } from '../db/pool.js';
 import { getSeriesReturnByName, type SeriesReturn } from '../db/seriesReturns.js';
-import { getLeafByName } from '../db/classifyProduct.js';
+import { getLeafByName, CROSSWALK } from '../db/classifyProduct.js';
+import { classifyPositionsToTemplate, type PositionClassification } from '../domain/lookThrough.js';
+import { composeLeafClassifier, makeLlmLeafClassifier } from '../domain/leafClassifier.js';
 import { formatBreakdown } from '../domain/breakdown.js';
 import { consultarCanon, type CanonOpts, type CanonSearchResult } from '../db/canonSearch.js';
 import { canonExecutor } from '../db/canonPool.js';
@@ -43,7 +45,13 @@ import {
   resetInterview,
 } from '../db/manifestoInterview.js';
 import { pasoEntrevista } from '../domain/manifiestoEntrevista.js';
-import { recordToolCall, mapPositionsToItems, itemsToPosiciones, type PersistenceDeps } from './userContext.js';
+import {
+  recordToolCall,
+  mapPositionsToItems,
+  mergeClasificacion,
+  itemsToPosiciones,
+  type PersistenceDeps,
+} from './userContext.js';
 import type { Posicion } from '../domain/portfolio.js';
 
 /**
@@ -167,6 +175,8 @@ export interface ServerDeps {
   persistence?: PersistenceDeps;
   getSeriesReturn?: (name: string) => Promise<SeriesReturn | null>;
   getLeaf?: (name: string) => Promise<string | null>;
+  /** Homologate positions into Excel-template leaves (per product) to persist on save. */
+  classifyPositions?: (posiciones: Posicion[]) => Promise<PositionClassification[]>;
 }
 
 /** Render one catalog product's classification as a single text line the model can read. */
@@ -235,6 +245,16 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   const getSeriesReturn =
     deps.getSeriesReturn ?? ((name: string) => getSeriesReturnByName(poolExecutor, name));
   const getLeaf = deps.getLeaf ?? ((name: string) => getLeafByName(poolExecutor, name));
+  // Default homologation: underlying slug via CROSSWALK, else catalog fuzzy (getLeaf),
+  // else the LLM classifier. Computed once at save time and persisted per product.
+  const classifyPositions =
+    deps.classifyPositions ??
+    ((pos: Posicion[]) =>
+      classifyPositionsToTemplate(
+        pos,
+        composeLeafClassifier((n) => getLeaf(n), makeLlmLeafClassifier({})),
+        CROSSWALK,
+      ));
   const persistence: PersistenceDeps = deps.persistence ?? {
     upsertUser: (i) => upsertUser(groguExecutor, i),
     logInteraction: (i) => logInteraction(groguExecutor, i),
@@ -321,7 +341,14 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       // Persist only fresh positions; viewing the saved portfolio does not re-save.
       if (user && !fromSaved) {
         try {
-          await persistence.savePortfolio(user.id, mapPositionsToItems(posiciones));
+          let items = mapPositionsToItems(posiciones);
+          // Persist the Excel-template homologation (categoría/subcategoría) per product.
+          try {
+            items = mergeClasificacion(items, await classifyPositions(posiciones));
+          } catch (e) {
+            console.error('classifyPositions error (ignored):', e instanceof Error ? e.message : e);
+          }
+          await persistence.savePortfolio(user.id, items);
         } catch (e) {
           console.error('savePortfolio error (ignored):', e instanceof Error ? e.message : e);
         }

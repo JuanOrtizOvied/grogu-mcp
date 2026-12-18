@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { makeLlmLeafClassifier } from './leafClassifier.js';
+import { makeLlmLeafClassifier, composeLeafClassifier } from './leafClassifier.js';
+import type { LeafClassifier } from './lookThrough.js';
 
 function okResponse(content: string): Response {
   return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
@@ -74,5 +75,38 @@ describe('makeLlmLeafClassifier', () => {
     const classify = makeLlmLeafClassifier({ fetchFn: fetchFn as unknown as typeof fetch, apiKey: '' });
     expect(await classify({ nombre: 'X' })).toBeNull();
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
+describe('composeLeafClassifier', () => {
+  it('uses the by-name resolver (catalog) when it returns a valid leaf; LLM not called', async () => {
+    const byName = vi.fn(async () => 'pub-rv-us-large');
+    const fallback = vi.fn<LeafClassifier>(async () => 'cash-depositos-mm');
+    const classify = composeLeafClassifier(byName, fallback);
+    expect(await classify({ nombre: 'VOO' })).toBe('pub-rv-us-large');
+    expect(byName).toHaveBeenCalledWith('VOO');
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the LLM when the by-name resolver returns null', async () => {
+    const byName = vi.fn(async () => null);
+    const fallback = vi.fn<LeafClassifier>(async () => 'cash-depositos-mm');
+    const classify = composeLeafClassifier(byName, fallback);
+    expect(await classify({ slug: 's', nombre: 'X', clase: 'c' })).toBe('cash-depositos-mm');
+    expect(fallback).toHaveBeenCalledWith({ slug: 's', nombre: 'X', clase: 'c' });
+  });
+
+  it('falls back when the by-name resolver returns an invalid leaf id', async () => {
+    const byName = vi.fn(async () => 'not-a-leaf');
+    const fallback = vi.fn<LeafClassifier>(async () => 'cash-depositos-mm');
+    const classify = composeLeafClassifier(byName, fallback);
+    expect(await classify({ nombre: 'X' })).toBe('cash-depositos-mm');
+  });
+
+  it('falls back (does not throw) when the by-name resolver throws', async () => {
+    const byName = vi.fn(async () => { throw new Error('db down'); });
+    const fallback = vi.fn<LeafClassifier>(async () => 'cash-depositos-mm');
+    const classify = composeLeafClassifier(byName, fallback);
+    expect(await classify({ nombre: 'X' })).toBe('cash-depositos-mm');
   });
 });
