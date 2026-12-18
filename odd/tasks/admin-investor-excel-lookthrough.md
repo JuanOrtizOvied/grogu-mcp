@@ -88,6 +88,19 @@ without a homologation step.
   migration pending if wanted). (2) Nothing READS the stored field yet — admin view/download still
   recompute via LLM; wiring them to prefer the stored classification is the natural follow-up.
 
+## T8 Read stored classification + backfill (user: "ambos")
+- Read side (commit `fe8279d`): `storedClassification(p)` reads persisted clasificacionTemplate/sinClasificar
+  back into a PositionClassification (canonical labels via taxonomy); `classifyPositionsToTemplate`
+  and `lookThroughAllocation` take `{ preferStored }`. Worker admin detail + Excel download now pass
+  preferStored:true and recompute (catalog getLeafByName → LLM) only for products without it.
+  Posicion gains optional clasificacionTemplate/sinClasificar (excluded from PosicionNormalizada).
+  Tests added; suite 361/361; tsc clean (app + worker).
+- Backfill (commit `097c366`): src/db/backfill-clasificacion.ts (npm run backfill:clasificacion),
+  DRY-RUN by default, --apply to write, --force to re-classify. Idempotent (skips items that already
+  have it); additive UPDATE of metadata by item id; no montos. DRY-RUN verified: 12 portfolios / 260
+  items, all to populate; classifications sensible (incl. multi-leaf look-through). APPLY pending user
+  go-ahead (prod write).
+
 ## Decisions settled during build
 - Excel TEMPLATE file is NOT changed (user, 2026-12-17). Generation only writes column D
   and the geo formulas; categories/subcategories/rows are untouched. Same template for
