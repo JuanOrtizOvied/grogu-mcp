@@ -6,6 +6,7 @@ import type { InterviewState } from '../db/manifestoInterview.js';
 import type { Posicion } from '../domain/portfolio.js';
 import type { PositionClassification } from '../domain/lookThrough.js';
 import { itemsToPosiciones } from '../mcp/userContext.js';
+import { hayClasificacionPendiente } from '../domain/lookThrough.js';
 
 /**
  * Everything the admin console can show for one investor. CONFIDENTIALITY: the
@@ -21,6 +22,11 @@ export interface InvestorDetail {
   interview: InterviewState | null;
   /** How each product was homologated into the Excel template (empty when not computed). */
   clasificacion?: PositionClassification[];
+  /**
+   * True when at least one product still lacks a persisted, fully-resolved classification
+   * (never saved, or saved but unresolved). Drives the "Clasificar y guardar" button.
+   */
+  clasificacionPendiente?: boolean;
 }
 
 /** Per-user read operations the detail view composes (injectable for tests). */
@@ -71,5 +77,7 @@ export async function loadInvestorDetail(
     manifestoVersions,
     interview,
     clasificacion,
+    // Visibility reflects the STORED state (not the on-the-fly recompute above).
+    clasificacionPendiente: hayClasificacionPendiente(posiciones),
   };
 }

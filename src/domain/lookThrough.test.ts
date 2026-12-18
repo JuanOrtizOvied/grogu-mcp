@@ -3,6 +3,8 @@ import {
   lookThroughAllocation,
   classifyPositionsToTemplate,
   storedClassification,
+  isStoredResolved,
+  hayClasificacionPendiente,
   type LeafClassifier,
 } from './lookThrough.js';
 import type { Posicion } from './portfolio.js';
@@ -347,5 +349,41 @@ describe('classifyPositionsToTemplate preferStored', () => {
     const { rows } = await lookThroughAllocation([stored], classify, CW, { preferStored: true });
     expect(rows).toEqual([{ dRow: 89, fraction: 1 }]);
     expect(classify).not.toHaveBeenCalled();
+  });
+});
+
+describe('isStoredResolved / hayClasificacionPendiente (button visibility, by STORED state)', () => {
+  const stored = (over: Record<string, unknown>) => ({ ...pos({ n: 'P', a: 10 }), ...over }) as never;
+
+  it('a position with a persisted, fully-resolved classification is NOT pending', () => {
+    const p = stored({ clasificacionTemplate: [{ leafId: 'cash-depositos-mm', portion: 1 }], sinClasificar: [] });
+    expect(isStoredResolved(p)).toBe(true);
+    expect(hayClasificacionPendiente([p])).toBe(false);
+  });
+
+  it('a position with NO persisted classification is pending (needs saving)', () => {
+    expect(isStoredResolved(pos({ n: 'X' }))).toBe(false);
+    expect(hayClasificacionPendiente([pos({ n: 'X' })])).toBe(true);
+  });
+
+  it('a position persisted but left unresolved is pending', () => {
+    const p = stored({ clasificacionTemplate: [], sinClasificar: ['algo'] });
+    expect(isStoredResolved(p)).toBe(false);
+    expect(hayClasificacionPendiente([p])).toBe(true);
+  });
+
+  it('a position persisted with leaves but still carrying unresolved slugs is pending', () => {
+    const p = stored({ clasificacionTemplate: [{ leafId: 'cash-depositos-mm', portion: 0.5 }], sinClasificar: ['resto'] });
+    expect(isStoredResolved(p)).toBe(false);
+    expect(hayClasificacionPendiente([p])).toBe(true);
+  });
+
+  it('is pending when ANY position is not resolved, even if others are', () => {
+    const ok = stored({ clasificacionTemplate: [{ leafId: 'cash-depositos-mm', portion: 1 }], sinClasificar: [] });
+    expect(hayClasificacionPendiente([ok, pos({ n: 'Y' })])).toBe(true);
+  });
+
+  it('an empty portfolio has nothing pending (no button)', () => {
+    expect(hayClasificacionPendiente([])).toBe(false);
   });
 });

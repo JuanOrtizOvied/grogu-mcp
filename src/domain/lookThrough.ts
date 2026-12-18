@@ -121,6 +121,21 @@ export function storedClassification(p: Posicion): PositionClassification | null
   return { nombre: p.n, peso, leaves, unresolved };
 }
 
+/**
+ * True when the position already carries a PERSISTED and fully-resolved classification
+ * (non-empty leaves, nothing left unresolved). Looks only at the stored state, never a
+ * fresh recompute — the admin button must reflect what is saved, not what could be computed.
+ */
+export function isStoredResolved(p: Posicion): boolean {
+  const s = storedClassification(p);
+  return s !== null && s.leaves.length > 0 && s.unresolved.length === 0;
+}
+
+/** True when ANY position still needs classifying or saving (drives the admin button). */
+export function hayClasificacionPendiente(posiciones: Posicion[]): boolean {
+  return posiciones.some((p) => !isStoredResolved(p));
+}
+
 /** Classify ONE product into template leaf shares (the per-product primitive). */
 async function classifyOne(
   p: Posicion,

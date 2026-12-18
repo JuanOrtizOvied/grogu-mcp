@@ -1,6 +1,8 @@
 import type { QueryExecutor } from './pool.js';
 
 export interface PortfolioItem {
+  /** DB row id; present when read via getPortfolio, absent when building items to save. */
+  id?: string;
   producto: string;
   ticker_isin?: string | null;
   monto?: number | null;
@@ -63,8 +65,23 @@ export async function getPortfolio(
   if (p.rows.length === 0) return null;
   const portfolioId = p.rows[0].id as string;
   const { rows } = await exec(
-    'SELECT producto, ticker_isin, monto, moneda, custodio, metadata FROM portfolio_items WHERE portfolio_id = $1 ORDER BY id',
+    'SELECT id, producto, ticker_isin, monto, moneda, custodio, metadata FROM portfolio_items WHERE portfolio_id = $1 ORDER BY id',
     [portfolioId],
   );
   return { portfolioId, items: rows as PortfolioItem[] };
+}
+
+/**
+ * Additively update a single item's metadata in place (no delete/reinsert, so other items
+ * and other metadata fields are untouched). Used to persist the template classification.
+ */
+export async function updateItemMetadata(
+  exec: QueryExecutor,
+  itemId: string,
+  metadata: unknown,
+): Promise<void> {
+  await exec('UPDATE portfolio_items SET metadata = $1 WHERE id = $2', [
+    metadata === undefined || metadata === null ? null : JSON.stringify(metadata),
+    itemId,
+  ]);
 }

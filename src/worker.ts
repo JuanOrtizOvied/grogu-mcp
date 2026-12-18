@@ -19,7 +19,8 @@ import { getSeriesReturnByName } from './db/seriesReturns.js';
 import { getLeafByName, CROSSWALK } from './db/classifyProduct.js';
 import { upsertUser } from './db/users.js';
 import { logInteraction, listInteractionsByUser } from './db/interactions.js';
-import { savePortfolio, getPortfolio } from './db/portfolios.js';
+import { savePortfolio, getPortfolio, updateItemMetadata } from './db/portfolios.js';
+import { computeClasificacionUpdates } from './domain/clasificacionBackfill.js';
 import {
   saveManifestoVersion,
   getLatestManifesto,
@@ -316,6 +317,17 @@ export default {
             });
             const bytes = await generarExcelDesdeAsignacion(rows);
             return { bytes, filename: 'portafolio-sabbi.xlsx', unresolved };
+          },
+          clasificarInversionista: async (userId) => {
+            const portfolio = await getPortfolio(grogu.executor, userId);
+            if (!portfolio) return null;
+            const items = portfolio.items
+              .filter((it): it is typeof it & { id: string } => typeof it.id === 'string')
+              .map((it) => ({ id: it.id, metadata: (it.metadata ?? null) as Record<string, unknown> | null }));
+            // Fresh recompute (catalog → LLM) for the missing/unresolved ones; persist in place by id.
+            const { updates, stats } = await computeClasificacionUpdates(items, adminClassifier, CROSSWALK);
+            for (const u of updates) await updateItemMetadata(grogu.executor, u.id, u.metadata);
+            return stats;
           },
         }
       : undefined;

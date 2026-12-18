@@ -505,3 +505,70 @@ describe('handleAdmin', () => {
     expect(body).toContain('&lt;script&gt;');
   });
 });
+
+describe('investor classification button + persist route', () => {
+  const investor = {
+    userId: 'u1',
+    oauth_sub: 'tok_aaa',
+    email: 'u1@mcp',
+    display_name: null,
+    created_at: '2026-02-01',
+    nombre: 'Juan',
+    apellidos: 'Pérez',
+    tokenEmail: 'juan@sabbi.io',
+    empresa: 'SABBI',
+    activo: true,
+  };
+  const detail = (over: Record<string, unknown> = {}) => ({
+    investor,
+    posiciones: [{ n: 'Apple', c: 'RV', g: 'EEUU', liq: 'Alta', a: 100 }],
+    interactions: [],
+    manifesto: null,
+    manifestoVersions: [],
+    interview: null,
+    clasificacion: [],
+    ...over,
+  });
+  const authed = (url: string, cookie: string, method = 'GET') =>
+    new Request(url, { method, headers: { Cookie: cookie } });
+
+  it('shows the "Clasificar y guardar" button when classification is pending', async () => {
+    const { deps } = fakeDeps({ getInvestor: async () => detail({ clasificacionPendiente: true }) as never });
+    const cookie = await login(deps);
+    const res = await handleAdmin(authed('https://x/admin/investors/u1', cookie), deps);
+    const body = await res.text();
+    expect(body).toContain('/admin/investors/u1/clasificar');
+    expect(body).toContain('Clasificar y guardar');
+  });
+
+  it('hides the button when nothing is pending', async () => {
+    const { deps } = fakeDeps({ getInvestor: async () => detail({ clasificacionPendiente: false }) as never });
+    const cookie = await login(deps);
+    const res = await handleAdmin(authed('https://x/admin/investors/u1', cookie), deps);
+    const body = await res.text();
+    expect(body).not.toContain('/clasificar');
+    expect(body).not.toContain('Clasificar y guardar');
+  });
+
+  it('POST /admin/investors/<id>/clasificar calls the dep and redirects back', async () => {
+    const calls: string[] = [];
+    const { deps } = fakeDeps({
+      getInvestor: async () => detail({ clasificacionPendiente: true }) as never,
+      clasificarInversionista: async (id) => {
+        calls.push(id);
+        return { candidatos: 1, sinResolver: 0 };
+      },
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(authed('https://x/admin/investors/u1/clasificar', cookie, 'POST'), deps);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('Location')).toBe('/admin/investors/u1');
+    expect(calls).toEqual(['u1']);
+  });
+
+  it('the persist route requires authentication', async () => {
+    const { deps } = fakeDeps({ clasificarInversionista: async () => ({ candidatos: 0, sinResolver: 0 }) });
+    const res = await handleAdmin(new Request('https://x/admin/investors/u1/clasificar', { method: 'POST' }), deps);
+    expect(res.status).toBe(401);
+  });
+});

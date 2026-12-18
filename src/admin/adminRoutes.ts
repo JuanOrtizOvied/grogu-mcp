@@ -32,6 +32,12 @@ export interface AdminDeps {
   descargarExcelInversionista?: (
     userId: string,
   ) => Promise<{ bytes: Uint8Array; filename: string; unresolved: string[] } | null>;
+  /**
+   * Recompute and PERSIST the template classification for one investor's stored portfolio
+   * (only products that are missing it or were left unresolved). Returns how many products
+   * were (re)classified. Absent → the "Clasificar y guardar" button/route is disabled.
+   */
+  clasificarInversionista?: (userId: string) => Promise<{ candidatos: number; sinResolver: number } | null>;
   /** Decrypt a stored token blob to its raw token (for "copy URL"); null if unrecoverable. Absent → no per-row copy. */
   decryptToken?: (enc: string | null) => string | null;
   /** Injectable for tests; defaults to a random UUID. */
@@ -456,6 +462,16 @@ function interviewBlock(d: InvestorDetail): string {
   return `${answers ? `<ul>${answers}</ul>` : ''}${pending}`;
 }
 
+/** "Clasificar y guardar" — shown only when something is still unsaved or unresolved. */
+function clasificarButton(d: InvestorDetail): string {
+  if (!d.clasificacionPendiente) return '';
+  const id = encodeURIComponent(d.investor.userId);
+  return `<form method="post" action="/admin/investors/${id}/clasificar" style="margin:.4rem 0 0">
+  <button type="submit">Clasificar y guardar</button>
+  <em style="margin-left:.7rem">Hay productos sin clasificación guardada o sin resolver.</em>
+</form>`;
+}
+
 function investorDetailPage(d: InvestorDetail): string {
   const i = d.investor;
   return `<h1>${esc(personName(i))}</h1>
@@ -469,7 +485,7 @@ ${section('Identidad', `<dl>
 </dl>`)}
 ${section(
   'Portafolio',
-  `${d.posiciones.length > 0 ? `<p><a href="/admin/investors/${encodeURIComponent(i.userId)}/excel">Descargar Excel ↓</a></p>` : ''}${portfolioTable(d)}`,
+  `${d.posiciones.length > 0 ? `<p><a href="/admin/investors/${encodeURIComponent(i.userId)}/excel">Descargar Excel ↓</a></p>${clasificarButton(d)}` : ''}${portfolioTable(d)}`,
 )}
 ${(d.clasificacion ?? []).length > 0 ? section('Clasificación según el template', classificationTable(d)) : ''}
 ${section('Interacciones', interactionsTable(d))}
@@ -540,6 +556,14 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
       file.bytes.byteOffset + file.bytes.byteLength,
     ) as ArrayBuffer;
     return new Response(body, { status: 200, headers });
+  }
+
+  const clasMatch = /^\/admin\/investors\/([^/]+)\/clasificar$/.exec(pathname);
+  if (clasMatch && method === 'POST') {
+    const userId = decodeURIComponent(clasMatch[1]);
+    if (deps.clasificarInversionista) await deps.clasificarInversionista(userId);
+    // Back to the detail page; its button vanishes once everything is saved and resolved.
+    return redirect(`/admin/investors/${encodeURIComponent(userId)}`);
   }
 
   if (pathname.startsWith('/admin/investors/') && method === 'GET') {
