@@ -117,3 +117,5 @@ Route: one delegated writer (2+ non-trivial files). Forecast: over 400 lines. De
 - The Excel tool now uses the same homologation as the admin (underlying, subcategory, name) and names what it could not
   classify; it no longer fails for a product without subcategory. The panel keeps `underlying` so mixed products are split.
   A product with both `sub` and `underlying` is now split by underlying instead of going whole to `sub`.
+- 2026-12-22: native review of fdbcb77..5226ba6 APPROVED and acknowledged. Its alignment warning does not apply:
+  `buildPortfolioView` maps positions one to one, in order. Merged into local `main` (user approved). Not pushed.
