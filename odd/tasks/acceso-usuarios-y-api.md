@@ -15,14 +15,16 @@
 
 ## Tasks
 
-- T1 (S6) inline: `src/auth/password.ts` PBKDF2 hash/verify + tests. RED→GREEN. Risk: item 2 (seguridad). commit: 7f3df0e
-- T2 (S1,S6) inline: tabla `cuentas` + `src/db/cuentas.ts` (crear, login, setPassword, desactivar, listar, upsert admin global) + tests. Risk: item 1 y 2. commit: 7f3df0e
-- T3 (S3,S7) inline: tabla `api_tokens` + `src/db/apiTokens.ts` (emitir, verificar, revocar) + `src/auth/apiToken.ts` + tests. Risk: item 1 y 2. commit: 9c81cf6
-- T4 (S3,S4) inline: endpoints `POST /api/auth/login` y `GET /api/portafolio` en worker + tests. Risk: item 2 y 3 (contrato/exposición). commit: 9c81cf6
-- T5 (S2,S5) inline: login de `/admin` por usuario/contraseña, admin global desde entorno, UI para crear/resetear/desactivar el acceso de cada inversionista + crear admins. Risk: item 2. commit: 1dce7fd, c6f97f6
+- [x] T1 (S6) inline: `src/auth/password.ts` PBKDF2 hash/verify + tests. RED→GREEN. Risk: item 2 (seguridad). commit: 7554d95
+- [x] T2 (S1,S6) inline: tabla `cuentas` + `src/db/cuentas.ts` (crear, login, setPassword, reactivar, desactivar, listar, upsert admin global) + tests. Risk: item 1 y 2. commit: 7554d95
+- [x] T3 (S3,S7) inline: tabla `api_tokens` + `src/db/apiTokens.ts` (emitir, verificar, revocar) + `src/auth/apiToken.ts` + tests. Risk: item 1 y 2. commit: e516ba6
+- [x] T4 (S3,S4) inline: endpoints `POST /api/auth/login` y `GET /api/portafolio` en worker + tests. Risk: item 2 y 3 (contrato/exposición). commit: e516ba6
+- [x] T5 (S2,S5) inline: login de `/admin` por usuario/contraseña (`src/admin/acceso.ts`), admin global desde entorno, UI para crear/resetear/desactivar el acceso de cada inversionista + crear admins. Risk: item 2. commit: 9ab155e
 
 ## Log
 
 - L1: solicitud original del usuario = S1–S4 (verbatim arriba).
 - L2 (2026-12-22): el usuario eligió "Solo API, sin portal" para el acceso del inversionista (S5).
 - Diseño: todo se apoya en `cuentas` + `api_tokens`. La sesión del `/admin` reutiliza un api_token (cookie httpOnly con el token en claro; en la base solo su hash). Bootstrap del admin global desde `ADMIN_USERNAME`/`ADMIN_PASSWORD` (idempotente): hay que fijarlos como secrets antes del próximo deploy o no se podrá entrar al `/admin`.
+
+- L: 2026-12-22. Feature completa en `feat/acceso-usuarios-y-api`. T1–T5 implementadas con TDD. Suite: 631 passed; tsc limpio (app + worker). Sin base local (`DATABASE_URL` ausente) → prueba de integración en vivo contra Postgres pendiente; cobertura unitaria valida la forma del SQL. Pendiente: revisión Gentle AI, y aprobación del usuario para merge/push. Variables de entorno nuevas antes del próximo deploy: `ADMIN_USERNAME`, `ADMIN_PASSWORD` (reemplazan a `ADMIN_SECRET`).
