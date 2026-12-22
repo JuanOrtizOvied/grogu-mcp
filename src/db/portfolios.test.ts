@@ -32,6 +32,13 @@ describe('savePortfolio', () => {
     expect(exec.mock.calls[5][1]).toEqual(['p-1', 'Fondo B', null, null, null, null, null]);
   });
 
+  it('baseline keeps the proportions of rows that only had amounts', async () => {
+    const exec = queueExec([{ id: 'p-1' }]);
+    exec.mockResolvedValue({ rows: [] });
+    await savePortfolio(exec, 'u-1', []);
+    expect(exec.mock.calls[1][0]).toContain("'peso'");
+  });
+
   it('never stores amounts in a version', async () => {
     const exec = queueExec([{ id: 'p-1' }]);
     exec.mockResolvedValue({ rows: [] });

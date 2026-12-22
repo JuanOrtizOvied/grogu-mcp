@@ -15,7 +15,8 @@ FROM manifesto_topics WHERE user_id = $1 AND name = $2 ORDER BY tema, version DE
 
 const CLOSE_TURN_SQL = `UPDATE manifesto_turns
 SET estado = $4, respuesta = $5, temas = $6, answered_at = now()
-WHERE id = $3 AND user_id = $1 AND name = $2 AND estado = 'pendiente'`;
+WHERE id = $3 AND user_id = $1 AND name = $2 AND estado = 'pendiente'
+RETURNING id`;
 
 const INSERT_ANSWER_SQL = `INSERT INTO manifesto_turns
   (user_id, name, pregunta, respuesta, temas, estado, reemplaza_a, answered_at)
@@ -75,7 +76,13 @@ export async function applyTurnPlan(
   }
   if (plan.responder) {
     const r = plan.responder;
-    await exec(CLOSE_TURN_SQL, [userId, name, r.id, 'respondida', r.respuesta, r.temas]);
+    const { rows } = await exec(CLOSE_TURN_SQL, [userId, name, r.id, 'respondida', r.respuesta, r.temas]);
+    // A concurrent call closed it first: report it instead of dropping the answer.
+    if (rows.length === 0) {
+      throw new Error(
+        'la pregunta ya no estaba pendiente y la respuesta no se guardó. Llama a contexto_manifiesto y regístrala de nuevo.',
+      );
+    }
   }
   if (plan.omitir) await exec(CLOSE_TURN_SQL, [userId, name, plan.omitir, 'omitida', null, []]);
   for (const t of plan.temas) {

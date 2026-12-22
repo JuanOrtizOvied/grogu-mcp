@@ -98,3 +98,7 @@ Forecast: over 400 authored lines. Delivery: ask-on-risk; ask when the user want
 - Known limits: baseline snapshots of pre-`peso` portfolios lose their proportions, because only amounts existed;
   the manifesto text itself is not redacted (the guidance asks for percentages); writes in one turn are sequential,
   not transactional (the answer is stored first). Rendering and confirmations in ChatGPT/Claude not tested live.
+- 2026-12-22: parent review found and fixed two silent losses: the baseline version now derives weights
+  from amount-only rows, and an answer to an already closed question fails loudly instead of being dropped.
+  RED 2 -> GREEN; 429 tests + tsc main/worker; baseline SQL verified on local Postgres (rolled back).
+  Native assessment: high risk, review due. Live check in Claude and ChatGPT pending.

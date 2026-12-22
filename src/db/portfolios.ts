@@ -23,13 +23,21 @@ const NEXT_VERSION =
 
 // Portfolios saved before versioning existed have no version yet: capture what is
 // stored now, so replacing it does not lose it. No-op once any version exists.
-const SNAPSHOT_BASELINE_SQL = `INSERT INTO portfolio_versions (user_id, name, items, version)
+// Oldest rows hold only an amount (`a`): it is turned into a weight, never copied.
+const SNAPSHOT_BASELINE_SQL = `WITH base AS (
+  SELECT *, CASE WHEN jsonb_typeof(metadata->'a') = 'number' AND (metadata->>'a')::numeric > 0
+    THEN (metadata->>'a')::numeric END AS monto_a
+  FROM portfolio_items WHERE portfolio_id = $3
+), pesos AS (
+  SELECT *, round(monto_a / NULLIF(sum(monto_a) OVER (), 0) * 100, 4) AS peso_a FROM base
+)
+INSERT INTO portfolio_versions (user_id, name, items, version)
 SELECT $1::uuid, $2::text, jsonb_agg(jsonb_build_object(
     'producto', producto, 'ticker_isin', ticker_isin, 'moneda', moneda, 'custodio', custodio,
-    'metadata', metadata - 'a' - 'monto') ORDER BY id), 1
-FROM portfolio_items
-WHERE portfolio_id = $3
-  AND NOT EXISTS (SELECT 1 FROM portfolio_versions WHERE user_id = $1 AND name = $2)
+    'metadata', CASE WHEN metadata ? 'peso' OR peso_a IS NULL THEN metadata - 'a' - 'monto'
+      ELSE (metadata - 'a' - 'monto') || jsonb_build_object('peso', peso_a) END) ORDER BY id), 1
+FROM pesos
+WHERE NOT EXISTS (SELECT 1 FROM portfolio_versions WHERE user_id = $1 AND name = $2)
 HAVING count(*) > 0`;
 
 const INSERT_VERSION_SQL = `INSERT INTO portfolio_versions (user_id, name, items, version)

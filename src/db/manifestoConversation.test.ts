@@ -27,8 +27,15 @@ describe('getConversation', () => {
 });
 
 describe('applyTurnPlan', () => {
+  it('fails loudly when the question was closed meanwhile, so an answer is never lost in silence', async () => {
+    const plan = { responder: { id: '9', respuesta: 'r', temas: [] }, temas: [], nuevaPregunta: '¿Y luego?' };
+    const exec = queueExec([]);
+    await expect(applyTurnPlan(exec, 'u-1', plan)).rejects.toThrow('ya no estaba pendiente');
+    expect(exec).toHaveBeenCalledTimes(1);
+  });
+
   it('closes the pending turn before registering the next question', async () => {
-    const exec = queueExec();
+    const exec = queueExec([{ id: 9 }]);
     await applyTurnPlan(exec, 'u-1', {
       responder: { id: '9', respuesta: 'r', temas: ['riesgo'] },
       temas: [{ tema: 'riesgo', estado: 'parcial', resumen: 'x', falta: null }],
