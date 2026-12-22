@@ -88,10 +88,8 @@ WHERE NOT EXISTS (
   SELECT 1 FROM manifesto_versions v WHERE v.user_id = m.user_id AND v.name = m.name
 );
 
--- 4c) Manifesto interview progress (tool-driven, one question at a time). The
--- cursor + answers live here so the NEXT question can only be handed out after
--- the previous answer is recorded: the server gates the cadence, not the model.
--- One in-progress interview per (user, name); cleared when the manifesto is saved.
+-- 4c) LEGACY manifesto interview. No longer read or written by the app: migrate-grogu
+-- imports it into manifesto_turns. Kept so nothing is lost.
 CREATE TABLE IF NOT EXISTS manifesto_interview (
   user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name       text NOT NULL DEFAULT 'default',
@@ -102,6 +100,42 @@ CREATE TABLE IF NOT EXISTS manifesto_interview (
 );
 -- Hybrid interview: Claude authors the question, the server gates one pending at a time.
 ALTER TABLE manifesto_interview ADD COLUMN IF NOT EXISTS pending jsonb; -- {seccion, pregunta} | NULL
+
+-- 4d) Open manifesto conversation: every question asked and every answer given.
+-- Append-only: a correction is a NEW row pointing to the one it replaces.
+CREATE TABLE IF NOT EXISTS manifesto_turns (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name        text NOT NULL DEFAULT 'default',
+  pregunta    text,                                -- NULL = the person volunteered it
+  respuesta   text,                                -- amounts replaced by [monto]
+  temas       text[] NOT NULL DEFAULT '{}',
+  estado      text NOT NULL CHECK (estado IN ('pendiente', 'respondida', 'omitida')),
+  reemplaza_a bigint UNIQUE REFERENCES manifesto_turns(id),
+  origen      text NOT NULL DEFAULT 'conversacion', -- conversacion | entrevista_previa | log
+  origen_ref  text UNIQUE,                         -- makes legacy imports idempotent
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  answered_at timestamptz
+);
+-- Only one question may be waiting for an answer.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_manifesto_turns_pendiente
+  ON manifesto_turns(user_id, name) WHERE estado = 'pendiente';
+CREATE INDEX IF NOT EXISTS idx_manifesto_turns_user ON manifesto_turns(user_id, name, created_at);
+
+-- 4e) What is understood about each topic. Append-only; current = highest version.
+-- A topic without rows has not been touched yet.
+CREATE TABLE IF NOT EXISTS manifesto_topics (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name       text NOT NULL DEFAULT 'default',
+  tema       text NOT NULL,
+  estado     text NOT NULL CHECK (estado IN ('parcial', 'cubierto', 'prefiere_no_hablar')),
+  resumen    text NOT NULL,
+  falta      text,
+  version    integer NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, name, tema, version)
+);
 
 -- 5) Access tokens (admin allowlist). A token is minted in the admin UI and tied
 -- to a real person. Only the DERIVED subject (tok_<sha256>) is stored — the raw
