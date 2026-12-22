@@ -1,5 +1,7 @@
 import type { QueryExecutor } from './pool.js';
 import { withVersionRetry } from './versionRetry.js';
+import { redactarDescripcion } from '../domain/montos.js';
+import { relativeWeight } from '../mcp/userContext.js';
 
 export interface PortfolioItem {
   /** DB row id; present when read via getPortfolio, absent when building items to save. */
@@ -23,23 +25,15 @@ const NEXT_VERSION =
   'COALESCE((SELECT MAX(version) FROM portfolio_versions WHERE user_id = $1 AND name = $2), 0) + 1';
 
 // Portfolios saved before versioning existed have no version yet: capture what is
-// stored now, so replacing it does not lose it. No-op once any version exists.
-// Oldest rows hold only an amount (`a`): it is turned into a weight, never copied.
-const SNAPSHOT_BASELINE_SQL = `WITH base AS (
-  SELECT *, CASE WHEN jsonb_typeof(metadata->'a') = 'number' AND (metadata->>'a')::numeric > 0
-    THEN (metadata->>'a')::numeric END AS monto_a
-  FROM portfolio_items WHERE portfolio_id = $3
-), pesos AS (
-  SELECT *, round(monto_a / NULLIF(sum(monto_a) OVER (), 0) * 100, 4) AS peso_a FROM base
-)
-INSERT INTO portfolio_versions (user_id, name, items, version)
-SELECT $1::uuid, $2::text, jsonb_agg(jsonb_build_object(
-    'producto', producto, 'ticker_isin', ticker_isin, 'moneda', moneda, 'custodio', custodio,
-    'metadata', CASE WHEN metadata ? 'peso' OR peso_a IS NULL THEN metadata - 'a' - 'monto'
-      ELSE (metadata - 'a' - 'monto') || jsonb_build_object('peso', peso_a) END) ORDER BY id), 1
-FROM pesos
-WHERE NOT EXISTS (SELECT 1 FROM portfolio_versions WHERE user_id = $1 AND name = $2)
-HAVING count(*) > 0
+// stored now, so replacing it does not lose it. No rows once any version exists.
+const SELECT_UNVERSIONED_SQL = `SELECT producto, ticker_isin, monto, moneda, custodio, metadata
+FROM portfolio_items
+WHERE portfolio_id = $3
+  AND NOT EXISTS (SELECT 1 FROM portfolio_versions WHERE user_id = $1::uuid AND name = $2::text)
+ORDER BY id`;
+
+const INSERT_BASELINE_SQL = `INSERT INTO portfolio_versions (user_id, name, items, version)
+VALUES ($1, $2, $3::jsonb, 1)
 ON CONFLICT DO NOTHING`;
 
 // Rendering the same portfolio again saves it again: only a real change adds a version.
@@ -48,12 +42,21 @@ SELECT $1::uuid, $2::text, $3::jsonb, ${NEXT_VERSION}
 WHERE $3::jsonb IS DISTINCT FROM (
   SELECT items FROM portfolio_versions WHERE user_id = $1 AND name = $2 ORDER BY version DESC LIMIT 1)`;
 
+const esObjeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** The confidential amount of a legacy item: metadata.a, else the monto column. 0 when absent. */
+export function montoLegado(item: { monto?: unknown; metadata?: unknown }): number {
+  const a = esObjeto(item.metadata) ? item.metadata.a : undefined;
+  const raw = typeof a === 'number' ? a : Number(item.monto);
+  return Number.isFinite(raw) && raw > 0 ? raw : 0;
+}
+
 /** An item as kept in history: same data, without any absolute amount. */
 function sinMontos(item: PortfolioItem): Record<string, unknown> {
   let metadata = item.metadata ?? null;
-  if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) {
-    const { a: _a, monto: _monto, ...resto } = metadata as Record<string, unknown>;
-    metadata = resto;
+  if (esObjeto(metadata)) {
+    const { a: _a, monto: _monto, ...resto } = metadata;
+    metadata = redactarDescripcion(resto);
   }
   return {
     producto: item.producto,
@@ -62,6 +65,19 @@ function sinMontos(item: PortfolioItem): Record<string, unknown> {
     custodio: item.custodio ?? null,
     metadata,
   };
+}
+
+/** Items stored before versioning. The oldest hold only an amount: it becomes a weight, never copied. */
+function versionInicial(items: PortfolioItem[]): Array<Record<string, unknown>> {
+  const total = items.reduce((s, it) => s + montoLegado(it), 0);
+  return items.map((it) => {
+    const monto = montoLegado(it);
+    const conPeso =
+      esObjeto(it.metadata) && it.metadata.peso === undefined && monto > 0
+        ? { ...it, metadata: { ...it.metadata, peso: relativeWeight(monto, total) } }
+        : it;
+    return sinMontos(conPeso);
+  });
 }
 
 /**
@@ -85,7 +101,10 @@ export async function savePortfolio(
   const up = await exec(UPSERT_PORTFOLIO_SQL, [userId, name]);
   const portfolioId = up.rows[0].id as string;
 
-  await exec(SNAPSHOT_BASELINE_SQL, [userId, name, portfolioId]);
+  const previos = await exec(SELECT_UNVERSIONED_SQL, [userId, name, portfolioId]);
+  if (previos.rows.length > 0) {
+    await exec(INSERT_BASELINE_SQL, [userId, name, JSON.stringify(versionInicial(previos.rows as PortfolioItem[]))]);
+  }
   const version = JSON.stringify(items.map(sinMontos));
   await withVersionRetry(() => exec(INSERT_VERSION_SQL, [userId, name, version]));
 
@@ -99,7 +118,7 @@ export async function savePortfolio(
       item.monto ?? null,
       item.moneda ?? null,
       item.custodio ?? null,
-      item.metadata === undefined || item.metadata === null ? null : JSON.stringify(item.metadata),
+      item.metadata === undefined || item.metadata === null ? null : JSON.stringify(redactarDescripcion(item.metadata)),
     ]);
   }
 

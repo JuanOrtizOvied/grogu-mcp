@@ -1,5 +1,6 @@
 import type { PortfolioItem } from '../db/portfolios.js';
 import type { Posicion } from '../domain/portfolio.js';
+import { redactarDescripcion } from '../domain/montos.js';
 import type { PositionClassification } from '../domain/lookThrough.js';
 import type {
   ManifestoSections,
@@ -102,7 +103,7 @@ const LIQ_VALUES = new Set(['Alta', 'Media', 'Baja']);
  * `peso` (see mapPositionsToItems). We reconstruct `a` FROM `peso`, so a reloaded
  * portfolio renders proportions (weights sum to ~100) — never an absolute USD
  * amount. A legacy row's `a` is deliberately IGNORED so stored montos never
- * surface. Items lacking a required field (n, c, g, liq) or a positive `peso`
+ * surface; amounts written in an old description are redacted here too. Items lacking a required field (n, c, g, liq) or a positive `peso`
  * are skipped, since the panel cannot render them.
  */
 export function itemsToPosiciones(items: PortfolioItem[]): Posicion[] {
@@ -122,7 +123,7 @@ export function itemsToPosiciones(items: PortfolioItem[]): Posicion[] {
     ) {
       // Reconstruct `a` from the weight; never read a legacy absolute `a`.
       const { peso, a: _legacy, ...rest } = m as Record<string, unknown> & { peso: number };
-      out.push({ ...rest, a: peso } as unknown as Posicion);
+      out.push(redactarDescripcion({ ...rest, a: peso } as unknown as Posicion));
     }
   }
   return out;

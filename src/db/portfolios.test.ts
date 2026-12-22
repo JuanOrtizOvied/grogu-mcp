@@ -8,7 +8,7 @@ const queueExec = (...responses: unknown[][]) => {
 };
 
 describe('savePortfolio', () => {
-  it('upserts, versions, deletes, then inserts one row per item', async () => {
+  it('upserts, checks the baseline, versions, deletes, then inserts one row per item', async () => {
     const exec = queueExec([{ id: 'p-1' }], [], [], [], [], []);
     const r = await savePortfolio(
       exec,
@@ -22,7 +22,7 @@ describe('savePortfolio', () => {
     expect(exec).toHaveBeenCalledTimes(6);
     expect(exec.mock.calls[0][0]).toContain('INSERT INTO portfolios');
     expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default']);
-    expect(exec.mock.calls[1][0]).toContain('INSERT INTO portfolio_versions'); // baseline of what was stored
+    expect(exec.mock.calls[1][0]).toMatch(/SELECT[\s\S]*portfolio_items[\s\S]*NOT EXISTS/); // stored before versioning?
     expect(exec.mock.calls[1][1]).toEqual(['u-1', 'default', 'p-1']);
     expect(exec.mock.calls[2][0]).toContain('INSERT INTO portfolio_versions'); // the new portfolio
     expect(exec.mock.calls[3][0]).toContain('DELETE FROM portfolio_items');
@@ -32,24 +32,41 @@ describe('savePortfolio', () => {
     expect(exec.mock.calls[5][1]).toEqual(['p-1', 'Fondo B', null, null, null, null, null]);
   });
 
-  it('baseline keeps the proportions of rows that only had amounts', async () => {
-    const exec = queueExec([{ id: 'p-1' }]);
+  it('keeps a portfolio stored before versioning as version 1: weights instead of amounts, clean descriptions', async () => {
+    const exec = queueExec(
+      [{ id: 'p-1' }],
+      [
+        { producto: 'A', metadata: { n: 'A', a: 300, d: 'Monto invertido USD 300,000' } },
+        { producto: 'B', metadata: { n: 'B', a: 100 } },
+        { producto: 'C', metadata: null },
+        { producto: 'D', metadata: { n: 'D', peso: 12 } },
+      ],
+    );
     exec.mockResolvedValue({ rows: [] });
     await savePortfolio(exec, 'u-1', []);
-    expect(exec.mock.calls[1][0]).toContain("'peso'");
+    const [sql, params] = exec.mock.calls[2];
+    expect(sql).toMatch(/INSERT INTO portfolio_versions[\s\S]*ON CONFLICT DO NOTHING/);
+    expect(JSON.parse(params[2]).map((i: { metadata: unknown }) => i.metadata)).toEqual([
+      { n: 'A', peso: 75, d: 'Monto invertido [monto]' },
+      { n: 'B', peso: 25 },
+      null,
+      { n: 'D', peso: 12 },
+    ]);
   });
 
-  it('never stores amounts in a version', async () => {
+  it('never stores amounts, not even inside a description, in versions or items', async () => {
     const exec = queueExec([{ id: 'p-1' }]);
     exec.mockResolvedValue({ rows: [] });
     await savePortfolio(exec, 'u-1', [
-      { producto: 'Fondo A', monto: 100, metadata: { n: 'Fondo A', a: 777, monto: 888, peso: 40 } },
+      { producto: 'Fondo A', monto: 100, metadata: { n: 'Fondo A', a: 777, monto: 888, peso: 40, d: 'Invertí 2 millones' } },
     ]);
-    const items = JSON.parse(exec.mock.calls[2][1][2]);
-    expect(items).toEqual([
-      { producto: 'Fondo A', ticker_isin: null, moneda: null, custodio: null, metadata: { n: 'Fondo A', peso: 40 } },
+    expect(JSON.parse(exec.mock.calls[2][1][2])).toEqual([
+      {
+        producto: 'Fondo A', ticker_isin: null, moneda: null, custodio: null,
+        metadata: { n: 'Fondo A', peso: 40, d: 'Invertí [monto]' },
+      },
     ]);
-    expect(exec.mock.calls[1][0]).toMatch(/metadata - 'a' - 'monto'/);
+    expect(JSON.parse(exec.mock.calls[4][1][6]).d).toBe('Invertí [monto]');
   });
 
   it('does not add a version when nothing changed', async () => {

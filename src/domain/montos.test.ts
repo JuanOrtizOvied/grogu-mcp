@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { redactarMontos } from './montos.js';
+import { redactarDescripcion, redactarMontos } from './montos.js';
 
 describe('redactarMontos', () => {
   it.each([
@@ -50,5 +50,19 @@ describe('redactarMontos', () => {
   it('is idempotent', () => {
     const once = redactarMontos('perdí 200 mil dólares');
     expect(redactarMontos(once)).toBe(once);
+  });
+});
+
+describe('redactarDescripcion', () => {
+  it('redacts only the free-text description, never product data', () => {
+    const p = { n: 'Fondo 50000', cod: 'BD-00006', min: 100000, d: 'Fondo de deuda. Monto invertido USD 125,000.40' };
+    expect(redactarDescripcion(p)).toEqual({ ...p, d: 'Fondo de deuda. Monto invertido [monto]' });
+    expect(p.d).toContain('125,000.40');
+  });
+
+  it('passes through anything without a text description', () => {
+    expect(redactarDescripcion({ n: 'A' })).toEqual({ n: 'A' });
+    expect(redactarDescripcion(null)).toBeNull();
+    expect(redactarDescripcion('x')).toBe('x');
   });
 });

@@ -1,5 +1,5 @@
 import type { QueryExecutor } from './pool.js';
-import { redactarMontos } from '../domain/montos.js';
+import { redactarDescripcion, redactarMontos } from '../domain/montos.js';
 
 const SECRET_KEY = /password|contraseña|token|secret|api[_-]?key|authorization/i;
 const REDACTED = '[redacted]';
@@ -9,7 +9,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 // Confidential: portfolio amounts must never be logged. Strip `a`/`monto` from
-// every position in a `posiciones` array (see no-store-montos feature).
+// every position in a `posiciones` array, and amounts written in its description.
 const AMOUNT_KEY = /^(a|monto)$/;
 
 function stripAmounts(posiciones: unknown[]): unknown[] {
@@ -19,7 +19,7 @@ function stripAmounts(posiciones: unknown[]): unknown[] {
     for (const [k, v] of Object.entries(p)) {
       if (!AMOUNT_KEY.test(k)) out[k] = v;
     }
-    return out;
+    return redactarDescripcion(out);
   });
 }
 

@@ -46,6 +46,11 @@ describe('sanitizeArgs', () => {
     });
   });
 
+  it('redacts amounts written in a position description', () => {
+    const out = sanitizeArgs({ posiciones: [{ n: 'Fondo 50000', cod: 'BD-00006', d: 'Monto invertido USD 125,000.40' }] });
+    expect(out).toEqual({ posiciones: [{ n: 'Fondo 50000', cod: 'BD-00006', d: 'Monto invertido [monto]' }] });
+  });
+
   it('does not mutate the input positions', () => {
     const input = { posiciones: [{ n: 'X', a: 10 }] };
     sanitizeArgs(input);

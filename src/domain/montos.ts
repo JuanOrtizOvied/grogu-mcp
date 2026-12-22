@@ -54,3 +54,12 @@ const PATTERNS: RegExp[] = [
 export function redactarMontos(texto: string): string {
   return PATTERNS.reduce((t, re) => t.replace(re, MONTO_REDACTADO), texto);
 }
+
+/**
+ * Clean the free-text description (`d`) of a position. Only `d`: names, codes and
+ * minimum tickets are public product data and must stay exact.
+ */
+export function redactarDescripcion<T>(posicion: T): T {
+  const d = (posicion as { d?: unknown } | null)?.d;
+  return typeof d === 'string' ? { ...posicion, d: redactarMontos(d) } : posicion;
+}

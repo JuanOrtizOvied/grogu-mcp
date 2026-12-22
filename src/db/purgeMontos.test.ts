@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { purgePortfolioMontos, purgeInteractionMontos, purgeAllMontos } from './purgeMontos.js';
+import { purgePortfolioMontos, purgeInteractionMontos, purgeVersionMontos, purgeAllMontos, soloContar } from './purgeMontos.js';
 import type { QueryExecutor } from './pool.js';
 
 type Row = Record<string, unknown>;
 
-function fakeExec(select: { portfolio_items?: Row[]; interactions?: Row[] }) {
+function fakeExec(select: { portfolio_items?: Row[]; portfolio_versions?: Row[]; interactions?: Row[] }) {
   const updates: Array<{ sql: string; params: unknown[] }> = [];
   const exec: QueryExecutor = async (sql: string, params: unknown[] = []) => {
     if (/^\s*update/i.test(sql)) {
@@ -12,6 +12,7 @@ function fakeExec(select: { portfolio_items?: Row[]; interactions?: Row[] }) {
       return { rows: [] } as never;
     }
     if (/from\s+portfolio_items/i.test(sql)) return { rows: select.portfolio_items ?? [] } as never;
+    if (/from\s+portfolio_versions/i.test(sql)) return { rows: select.portfolio_versions ?? [] } as never;
     if (/from\s+interactions/i.test(sql)) return { rows: select.interactions ?? [] } as never;
     return { rows: [] } as never;
   };
@@ -60,6 +61,41 @@ describe('purgePortfolioMontos', () => {
   });
 });
 
+describe('purge of amounts written in descriptions', () => {
+  const D = 'Monto invertido USD 125,000.40';
+  const LIMPIO = 'Monto invertido [monto]';
+
+  it('cleans stored items without touching their weight', async () => {
+    const { exec, updates } = fakeExec({ portfolio_items: [{ id: 1, portfolio_id: 'p', monto: null, metadata: { n: 'A', peso: 30, d: D } }] });
+    expect(await purgePortfolioMontos(exec)).toBe(1);
+    expect(JSON.parse(updates[0].params[1] as string)).toEqual({ n: 'A', peso: 30, d: LIMPIO });
+  });
+
+  it('cleans versions and skips the ones already clean', async () => {
+    const { exec, updates } = fakeExec({
+      portfolio_versions: [
+        { id: 1, items: [{ producto: 'A', metadata: { peso: 30, d: D } }, { producto: 'B', metadata: null }] },
+        { id: 2, items: [{ producto: 'A', metadata: { peso: 30, d: LIMPIO } }] },
+      ],
+    });
+    expect(await purgeVersionMontos(exec)).toBe(1);
+    expect(updates).toHaveLength(1);
+    expect(JSON.parse(updates[0].params[1] as string)[0]).toEqual({ producto: 'A', metadata: { peso: 30, d: LIMPIO } });
+  });
+
+  it('cleans the interaction log', async () => {
+    const { exec, updates } = fakeExec({ interactions: [{ id: 1, args: { posiciones: [{ n: 'A', d: D }] } }] });
+    expect(await purgeInteractionMontos(exec)).toBe(1);
+    expect(JSON.parse(updates[0].params[1] as string).posiciones).toEqual([{ n: 'A', d: LIMPIO }]);
+  });
+
+  it('counting mode reports the same numbers and writes nothing', async () => {
+    const { exec, updates } = fakeExec({ interactions: [{ id: 1, args: { posiciones: [{ n: 'A', d: D }] } }] });
+    expect(await purgeAllMontos(soloContar(exec))).toEqual({ portfolioItems: 0, portfolioVersions: 0, interactions: 1 });
+    expect(updates).toHaveLength(0);
+  });
+});
+
 describe('purgeInteractionMontos', () => {
   it('strips a/monto from every position in a logged `posiciones` array', async () => {
     const rows: Row[] = [
@@ -85,6 +121,6 @@ describe('purgeAllMontos', () => {
       interactions: [{ id: 2, args: { posiciones: [{ n: 'A', a: 1 }] } }],
     });
     const r = await purgeAllMontos(exec);
-    expect(r).toEqual({ portfolioItems: 1, interactions: 1 });
+    expect(r).toEqual({ portfolioItems: 1, portfolioVersions: 0, interactions: 1 });
   });
 });

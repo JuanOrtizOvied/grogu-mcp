@@ -82,6 +82,11 @@ describe('itemsToPosiciones', () => {
     ]);
   });
 
+  it('hides amounts written in descriptions stored earlier', () => {
+    const items = [{ producto: 'A', metadata: { ...stored, d: 'Monto invertido USD 125,000.40' } }];
+    expect(itemsToPosiciones(items as never)[0].d).toBe('Monto invertido [monto]');
+  });
+
   it('rejects an invalid liquidity value', () => {
     const bad = { n: 'X', c: 'RV', g: 'EEUU', liq: 'Altísima', peso: 100 };
     expect(itemsToPosiciones([{ producto: 'X', metadata: bad }] as never)).toEqual([]);
