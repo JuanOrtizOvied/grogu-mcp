@@ -2,9 +2,9 @@ import { describe, it, expect, vi } from 'vitest';
 import { handleAdmin, type AdminDeps } from './adminRoutes.js';
 import type { AccessTokenRow } from '../db/accessTokens.js';
 
-const SECRET = 'the-admin-secret-value';
 const PUBLIC_URL = 'https://grogu.example.workers.dev';
 const GENERATED = 'generated-token-1234567890-abcdef';
+const SESSION = 'session-token-abc';
 
 function fakeDeps(over: Partial<AdminDeps> = {}) {
   const state = {
@@ -13,7 +13,9 @@ function fakeDeps(over: Partial<AdminDeps> = {}) {
     deactivated: [] as string[],
   };
   const deps: AdminDeps = {
-    adminSecret: SECRET,
+    login: async (ident, password) => (ident === 'root' && password === 'pw' ? SESSION : null),
+    sesion: async (raw) => (raw === SESSION ? { username: 'root' } : null),
+    logout: async () => {},
     publicUrl: PUBLIC_URL,
     generateToken: () => GENERATED,
     registerAccessToken: async (raw, id) => {
@@ -31,22 +33,22 @@ function fakeDeps(over: Partial<AdminDeps> = {}) {
   return { deps, state };
 }
 
-const form = (url: string, fields: Record<string, string>) =>
+const form = (url: string, fields: Record<string, string>, cookie?: string) =>
   new Request(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...(cookie ? { Cookie: cookie } : {}) },
     body: new URLSearchParams(fields).toString(),
   });
 
-async function login(deps: AdminDeps, secret = SECRET): Promise<string> {
-  const res = await handleAdmin(form('https://x/admin/login', { secret }), deps);
+async function login(deps: AdminDeps): Promise<string> {
+  const res = await handleAdmin(form('https://x/admin/login', { usuario: 'root', password: 'pw' }), deps);
   const setCookie = res.headers.get('Set-Cookie') ?? '';
   return setCookie.split(';')[0]; // "grogu_admin=<value>"
 }
 
 describe('handleAdmin', () => {
-  it('returns 503 when no admin secret is configured', async () => {
-    const { deps } = fakeDeps({ adminSecret: undefined });
+  it('returns 503 when no admin login is configured', async () => {
+    const { deps } = fakeDeps({ login: undefined, sesion: undefined });
     const res = await handleAdmin(new Request('https://x/admin'), deps);
     expect(res.status).toBe(503);
   });
@@ -60,16 +62,16 @@ describe('handleAdmin', () => {
     expect(body).not.toContain('/admin/tokens');
   });
 
-  it('rejects a wrong secret with 401 and no cookie', async () => {
+  it('rejects wrong credentials with 401 and no cookie', async () => {
     const { deps } = fakeDeps();
-    const res = await handleAdmin(form('https://x/admin/login', { secret: 'nope' }), deps);
+    const res = await handleAdmin(form('https://x/admin/login', { usuario: 'root', password: 'nope' }), deps);
     expect(res.status).toBe(401);
     expect(res.headers.get('Set-Cookie')).toBeNull();
   });
 
   it('sets an httpOnly Secure cookie on correct login', async () => {
     const { deps } = fakeDeps();
-    const res = await handleAdmin(form('https://x/admin/login', { secret: SECRET }), deps);
+    const res = await handleAdmin(form('https://x/admin/login', { usuario: 'root', password: 'pw' }), deps);
     expect(res.status).toBe(303);
     expect(res.headers.get('Location')).toBe('/admin');
     const cookie = res.headers.get('Set-Cookie') ?? '';
@@ -772,5 +774,78 @@ describe('reset portfolio / philosophy', () => {
     expect(body).not.toContain('/resetear/');
     getArchivo.mockResolvedValueOnce(null as never);
     expect((await ver(deps, 'https://x/admin/investors/u1/inactivo/9')).status).toBe(404);
+  });
+});
+
+describe('investor access management', () => {
+  const investor = { userId: 'u1', oauth_sub: 'tok_x', tokenEmail: 'ana@x', email: null, empresa: null, activo: true, created_at: '' };
+  const detail = (acceso: any) => ({ investor, acceso }) as any;
+
+  it('creates an investor access and shows the one-time password', async () => {
+    const crearAcceso = vi.fn(async () => ({ username: 'ana@x', password: 'GEN-PWD' }));
+    const { deps } = fakeDeps({ getInvestor: async () => detail(null), crearAcceso });
+    const cookie = await login(deps);
+    const res = await handleAdmin(form('https://x/admin/investors/u1/acceso/crear', { usuario: 'ana@x' }, cookie), deps);
+    expect(res.status).toBe(200);
+    expect(crearAcceso).toHaveBeenCalledWith('u1', { username: 'ana@x', password: undefined });
+    const body = await res.text();
+    expect(body).toContain('GEN-PWD');
+    expect(body).toContain('ana@x');
+  });
+
+  it('resets a password, and reports when there is no account', async () => {
+    const resetearAcceso = vi.fn(async () => ({ username: 'ana@x', password: 'NEW-PWD' }));
+    const { deps } = fakeDeps({ getInvestor: async () => detail({ username: 'ana@x', email: 'ana@x', activo: true }), resetearAcceso });
+    const cookie = await login(deps);
+    const ok = await handleAdmin(form('https://x/admin/investors/u1/acceso/reset', {}, cookie), deps);
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toContain('NEW-PWD');
+
+    const { deps: deps2 } = fakeDeps({ getInvestor: async () => detail(null), resetearAcceso: async () => null });
+    const cookie2 = await login(deps2);
+    const none = await handleAdmin(form('https://x/admin/investors/u1/acceso/reset', {}, cookie2), deps2);
+    expect(none.status).toBe(303);
+    expect(none.headers.get('Location')).toContain('acceso=sin-cuenta');
+  });
+
+  it('deactivates an access and redirects with a confirmation flag', async () => {
+    const desactivarAcceso = vi.fn(async () => {});
+    const { deps } = fakeDeps({ getInvestor: async () => detail({ username: 'ana@x', email: 'ana@x', activo: true }), desactivarAcceso });
+    const cookie = await login(deps);
+    const res = await handleAdmin(form('https://x/admin/investors/u1/acceso/desactivar', {}, cookie), deps);
+    expect(desactivarAcceso).toHaveBeenCalledWith('u1');
+    expect(res.status).toBe(303);
+    expect(res.headers.get('Location')).toContain('acceso=desactivado');
+  });
+
+  it('requires a valid session for the access routes (401)', async () => {
+    const crearAcceso = vi.fn();
+    const { deps } = fakeDeps({ getInvestor: async () => detail(null), crearAcceso });
+    const res = await handleAdmin(form('https://x/admin/investors/u1/acceso/crear', { usuario: 'ana@x' }), deps);
+    expect(res.status).toBe(401);
+    expect(crearAcceso).not.toHaveBeenCalled();
+  });
+});
+
+describe('admin management', () => {
+  it('lists admins and creates another admin', async () => {
+    const crearAdmin = vi.fn(async () => {});
+    const listarAdmins = vi.fn(async () => [{ id: 'a1', username: 'root', email: null, activo: true, createdAt: '' }]);
+    const { deps } = fakeDeps({ listarAdmins, crearAdmin });
+    const cookie = await login(deps);
+    const home = await handleAdmin(new Request('https://x/admin', { headers: { Cookie: cookie } }), deps);
+    expect(await home.text()).toContain('root');
+    const res = await handleAdmin(form('https://x/admin/admins/crear', { usuario: 'nuevo', email: 'n@x', password: 'pw' }, cookie), deps);
+    expect(res.status).toBe(303);
+    expect(crearAdmin).toHaveBeenCalledWith({ username: 'nuevo', email: 'n@x', password: 'pw' });
+  });
+
+  it('deactivates an admin by id', async () => {
+    const desactivarAdmin = vi.fn(async () => {});
+    const { deps } = fakeDeps({ listarAdmins: async () => [], desactivarAdmin });
+    const cookie = await login(deps);
+    const res = await handleAdmin(form('https://x/admin/admins/desactivar', { id: 'a9' }, cookie), deps);
+    expect(res.status).toBe(303);
+    expect(desactivarAdmin).toHaveBeenCalledWith('a9');
   });
 });

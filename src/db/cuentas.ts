@@ -87,6 +87,11 @@ export async function setPassword(exec: QueryExecutor, id: string, passwordHash:
   await exec('UPDATE cuentas SET password_hash = $2, updated_at = now() WHERE id = $1', [id, passwordHash]);
 }
 
+/** Re-enable a previously deactivated account. */
+export async function reactivarCuenta(exec: QueryExecutor, id: string): Promise<void> {
+  await exec('UPDATE cuentas SET activo = true, updated_at = now() WHERE id = $1', [id]);
+}
+
 /** Deactivate an account so it can no longer log in (kept for the record). */
 export async function desactivarCuenta(exec: QueryExecutor, id: string): Promise<void> {
   await exec('UPDATE cuentas SET activo = false, updated_at = now() WHERE id = $1', [id]);

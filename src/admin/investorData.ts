@@ -27,6 +27,8 @@ export interface InvestorDetail {
   conversacion: Conversacion;
   /** Earlier portfolios and philosophies made inactive by a reset, newest first. */
   archivos: Archivo[];
+  /** The investor's login access, or null when they have none. */
+  acceso: { username: string; email: string | null; activo: boolean } | null;
   /** How each product was homologated into the Excel template (empty when not computed). */
   clasificacion?: PositionClassification[];
   /**
@@ -47,6 +49,8 @@ export interface InvestorDataDeps {
   listManifestoVersions: (userId: string, name?: string) => Promise<ManifestoVersionSummary[]>;
   getConversation: (userId: string, name?: string) => Promise<Conversacion>;
   listArchivos: (userId: string) => Promise<Archivo[]>;
+  /** The investor's login account, or null. Optional: archive views do not need it. */
+  getAcceso?: (userId: string) => Promise<{ username: string; email: string | null; activo: boolean } | null>;
   /** Optional: homologate the reconstructed positions into template leaves (LLM-backed). */
   classifyPositions?: (posiciones: Posicion[]) => Promise<PositionClassification[]>;
 }
@@ -97,6 +101,7 @@ export async function loadInvestorDetail(
     deps.getConversation(userId),
     deps.listArchivos(userId),
   ]);
+  const acceso = deps.getAcceso ? await deps.getAcceso(userId) : null;
 
   // peso (%) -> Posicion.a; legacy montos are ignored by itemsToPosiciones.
   const posiciones = portfolio ? itemsToPosiciones(portfolio.items) : [];
@@ -120,6 +125,7 @@ export async function loadInvestorDetail(
     manifestoVersions,
     conversacion,
     archivos,
+    acceso,
     clasificacion,
     // Visibility reflects the STORED state (not the on-the-fly recompute above).
     clasificacionPendiente: hayClasificacionPendiente(posiciones),

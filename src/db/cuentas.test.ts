@@ -6,6 +6,7 @@ import {
   getCuentaPorUserId,
   setPassword,
   desactivarCuenta,
+  reactivarCuenta,
   listarAdmins,
   upsertAdminGlobal,
 } from './cuentas.js';
@@ -64,11 +65,14 @@ describe('reads and mutations', () => {
     expect(e.mock.calls[0][0]).toMatch(/UPDATE cuentas SET password_hash = \$2.*WHERE id = \$1/s);
     expect(e.mock.calls[0][1]).toEqual(['c1', 'nuevo']);
   });
-  it('desactivarCuenta flips activo, never deletes', async () => {
+  it('desactivarCuenta flips activo, never deletes; reactivarCuenta flips it back', async () => {
     const e = exec();
     await desactivarCuenta(e, 'c1');
     expect(e.mock.calls[0][0]).toMatch(/UPDATE cuentas SET activo = false/);
     expect(e.mock.calls[0][0]).not.toMatch(/delete/i);
+    const e2 = exec();
+    await reactivarCuenta(e2, 'c1');
+    expect(e2.mock.calls[0][0]).toMatch(/UPDATE cuentas SET activo = true/);
   });
   it('listarAdmins returns only admin rows', async () => {
     const e = exec([{ ...row, rol: 'admin', user_id: null }]);

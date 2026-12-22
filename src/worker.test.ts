@@ -262,7 +262,8 @@ describe('admin route separation from /mcp', () => {
       new Request(`${PUBLIC_URL}/admin`),
       baseDeps({
         admin: {
-          adminSecret: 'secret',
+          login: async () => null,
+          sesion: async () => null,
           publicUrl: PUBLIC_URL,
           registerAccessToken: async () => 'tok_x',
           listAccessTokens: async () => [],

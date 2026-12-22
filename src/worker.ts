@@ -35,10 +35,30 @@ import {
 } from './db/manifestos.js';
 import { archivar, listarArchivos } from './db/archivos.js';
 import { getConversation, applyTurnPlan } from './db/manifestoConversation.js';
-import { getCuentaPorLogin } from './db/cuentas.js';
-import { issueApiToken, verifyApiToken } from './db/apiTokens.js';
-import { verifyPassword } from './auth/password.js';
+import {
+  getCuentaPorLogin,
+  getCuentaPorUserId,
+  crearCuenta,
+  setPassword,
+  reactivarCuenta,
+  desactivarCuenta,
+  listarAdmins,
+  upsertAdminGlobal,
+} from './db/cuentas.js';
+import { issueApiToken, verifyApiToken, revokeApiToken } from './db/apiTokens.js';
+import { hashPassword, verifyPassword } from './auth/password.js';
 import { loginService, portafolioService } from './api/service.js';
+import {
+  adminLogin,
+  adminSesion,
+  crearAcceso,
+  resetearAcceso,
+  getAcceso,
+  desactivarAcceso,
+  crearAdmin,
+  type AccesoDeps,
+} from './admin/acceso.js';
+import { randomBytes } from 'node:crypto';
 import { isValidToken, tokenToSub } from './auth/tokenAuth.js';
 import { handleAdmin, type AdminDeps } from './admin/adminRoutes.js';
 import {
@@ -277,8 +297,9 @@ export interface Env {
   AUTH0_ISSUER: string;
   AUTH0_AUDIENCE: string;
   OPENAI_API_KEY: string;
-  /** Shared secret for the /admin UI (via `wrangler secret`). Absent → /admin disabled. */
-  ADMIN_SECRET?: string;
+  /** Global admin login for the /admin console (via `wrangler secret`). Both absent → /admin disabled. */
+  ADMIN_USERNAME?: string;
+  ADMIN_PASSWORD?: string;
   /** '1'/'true' → reject tokens not pre-registered in access_tokens. Default off. */
   TOKEN_REQUIRE_REGISTERED?: string;
   /** Secret key to encrypt tokens at rest so /admin can copy their URL. Absent → tokens stay hash-only (no copy). */
@@ -335,6 +356,26 @@ export default {
       (n) => getLeafByName(boba.executor, n),
       makeLlmLeafClassifier({ apiKey }),
     );
+    const accesoDeps: AccesoDeps = {
+      getCuentaPorLogin: (ident) => getCuentaPorLogin(grogu.executor, ident),
+      getCuentaPorUserId: (userId) => getCuentaPorUserId(grogu.executor, userId),
+      crearCuenta: (c) => crearCuenta(grogu.executor, c),
+      setPassword: (id, hash) => setPassword(grogu.executor, id, hash),
+      reactivar: (id) => reactivarCuenta(grogu.executor, id),
+      desactivar: (id) => desactivarCuenta(grogu.executor, id),
+      verifyPassword: (plain, stored) => verifyPassword(plain, stored),
+      hashPassword: (plain) => hashPassword(plain),
+      upsertAdminGlobal: (u, h) => upsertAdminGlobal(grogu.executor, u, h),
+      issueSession: async (cuentaId) =>
+        (await issueApiToken(grogu.executor, cuentaId, { proposito: 'sesion', ttlMs: 8 * 60 * 60 * 1000 })).raw,
+      verifyApiToken: async (raw) => {
+        const r = await verifyApiToken(grogu.executor, raw);
+        return r ? { rol: r.rol, username: r.username } : null;
+      },
+      generarPassword: () => randomBytes(9).toString('base64url'),
+      env: { adminUsername: env.ADMIN_USERNAME, adminPassword: env.ADMIN_PASSWORD },
+    };
+
     const investorReads: InvestorDataDeps = {
       getInvestor: (id) => getInvestor(grogu.executor, id),
       getPortfolio: (id, name) => getPortfolio(grogu.executor, id, name),
@@ -344,13 +385,25 @@ export default {
       listManifestoVersions: (id, name) => listManifestoVersions(grogu.executor, id, name),
       getConversation: (id, name) => getConversation(grogu.executor, id, name),
       listArchivos: (id) => listarArchivos(grogu.executor, id),
+      getAcceso: (id) => getAcceso(accesoDeps, id),
       // Prefer the classification persisted at save time; recompute (catalog → LLM) only when absent.
       classifyPositions: (posiciones) =>
         classifyPositionsToTemplate(posiciones, adminClassifier, CROSSWALK, { preferStored: true }),
     };
-    const admin: AdminDeps | undefined = env.ADMIN_SECRET
+    const admin: AdminDeps | undefined = env.ADMIN_USERNAME && env.ADMIN_PASSWORD
       ? {
-          adminSecret: env.ADMIN_SECRET,
+          login: (ident, password) => adminLogin(accesoDeps, ident, password),
+          sesion: (raw) => adminSesion(accesoDeps, raw),
+          logout: (raw) => revokeApiToken(grogu.executor, raw),
+          crearAcceso: (userId, input) => crearAcceso(accesoDeps, userId, input),
+          resetearAcceso: (userId) => resetearAcceso(accesoDeps, userId),
+          desactivarAcceso: (userId) => desactivarAcceso(accesoDeps, userId),
+          listarAdmins: async () => {
+            const rows = await listarAdmins(grogu.executor);
+            return rows.map((c) => ({ id: c.id, username: c.username, email: c.email, activo: c.activo, createdAt: c.createdAt }));
+          },
+          crearAdmin: (input) => crearAdmin(accesoDeps, input),
+          desactivarAdmin: (cuentaId) => desactivarCuenta(grogu.executor, cuentaId),
           publicUrl,
           registerAccessToken: (raw, id) =>
             registerAccessToken(grogu.executor, raw, id, encKey ? encryptToken(raw, encKey) : null),

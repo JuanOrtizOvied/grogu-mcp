@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { AccessTokenIdentity, AccessTokenRow } from '../db/accessTokens.js';
 import type { InvestorSummary } from '../db/investors.js';
 import { TEMAS } from '../domain/manifiestoConversacion.js';
@@ -14,17 +14,33 @@ import type { ArchivoDetail, InteractionsPage, InvestorDetail } from './investor
 import { parseRoster } from './roster.js';
 
 /**
- * ADMIN-ONLY token provisioning UI, served on /admin — completely separate from
- * the MCP endpoint (/mcp). Claude and ChatGPT only speak MCP over /mcp and never
- * reach this route. An admin logs in with a shared secret (ADMIN_SECRET), mints a
- * per-person connector URL, and can deactivate tokens. The raw token is shown once
- * and never stored (only its hash/subject lands in the DB, via registerAccessToken).
+ * ADMIN-ONLY console, served on /admin — completely separate from the MCP endpoint
+ * (/mcp). Claude and ChatGPT only speak MCP over /mcp and never reach this route. An
+ * admin logs in with a username and password (the global admin comes from the env);
+ * only accounts with the 'admin' role get in. From here the admin mints connector
+ * URLs, resets portfolios/philosophies, and manages login access for each investor.
  *
  * Everything external is injected, so the route is unit-testable without the DB.
  */
 export interface AdminDeps {
-  /** The admin login secret. When absent, /admin is disabled (503). */
-  adminSecret?: string;
+  /** Validate admin credentials; returns a raw session token on success, null otherwise. Absent → /admin 503. */
+  login?: (identificador: string, password: string) => Promise<string | null>;
+  /** Resolve a session token to the signed-in admin, or null. Required with `login`. */
+  sesion?: (rawToken: string) => Promise<{ username: string } | null>;
+  /** Revoke a session token on logout. */
+  logout?: (rawToken: string) => Promise<void>;
+  /** Create an investor's login access; returns the username and the one-time password. */
+  crearAcceso?: (userId: string, input: { username: string; password?: string }) => Promise<{ username: string; password: string }>;
+  /** Reset an investor's password; returns the new one-time password, or null when there is no account. */
+  resetearAcceso?: (userId: string) => Promise<{ username: string; password: string } | null>;
+  /** Deactivate an investor's login access (kept, never deleted). */
+  desactivarAcceso?: (userId: string) => Promise<void>;
+  /** All admin accounts, for the management section. */
+  listarAdmins?: () => Promise<Array<{ id: string; username: string; email: string | null; activo: boolean; createdAt: string }>>;
+  /** Create another admin account. */
+  crearAdmin?: (input: { username: string; email?: string | null; password: string }) => Promise<void>;
+  /** Deactivate an admin account by id. */
+  desactivarAdmin?: (cuentaId: string) => Promise<void>;
   publicUrl: string;
   registerAccessToken: (rawToken: string, identity: AccessTokenIdentity) => Promise<string>;
   listAccessTokens: () => Promise<AccessTokenRow[]>;
@@ -65,20 +81,6 @@ export interface AdminDeps {
 const COOKIE = 'grogu_admin';
 const COOKIE_ATTRS = 'HttpOnly; Secure; SameSite=Strict; Path=/admin';
 
-function sha256(s: string): Buffer {
-  return createHash('sha256').update(s).digest();
-}
-
-/** Constant-time compare, length-safe (both sides hashed to a fixed width first). */
-function safeEqual(a: string, b: string): boolean {
-  return timingSafeEqual(sha256(a), sha256(b));
-}
-
-/** The opaque cookie value for a secret — never the raw secret itself. */
-function cookieValue(secret: string): string {
-  return createHash('sha256').update('grogu-admin-cookie:' + secret).digest('hex');
-}
-
 function parseCookies(header: string | null): Record<string, string> {
   const out: Record<string, string> = {};
   if (!header) return out;
@@ -90,10 +92,6 @@ function parseCookies(header: string | null): Record<string, string> {
   return out;
 }
 
-function isAuthed(request: Request, secret: string): boolean {
-  const c = parseCookies(request.headers.get('Cookie'))[COOKIE];
-  return typeof c === 'string' && c.length > 0 && safeEqual(c, cookieValue(secret));
-}
 
 function esc(v: unknown): string {
   return String(v ?? '')
@@ -202,11 +200,13 @@ function page(title: string, body: string, status = 200, headers: Record<string,
 }
 
 function loginPage(error?: string): string {
-  return `<h1>Administración de accesos</h1>
+  return `<h1>Administración</h1>
 ${error ? `<div class="banner err">${esc(error)}</div>` : ''}
 <form class="card" method="post" action="/admin/login">
-  <label for="secret">Secreto de administrador</label>
-  <input id="secret" name="secret" type="password" autocomplete="current-password" autofocus>
+  <label for="usuario">Usuario o email</label>
+  <input id="usuario" name="usuario" type="text" autocomplete="username" autofocus>
+  <label for="password">Contraseña</label>
+  <input id="password" name="password" type="password" autocomplete="current-password">
   <button type="submit">Ingresar</button>
 </form>`;
 }
@@ -641,12 +641,105 @@ function archivoPage(d: ArchivoDetail): string {
 ${contenido}`;
 }
 
-function investorDetailPage(d: InvestorDetail, reseteo: string | null): string {
+const MENSAJE_ACCESO = new Map<string | null, { clase: 'ok' | 'err'; texto: string }>([
+  ['desactivado', { clase: 'ok', texto: 'El acceso del inversionista quedó desactivado. No se borró nada.' }],
+  ['sin-cuenta', { clase: 'err', texto: 'Este inversionista no tiene un acceso que resetear.' }],
+]);
+
+function mensajeAcceso(acceso: string | null): string {
+  const m = MENSAJE_ACCESO.get(acceso);
+  if (!m) return '';
+  return `<div class="banner ${m.clase}" role="status">${m.texto}</div>
+<script>history.replaceState(null, '', location.pathname)</script>`;
+}
+
+/** The investor's login access: current state plus create / reset / deactivate forms. */
+function accesoSection(userId: string, acceso: InvestorDetail['acceso']): string {
+  const id = encodeURIComponent(userId);
+  if (acceso) {
+    const estado = acceso.activo
+      ? 'activo'
+      : '<span class="off">desactivado</span>';
+    const reset = `<form method="post" action="/admin/investors/${id}/acceso/reset" style="display:inline">
+  <button type="submit">Resetear contraseña</button>
+</form>`;
+    const baja = acceso.activo
+      ? `<form method="post" action="/admin/investors/${id}/acceso/desactivar" onsubmit="return confirm('El inversionista ya no podrá iniciar sesión ni usar la API. No se borra nada. ¿Continuar?')" style="display:inline; margin-left:.5rem">
+  <button type="submit" class="danger">Desactivar acceso</button>
+</form>`
+      : '';
+    return `<dl>
+  <dt>Usuario</dt><dd><code>${esc(acceso.username)}</code></dd>
+  <dt>Email</dt><dd>${esc(acceso.email ?? '')}</dd>
+  <dt>Estado</dt><dd>${estado}</dd>
+</dl>
+<p>${reset}${baja}</p>`;
+  }
+  return `<p>Este inversionista todavía no tiene acceso. Crea uno para que pueda autenticarse y para que otro sistema lea su portafolio por la API.</p>
+<form class="card" method="post" action="/admin/investors/${id}/acceso/crear">
+  <label for="acc-usuario">Usuario (por defecto, su email)</label>
+  <input id="acc-usuario" name="usuario" type="text" autocomplete="off">
+  <label for="acc-password">Contraseña (en blanco, se genera una)</label>
+  <input id="acc-password" name="password" type="text" autocomplete="off">
+  <button type="submit">Crear acceso</button>
+</form>`;
+}
+
+/** One-time page showing a freshly created or reset password. It is not stored and won't be shown again. */
+function accesoCredencialPage(investor: InvestorSummary, username: string, password: string, esReset: boolean): string {
+  return `<h1>${esReset ? 'Contraseña restablecida' : 'Acceso creado'} para ${esc(personName(investor))}</h1>
+<p><a href="/admin/investors/${encodeURIComponent(investor.userId)}">← Volver a la ficha</a></p>
+<div class="banner ok" role="status">Entrega estas credenciales a la persona o al sistema. La contraseña no se guarda y no se volverá a mostrar.</div>
+<dl>
+  <dt>Usuario</dt><dd><code>${esc(username)}</code></dd>
+  <dt>Contraseña</dt><dd><code class="url">${esc(password)}</code></dd>
+</dl>`;
+}
+
+/** Admin accounts: list plus a form to create another one. */
+function adminsSection(
+  admins: Array<{ id: string; username: string; email: string | null; activo: boolean; createdAt: string }>,
+): string {
+  const filas = admins
+    .map(
+      (a) => `<tr>
+  <td><code>${esc(a.username)}</code></td>
+  <td>${esc(a.email ?? '')}</td>
+  <td>${a.activo ? 'activo' : '<span class="off">desactivado</span>'}</td>
+  <td>${
+    a.activo
+      ? `<form method="post" action="/admin/admins/desactivar" onsubmit="return confirm('¿Desactivar a ${esc(a.username)}?')" style="display:inline">
+  <input type="hidden" name="id" value="${esc(a.id)}">
+  <button type="submit" class="danger">Desactivar</button>
+</form>`
+      : ''
+  }</td>
+</tr>`,
+    )
+    .join('');
+  return `${section(
+    'Administradores',
+    `<p>Solo las cuentas de administrador entran a esta plataforma.</p>
+<table><thead><tr><th>Usuario</th><th>Email</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>
+<form class="card" method="post" action="/admin/admins/crear">
+  <label for="adm-usuario">Usuario</label>
+  <input id="adm-usuario" name="usuario" type="text" autocomplete="off">
+  <label for="adm-email">Email (opcional)</label>
+  <input id="adm-email" name="email" type="email" autocomplete="off">
+  <label for="adm-password">Contraseña</label>
+  <input id="adm-password" name="password" type="password" autocomplete="new-password">
+  <button type="submit">Crear administrador</button>
+</form>`,
+  )}`;
+}
+
+function investorDetailPage(d: InvestorDetail, reseteo: string | null, acceso: string | null): string {
   const i = d.investor;
   const hayFilosofia = !!d.manifesto || d.conversacion.turnos.length > 0 || d.conversacion.temas.length > 0;
   return `<h1>${esc(personName(i))}</h1>
 <p><a href="/admin/investors">← Volver a inversionistas</a></p>
 ${mensajeReseteo(reseteo)}
+${mensajeAcceso(acceso)}
 ${section('Identidad', `<dl>
   <dt>Email</dt><dd>${esc(i.tokenEmail ?? i.email ?? '')}</dd>
   <dt>Empresa</dt><dd>${esc(i.empresa ?? '')}</dd>
@@ -654,6 +747,7 @@ ${section('Identidad', `<dl>
   <dt>Primer uso</dt><dd>${esc(i.created_at)}</dd>
   <dt>Token</dt><dd>${tokenStatus(i.activo)}</dd>
 </dl>`)}
+${section('Acceso del inversionista', accesoSection(i.userId, d.acceso))}
 ${section(
   'Portafolio',
   `${d.posiciones.length > 0 ? `<p><a href="/admin/investors/${encodeURIComponent(i.userId)}/excel">Descargar Excel ↓</a></p>${clasificarButton(d)}` : ''}${portfolioTable(d)}${d.posiciones.length > 0 ? resetButton(i.userId, 'portafolio') : ''}`,
@@ -673,34 +767,61 @@ const redirect = (location: string, extra: Record<string, string> = {}): Respons
   new Response(null, { status: 303, headers: { Location: location, ...extra } });
 
 export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Response> {
-  const secret = deps.adminSecret;
-  if (!secret) {
-    return page('Admin deshabilitado', '<h1>Administración deshabilitada</h1><p>Falta configurar <code>ADMIN_SECRET</code>.</p>', 503);
+  if (!deps.login || !deps.sesion) {
+    return page(
+      'Admin deshabilitado',
+      '<h1>Administración deshabilitada</h1><p>Falta configurar <code>ADMIN_USERNAME</code> y <code>ADMIN_PASSWORD</code>.</p>',
+      503,
+    );
   }
 
   const { pathname, searchParams } = new URL(request.url);
   const method = request.method;
+  const cookieToken = (): string => parseCookies(request.headers.get('Cookie'))[COOKIE] ?? '';
 
   if (pathname === '/admin/login' && method === 'POST') {
-    const provided = String((await request.formData()).get('secret') ?? '');
-    if (!safeEqual(provided, secret)) return page('Administración de accesos', loginPage('Secreto incorrecto.'), 401);
-    return redirect('/admin', { 'Set-Cookie': `${COOKIE}=${cookieValue(secret)}; ${COOKIE_ATTRS}; Max-Age=28800` });
+    const f = await request.formData();
+    const usuario = String(f.get('usuario') ?? '').trim();
+    const password = String(f.get('password') ?? '');
+    const token = usuario && password ? await deps.login(usuario, password) : null;
+    if (!token) return page('Administración de accesos', loginPage('Usuario o contraseña incorrectos.'), 401);
+    return redirect('/admin', { 'Set-Cookie': `${COOKIE}=${token}; ${COOKIE_ATTRS}; Max-Age=28800` });
   }
 
   if (pathname === '/admin/logout' && method === 'POST') {
+    const t = cookieToken();
+    if (t && deps.logout) await deps.logout(t);
     return redirect('/admin', { 'Set-Cookie': `${COOKIE}=; ${COOKIE_ATTRS}; Max-Age=0` });
   }
 
-  // Every route below requires a valid session cookie.
-  if (!isAuthed(request, secret)) {
+  // Every route below requires a valid admin session.
+  const sesion = await deps.sesion(cookieToken());
+  if (!sesion) {
     if (pathname === '/admin' && method === 'GET') return page('Administración de accesos', loginPage());
-    return page('Administración de accesos', loginPage('Iniciá sesión para continuar.'), 401);
+    return page('Administración de accesos', loginPage('Inicia sesión para continuar.'), 401);
   }
 
   const pageCtx = (): AdminPageCtx => ({ publicUrl: deps.publicUrl, decryptToken: deps.decryptToken });
 
   if (pathname === '/admin' && method === 'GET') {
-    return page('Administración de accesos', adminPage(await deps.listAccessTokens(), pageCtx()));
+    const admins = deps.listarAdmins ? await deps.listarAdmins() : [];
+    const extra = deps.listarAdmins ? adminsSection(admins) : '';
+    return page('Administración', adminPage(await deps.listAccessTokens(), pageCtx()) + extra);
+  }
+
+  if (pathname === '/admin/admins/crear' && method === 'POST' && deps.crearAdmin) {
+    const f = await request.formData();
+    const usuario = String(f.get('usuario') ?? '').trim();
+    const email = String(f.get('email') ?? '').trim() || null;
+    const password = String(f.get('password') ?? '');
+    if (usuario && password) await deps.crearAdmin({ username: usuario, email, password });
+    return redirect('/admin');
+  }
+
+  if (pathname === '/admin/admins/desactivar' && method === 'POST' && deps.desactivarAdmin) {
+    const id = String((await request.formData()).get('id') ?? '').trim();
+    if (id) await deps.desactivarAdmin(id);
+    return redirect('/admin');
   }
 
   if (pathname === '/admin/investors' && method === 'GET') {
@@ -758,6 +879,31 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     }
   }
 
+  const accesoMatch = /^\/admin\/investors\/([^/]+)\/acceso\/(crear|reset|desactivar)$/.exec(pathname);
+  if (accesoMatch && method === 'POST') {
+    const userId = decodeURIComponent(accesoMatch[1]);
+    const accion = accesoMatch[2];
+    const investor = deps.getInvestor ? await deps.getInvestor(userId) : null;
+    if (investor) {
+      if (accion === 'crear' && deps.crearAcceso) {
+        const f = await request.formData();
+        const usuario = String(f.get('usuario') ?? '').trim() || (investor.investor.tokenEmail ?? investor.investor.email ?? '');
+        const password = String(f.get('password') ?? '').trim();
+        const cred = await deps.crearAcceso(userId, { username: usuario, password: password || undefined });
+        return page('Acceso creado', accesoCredencialPage(investor.investor, cred.username, cred.password, false));
+      }
+      if (accion === 'reset' && deps.resetearAcceso) {
+        const cred = await deps.resetearAcceso(userId);
+        if (!cred) return redirect(`/admin/investors/${encodeURIComponent(userId)}?acceso=sin-cuenta`);
+        return page('Contraseña restablecida', accesoCredencialPage(investor.investor, cred.username, cred.password, true));
+      }
+      if (accion === 'desactivar' && deps.desactivarAcceso) {
+        await deps.desactivarAcceso(userId);
+        return redirect(`/admin/investors/${encodeURIComponent(userId)}?acceso=desactivado`);
+      }
+    }
+  }
+
   const archivoMatch = /^\/admin\/investors\/([^/]+)\/inactivo\/([^/]+)$/.exec(pathname);
   if (archivoMatch && method === 'GET') {
     const archivo = deps.getArchivo
@@ -800,7 +946,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
         404,
       );
     }
-    return page('Inversionista', investorDetailPage(detail, searchParams.get('reseteo')));
+    return page('Inversionista', investorDetailPage(detail, searchParams.get('reseteo'), searchParams.get('acceso')));
   }
 
   if (pathname === '/admin/tokens' && method === 'POST') {
