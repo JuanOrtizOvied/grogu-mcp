@@ -28,7 +28,8 @@ import {
   getManifestoVersion,
   restoreManifestoVersion,
 } from './db/manifestos.js';
-import { getInterview, saveInterview, resetInterview } from './db/manifestoInterview.js';
+import { getInterview } from './db/manifestoInterview.js';
+import { getConversation, applyTurnPlan } from './db/manifestoConversation.js';
 import { isValidToken, tokenToSub } from './auth/tokenAuth.js';
 import { handleAdmin, type AdminDeps } from './admin/adminRoutes.js';
 import {
@@ -264,9 +265,8 @@ export default {
           listManifestoVersions: (u) => listManifestoVersions(grogu.executor, u),
           getManifestoVersion: (u, v) => getManifestoVersion(grogu.executor, u, 'default', v),
           restoreManifesto: (u, v) => restoreManifestoVersion(grogu.executor, u, 'default', v),
-          getInterview: (u) => getInterview(grogu.executor, u),
-          saveInterview: (u, s) => saveInterview(grogu.executor, u, s),
-          resetInterview: (u) => resetInterview(grogu.executor, u),
+          getConversation: (u) => getConversation(grogu.executor, u),
+          applyTurnPlan: (u, plan) => applyTurnPlan(grogu.executor, u, plan),
         },
       });
 

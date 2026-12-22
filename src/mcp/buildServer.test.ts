@@ -139,7 +139,7 @@ describe('buildServer (MCP wiring)', () => {
       .join(' ');
     // The result must steer the model to ask the user what's next, covering BOTH paths.
     expect(texts).toContain('más posiciones');
-    expect(texts).toContain('crear_manifiesto');
+    expect(texts).toContain('contexto_manifiesto');
   });
 
   it('lists descargar_excel as a plain (non-UI) tool', async () => {
@@ -475,9 +475,8 @@ describe('mi_portafolio + anonymous persistence', () => {
     listManifestoVersions: vi.fn(async () => []),
     getManifestoVersion: vi.fn(async () => null),
     restoreManifesto: vi.fn(async () => ({ version: 2 })),
-    getInterview: vi.fn(async () => null),
-    saveInterview: vi.fn(async () => ({ answers: [], pending: null, updatedAt: 't' })),
-    resetInterview: vi.fn(async () => undefined),
+    getConversation: vi.fn(async () => ({ turnos: [], temas: [] })),
+    applyTurnPlan: vi.fn(async () => undefined),
   };
 
   async function connect() {
@@ -492,20 +491,6 @@ describe('mi_portafolio + anonymous persistence', () => {
     const c = await connect();
     const { tools } = await c.listTools();
     expect(tools.some((t) => t.name === 'mi_portafolio')).toBe(true);
-    await c.close();
-  });
-
-  it('registers entrevista_manifiesto with the adaptive input contract and is anonymous-safe', async () => {
-    const c = await connect();
-    const { tools } = await c.listTools();
-    const tool = tools.find((t) => t.name === 'entrevista_manifiesto');
-    expect(tool).toBeTruthy();
-    // Hybrid contract: Claude authors the question (siguiente_pregunta + seccion), server records the answer.
-    const props = (tool!.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
-    expect(Object.keys(props).sort()).toEqual(['respuesta', 'seccion', 'siguiente_pregunta']);
-    const r = await c.callTool({ name: 'entrevista_manifiesto', arguments: {} });
-    expect(r.isError).toBeFalsy();
-    expect((r.content as Array<{ text?: string }>)[0].text).toContain('no está autenticado');
     await c.close();
   });
 
@@ -646,16 +631,9 @@ describe('manifesto tools, prompt and instructions', () => {
     const content = p.messages[0].content as { type: string; text: string };
     expect(content.text).toContain('Mi Filosofía de Inversión');
     expect(content.text).toContain('secciones');
-    // Tool-driven: the prompt must drive the interview one question at a time and
-    // preview the draft in the panel before saving.
-    expect(content.text).toContain('entrevista_manifiesto');
+    expect(content.text).toContain('contexto_manifiesto');
+    expect(content.text).toContain('registrar_conversacion');
     expect(content.text).toContain('mostrar_manifiesto');
-    expect(content.text.toLowerCase()).toContain('una pregunta a la vez');
-    // Hybrid: Claude authors adaptive questions (siguiente_pregunta + seccion), guided by coverage.
-    expect(content.text).toContain('siguiente_pregunta');
-    expect(content.text).toContain('seccion');
-    expect(content.text.toLowerCase()).toContain('adaptativa');
-    expect(content.text.toLowerCase()).toContain('faltantes');
   });
 
   it('exposes server instructions that order portfolio before manifesto', () => {
@@ -663,6 +641,33 @@ describe('manifesto tools, prompt and instructions', () => {
     expect(typeof ins).toBe('string');
     expect(ins).toContain('manifiesto');
     expect(ins).toContain('mostrar_dashboard');
+    // ChatGPT asks for the first 512 characters to stand on their own.
+    const head = ins!.slice(0, 512);
+    expect(head).toContain('mostrar_dashboard');
+    expect(head).toContain('contexto_manifiesto');
+    expect(head).toContain('registrar_conversacion');
+    expect(head).toMatch(/una sola pregunta/i);
+  });
+
+  it('declares on every tool whether it only reads (clients ask to confirm the ones that do not)', async () => {
+    const { tools } = await client.listTools();
+    const soloLectura = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
+    const escriben = tools.filter((t) => t.annotations?.readOnlyHint === false).map((t) => t.name);
+    expect(soloLectura.length + escriben.length).toBe(tools.length);
+    expect(escriben.sort()).toEqual([
+      'guardar_manifiesto',
+      'mostrar_dashboard',
+      'registrar_conversacion',
+      'restaurar_manifiesto',
+    ]);
+    for (const t of tools) expect(t.annotations?.destructiveHint).toBe(false);
+  });
+
+  it('never exposes an internal evaluation in tools, prompt or instructions', async () => {
+    const { tools } = await client.listTools();
+    const p = await client.getPrompt({ name: 'crear_manifiesto' });
+    const visible = JSON.stringify([tools, p, client.getInstructions()]).replace(/"score"/g, '').replace(/\\"score\\"/g, '');
+    expect(visible).not.toMatch(/r[uú]brica|sofistic|puntaje|calificaci[oó]n/i);
   });
 });
 

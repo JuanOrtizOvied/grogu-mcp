@@ -36,15 +36,18 @@ import {
   listManifestoVersions,
   getManifestoVersion,
   restoreManifestoVersion,
+  completarSecciones,
   MANIFESTO_SECTION_KEYS,
   type ManifestoSections,
 } from '../db/manifestos.js';
+import { getConversation, applyTurnPlan } from '../db/manifestoConversation.js';
 import {
-  getInterview,
-  saveInterview,
-  resetInterview,
-} from '../db/manifestoInterview.js';
-import { pasoEntrevista } from '../domain/manifiestoEntrevista.js';
+  registerConversacionTools,
+  REGLAS_CONVERSACION,
+  INVITACION_A_REFINAR,
+  SOLO_LECTURA,
+  GUARDA,
+} from './conversacionTools.js';
 import {
   recordToolCall,
   mapPositionsToItems,
@@ -133,36 +136,40 @@ const posicionSchema = z.object({
     ),
 });
 
-/** Server-level guidance sent to clients on initialize. */
-const SERVER_INSTRUCTIONS = `Este servidor ayuda a una persona a (1) construir y visualizar su portafolio de inversión y (2) redactar su manifiesto de inversión ("Mi Filosofía de Inversión").
+/**
+ * Server-level guidance sent to clients on initialize. The first 512 characters must
+ * stand on their own (ChatGPT may only weigh those), so the essentials come first.
+ */
+const SERVER_INSTRUCTIONS = `Ayudas a una persona a (1) ver su portafolio con mostrar_dashboard y (2) escribir y refinar su manifiesto de inversión conversando. Para el manifiesto: llama SIEMPRE primero a contexto_manifiesto (lo ya conversado; no repitas preguntas), haz una sola pregunta por mensaje, adaptada a la persona, y guarda cada turno con registrar_conversacion. Es una charla abierta, no un cuestionario. No des asesoría financiera, no recomiendes productos ni inventes datos.
 
-Flujo recomendado:
-1. PRIMERO invitá a la persona a construir su portafolio: clasificá cada posición con buscar_producto y consultar_taxonomia, y armá el portafolio con mostrar_dashboard (que además lo guarda). Cuando una posición matchee un producto del catálogo con buscar_producto, incluí en esa posición los campos asset_class y underlying copiados TAL CUAL del resultado (se muestran en las columnas Clase y Tema del panel). Después de mostrar el dashboard, NO cierres la conversación por tu cuenta: preguntá si quiere agregar más posiciones o si prefiere pasar a crear su manifiesto, y esperá su respuesta.
-2. UNA VEZ que el portafolio esté construido, invitá a la persona a crear su manifiesto de inversión usando la prompt "crear_manifiesto". Al terminar, guardalo con guardar_manifiesto; se puede releer con mi_manifiesto.
-3. EN CUALQUIER MOMENTO, si la persona quiere conocer, indagar o investigar el pensamiento curado de Sabbi, abrí el panel del canon con mostrar_canon (o consultá en texto con consultar_canon). Respetá siempre el "estado" de cada ficha: CONSENSO es visión compartida; TESIS_SABBI es una tesis propia de Sabbi, NO consenso; ABIERTA es un tema sin cerrar. Señalá contraargumentos y conflictos.
+Portafolio: clasifica cada posición con buscar_producto y consultar_taxonomia, y ármalo con mostrar_dashboard (que además lo guarda). Cuando una posición coincida con un producto del catálogo, incluye asset_class y underlying copiados TAL CUAL del resultado. Después de mostrarlo, pregunta si quiere agregar posiciones o pasar a su manifiesto, y espera su respuesta. Usa solo las cifras reales del portafolio.
 
-Reglas: no des asesoría financiera ni recomiendes productos; usá solo las cifras reales del portafolio; no inventes datos.`;
+Manifiesto: cuando haya material suficiente, o cuando la persona lo pida, muestra un borrador con mostrar_manifiesto y guárdalo con guardar_manifiesto solo si lo aprueba. Siempre se puede seguir refinando: una sección, una respuesta anterior o un tema nuevo. Cada guardado crea una versión y nada se borra.
 
-/** Guided prompt that walks the user through writing their investment manifesto. */
-const CREAR_MANIFIESTO_PROMPT = `Vas a ayudar a la persona a escribir su manifiesto de inversión ("Mi Filosofía de Inversión") en ~10-15 minutos, UNA pregunta a la vez. Requisito: ya construyó su portafolio; si no, invitala a construirlo primero con mostrar_dashboard.
+Canon: si quiere conocer el pensamiento curado de Sabbi, usa mostrar_canon (o consultar_canon en texto). Respeta el "estado" de cada ficha: CONSENSO es visión compartida; TESIS_SABBI es una tesis propia de Sabbi, NO consenso; ABIERTA es un tema sin cerrar. Señala contraargumentos y conflictos. Mientras conversan sobre su manifiesto no lo abras por iniciativa propia: importa lo que piensa la persona.`;
 
-Paso 1 — Contexto. Llamá a mi_portafolio para traer las cifras reales (las vas a usar en la sección "Lo que digo y lo que tengo"). Si la persona ya tiene un manifiesto guardado y solo quiere ajustarlo, saltá al Paso 4: editá el texto y previsualizá, sin repetir la entrevista.
+/** Guided prompt for writing or refining the manifesto. Same rules the tools return. */
+const CREAR_MANIFIESTO_PROMPT = `Vas a ayudar a la persona a escribir o refinar su manifiesto de inversión ("Mi Filosofía de Inversión"): un texto que lea y diga "esto me representa".
 
-Paso 2 — Entrevista guiada y ADAPTATIVA, UNA pregunta a la vez (tool entrevista_manifiesto). VOS redactás cada pregunta, adaptada a esta persona y a su portafolio; el servidor controla que sea una a la vez. NUNCA muestres más de una pregunta ni adelantes las siguientes.
-- Primera pregunta: llamá a entrevista_manifiesto con "siguiente_pregunta" (la que redactaste) y "seccion" (la que alimenta). Hacé EXACTAMENTE esa pregunta y PARÁ. Esperá a que la persona responda.
-- Cada turno siguiente: llamá a entrevista_manifiesto con "respuesta" (lo que dijo a la pregunta anterior) Y "siguiente_pregunta"+"seccion" (la próxima que redactaste). Repetí.
-- El servidor GATEA: solo acepta UNA pregunta pendiente a la vez. Si mandás una pregunta nueva sin la "respuesta" de la anterior, la rechaza. Nunca llames la tool dos veces sin una respuesta real de la persona en el medio.
-- Guiate por "faltantes"/"cubiertas" que devuelve la tool: cubrí las 5 secciones (al menos una pregunta por sección) — filosofia, digo_vs_tengo, me_formo, principios, puntos_ciegos. Podés profundizar con más de una pregunta por sección si hace falta.
-- Temas sugeridos por sección (adaptá el fraseo a la persona, NO los uses literales): filosofia → su filosofía en una frase; digo_vs_tengo → cómo describiría el portafolio que cree tener (para contrastar con las cifras reales); me_formo → una experiencia o persona que marcó su forma de invertir; principios → reglas que sigue de verdad, algo que nunca haría; puntos_ciegos → qué le quita el sueño, preguntas sin resolver.
-- Si responde corto, seguí; no insistas. Cuando la tool devuelva completo=true, ya cubriste las 5 secciones y tenés el material (campo "respuestas") para redactar.
+Empieza llamando a contexto_manifiesto: trae lo ya conversado, su portafolio y su manifiesto actual, si existe. Retoma desde ahí.
 
-Paso 3 — Cuestioná su portafolio (opcional, 2 o 3 puntos, UNA pregunta a la vez). Con las cifras de mi_portafolio, preguntá por lo que más llame la atención: contradicciones (lo que dice vs. lo que tiene), la posición más grande, concentración (activo, país, moneda), liquidez, límites, lo que más le preocupa. No es para corregir, sino para que explique sus decisiones.
+${REGLAS_CONVERSACION}
 
-Paso 4 — Redactá y PREVISUALIZÁ el borrador. Escribí las 5 secciones en prosa, primera persona, sin viñetas, ~400-500 palabras en total, con estas claves: filosofia (tu filosofía en una frase); digo_vs_tengo (portafolio descrito vs. real con cifras, y lo que respondió al cuestionarlo); me_formo (1 o 2 experiencias concretas y su aprendizaje); principios (propósito, principios que aplica de verdad, reglas concretas); puntos_ciegos (puntos ciegos y preguntas abiertas). Antes de guardar, llamá a mostrar_manifiesto pasando esas "secciones" para que la persona VEA el borrador en el panel de la derecha.
+En cada turno llama una vez a registrar_conversacion con lo que dijo ("respuesta"), los "temas" que avanzaron y tu "siguiente_pregunta". Luego haz exactamente esa pregunta y espera.
 
-Paso 5 — Guardá. Preguntale si lo guarda así o quiere ajustar algo (es la versión 1.0, no la definitiva). Cuando confirme, guardá con guardar_manifiesto pasando las 5 secciones en "secciones". Cada guardado crea una versión nueva (no sobrescribe); puede ver el historial con historial_manifiesto y volver a una versión anterior con restaurar_manifiesto. Al guardar se cierra la entrevista; para otra ronda, empieza de nuevo.
+Borrador: escribe las 5 "secciones" en primera persona, en prosa y con sus propias expresiones, entre 400 y 800 palabras en total según el material que haya:
+- filosofia: su filosofía en una frase, con el para qué de su capital.
+- digo_vs_tengo: el portafolio que describe frente al que tiene, con porcentajes, y la lógica que hay detrás.
+- me_formo: de dónde viene su patrimonio y las experiencias que cambiaron su forma de invertir.
+- principios: horizonte, liquidez, límites y cómo decide; solo reglas que sigue de verdad.
+- puntos_ciegos: lo que le preocupa, los sesgos que reconoce en sí y las preguntas que siguen abiertas.
+Muéstralo con mostrar_manifiesto antes de guardar y pregunta qué no le representa.
 
-Reglas: usá las cifras reales del portafolio (si la persona describe otra cosa, mostrá ambas); usá solo lo que la persona dijo o lo que ya sabés, no inventes; señalá contradicciones sin juzgar; no recomiendes productos ni des asesoría financiera.`;
+Guardar: solo cuando lo apruebe, con guardar_manifiesto. Para refinar, envía únicamente las secciones que cambian; las demás se conservan intactas. Si corrige una respuesta anterior, regístrala con "corrige_respuesta_id" y propone el cambio en las secciones afectadas.
+
+Después de guardar: ${INVITACION_A_REFINAR}
+
+Cada guardado crea una versión: puede verlas con historial_manifiesto y volver a una con restaurar_manifiesto.`;
 
 /**
  * Create a fully wired MCP server instance (tool + panel UI resource).
@@ -265,9 +272,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     listManifestoVersions: (uid) => listManifestoVersions(groguExecutor, uid),
     getManifestoVersion: (uid, v) => getManifestoVersion(groguExecutor, uid, 'default', v),
     restoreManifesto: (uid, v) => restoreManifestoVersion(groguExecutor, uid, 'default', v),
-    getInterview: (uid) => getInterview(groguExecutor, uid),
-    saveInterview: (uid, s) => saveInterview(groguExecutor, uid, s),
-    resetInterview: (uid) => resetInterview(groguExecutor, uid),
+    getConversation: (uid) => getConversation(groguExecutor, uid),
+    applyTurnPlan: (uid, plan) => applyTurnPlan(groguExecutor, uid, plan),
   };
   const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' }, { instructions: SERVER_INSTRUCTIONS });
 
@@ -275,6 +281,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     server,
     'mostrar_dashboard',
     {
+      annotations: GUARDA,
       title: 'Mostrar dashboard de portafolio',
       description:
         'Muestra el panel visual del portafolio (vistas global, temas, activos, custodios y comisiones). ' +
@@ -365,8 +372,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       const text =
         resumen +
         `SIGUIENTE PASO (hacelo ahora, no cierres la conversación): preguntale a la persona si quiere ` +
-        `agregar más posiciones al portafolio, o si prefiere pasar a crear su manifiesto de inversión ` +
-        `("Mi Filosofía de Inversión", prompt crear_manifiesto, que luego se guarda con guardar_manifiesto). ` +
+        `agregar más posiciones al portafolio, o si prefiere conversar sobre su manifiesto de inversión ` +
+        `("Mi Filosofía de Inversión", empieza con contexto_manifiesto). ` +
         `Esperá su respuesta antes de seguir.`;
       return {
         content: [{ type: 'text' as const, text }],
@@ -378,6 +385,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'version_dashboard',
     {
+      annotations: SOLO_LECTURA,
       title: 'Versión del dashboard',
       description:
         'Devuelve la versión actual (hash de contenido) del panel desplegado. La usa el propio panel ' +
@@ -393,6 +401,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'version_manifiesto',
     {
+      annotations: SOLO_LECTURA,
       title: 'Versión del manifiesto',
       description:
         'Devuelve la versión actual (hash de contenido) del panel del manifiesto desplegado. La usa el ' +
@@ -408,6 +417,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'descargar_excel',
     {
+      annotations: SOLO_LECTURA,
       title: 'Descargar Excel del portafolio',
       description:
         'Genera un archivo Excel idéntico a la plantilla oficial de Sabbi con la columna Actual% llena desde las posiciones. ' +
@@ -440,6 +450,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'consultar_taxonomia',
     {
+      annotations: SOLO_LECTURA,
       title: 'Consultar la taxonomía Sabbi',
       description:
         'Devuelve las hojas válidas de la taxonomía Sabbi y sus ids, que se usan como "sub" de cada posición. ' +
@@ -460,6 +471,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'buscar_producto',
     {
+      annotations: SOLO_LECTURA,
       title: 'Buscar producto en el catálogo',
       description:
         'Recupera los productos más parecidos del catálogo ya investigado (catalog_product). ' +
@@ -490,6 +502,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'consultar_canon',
     {
+      annotations: SOLO_LECTURA,
       title: 'Consultar el canon de inversión',
       description:
         'Búsqueda semántica sobre el canon de inversión (pensamiento curado de Sabbi). ' +
@@ -518,6 +531,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     server,
     'mostrar_canon',
     {
+      annotations: SOLO_LECTURA,
       title: 'Explorar el canon de inversión',
       description:
         'Abre el PANEL visual del canon de inversión (pensamiento curado de Sabbi) para que la persona lo explore. ' +
@@ -549,6 +563,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'version_canon',
     {
+      annotations: SOLO_LECTURA,
       title: 'Versión del canon',
       description:
         'Devuelve la versión actual (hash de contenido) del panel del canon desplegado. La usa el propio panel ' +
@@ -564,6 +579,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'mi_portafolio',
     {
+      annotations: SOLO_LECTURA,
       title: 'Mi portafolio guardado',
       description:
         'Devuelve el último portafolio que el usuario autenticado mostró en el dashboard. ' +
@@ -595,10 +611,12 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'guardar_manifiesto',
     {
+      annotations: GUARDA,
       title: 'Guardar manifiesto de inversión',
       description:
-        'Guarda (o actualiza) el manifiesto de inversión del usuario autenticado ("Mi Filosofía de Inversión"). ' +
-        'Requiere que el usuario haya iniciado sesión. Cada guardado incrementa la versión.',
+        'Guarda el manifiesto de inversión del usuario autenticado ("Mi Filosofía de Inversión") después de que la persona lo aprobó. ' +
+        'La primera vez necesita las 5 secciones. Para refinar, envía SOLO las que cambian: las demás se conservan intactas. ' +
+        'Cada guardado crea una versión nueva y no borra nada. Requiere sesión iniciada.',
       inputSchema: {
         secciones: z
           .object({
@@ -608,7 +626,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
             principios: z.string().describe('Sección 4: mis principios y reglas'),
             puntos_ciegos: z.string().describe('Sección 5: puntos ciegos y preguntas abiertas'),
           })
-          .describe('Las 5 secciones del manifiesto (prosa, primera persona)'),
+          .partial()
+          .describe('Secciones nuevas o modificadas (prosa, primera persona)'),
         titulo: z.string().optional().describe('Título; por defecto "Mi Filosofía de Inversión"'),
       },
     },
@@ -620,15 +639,15 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         };
       }
       try {
-        const r = await persistence.saveManifesto(user.id, { titulo: input.titulo, secciones: input.secciones });
-        // The manifesto is saved: close the guided interview so a new round starts fresh.
-        try {
-          await persistence.resetInterview(user.id);
-        } catch (e) {
-          console.error('resetInterview error (ignored):', e instanceof Error ? e.message : e);
-        }
+        const previo = await persistence.getManifesto(user.id);
+        const r = await persistence.saveManifesto(user.id, {
+          titulo: input.titulo ?? previo?.titulo,
+          secciones: completarSecciones(input.secciones, previo),
+        });
         return {
-          content: [{ type: 'text' as const, text: `Manifiesto guardado (versión ${r.version}).` }],
+          content: [
+            { type: 'text' as const, text: `Manifiesto guardado (versión ${r.version}). ${INVITACION_A_REFINAR}` },
+          ],
           structuredContent: { manifestoId: r.manifestoId, version: r.version },
         };
       } catch (e) {
@@ -641,6 +660,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'mi_manifiesto',
     {
+      annotations: SOLO_LECTURA,
       title: 'Mi manifiesto guardado',
       description:
         'Devuelve la última versión del manifiesto de inversión del usuario autenticado, con sus 5 secciones. ' +
@@ -670,6 +690,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'historial_manifiesto',
     {
+      annotations: SOLO_LECTURA,
       title: 'Historial de versiones del manifiesto',
       description:
         'Lista las versiones guardadas del manifiesto del usuario autenticado (más reciente primero). ' +
@@ -699,6 +720,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'restaurar_manifiesto',
     {
+      annotations: GUARDA,
       title: 'Restaurar una versión del manifiesto',
       description:
         'Restaura una versión anterior creando una versión nueva con ese contenido (no borra el historial). ' +
@@ -733,11 +755,12 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     server,
     'mostrar_manifiesto',
     {
+      annotations: SOLO_LECTURA,
       title: 'Mostrar manifiesto de inversión',
       description:
         'Abre el panel visual del manifiesto ("Mi Filosofía de Inversión") con sus 5 secciones y el historial de versiones. ' +
-        'Sin argumentos muestra el manifiesto GUARDADO (requiere sesión iniciada). Pasá "secciones" (parciales) para ' +
-        'previsualizar un BORRADOR en el panel ANTES de guardarlo (espejo de mostrar_dashboard).',
+        'Sin argumentos muestra el manifiesto GUARDADO (requiere sesión iniciada). Pasa "secciones" (todas o solo las que cambian) para ' +
+        'previsualizar un BORRADOR en el panel ANTES de guardarlo.',
       inputSchema: {
         secciones: z
           .object({
@@ -760,25 +783,30 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       // Draft preview: render the sections passed in, without reading or writing the saved manifesto.
       if (draft) {
         let versiones: Awaited<ReturnType<typeof persistence.listManifestoVersions>> = [];
+        let guardado: Awaited<ReturnType<typeof persistence.getManifesto>> = null;
         if (user) {
           try {
-            versiones = await persistence.listManifestoVersions(user.id);
+            [versiones, guardado] = await Promise.all([
+              persistence.listManifestoVersions(user.id),
+              persistence.getManifesto(user.id),
+            ]);
           } catch (e) {
-            console.error('listManifestoVersions error (ignored):', e instanceof Error ? e.message : e);
+            console.error('draft context error (ignored):', e instanceof Error ? e.message : e);
           }
         }
+        // A one-section refinement is previewed over the saved text, not over blanks.
         const secciones = MANIFESTO_SECTION_KEYS.reduce((acc, k) => {
-          acc[k] = typeof draft[k] === 'string' ? (draft[k] as string) : '';
+          acc[k] = draft[k] ?? guardado?.secciones[k] ?? '';
           return acc;
         }, {} as ManifestoSections);
         const manifiesto = {
-          titulo: (input.titulo ?? '').trim() || 'Mi Filosofía de Inversión',
+          titulo: (input.titulo ?? '').trim() || guardado?.titulo || 'Mi Filosofía de Inversión',
           secciones,
           version: (versiones[0]?.version ?? 0) + 1,
           createdAt: new Date().toISOString(),
         };
         return {
-          content: [{ type: 'text' as const, text: `Borrador del manifiesto "${manifiesto.titulo}" (sin guardar).` }],
+          content: [{ type: 'text' as const, text: `Borrador del manifiesto "${manifiesto.titulo}" (sin guardar). Pregunta qué no le representa y guárdalo solo si lo aprueba.` }],
           structuredContent: { manifiesto, versiones },
         };
       }
@@ -794,7 +822,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         ]);
         const text = manifiesto
           ? `Tu manifiesto "${manifiesto.titulo}" (versión ${manifiesto.version}, ${versiones.length} versión(es)).`
-          : 'Todavía no tienes un manifiesto. Usá la guía crear_manifiesto para escribirlo.';
+          : 'Todavía no tienes un manifiesto. Empieza con contexto_manifiesto para conversarlo.';
         return { content: [{ type: 'text' as const, text }], structuredContent: { manifiesto, versiones } };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -806,6 +834,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   server.registerTool(
     'ver_version_manifiesto',
     {
+      annotations: SOLO_LECTURA,
       title: 'Ver una versión del manifiesto',
       description:
         'Devuelve el contenido de una versión específica del manifiesto (solo lectura). ' +
@@ -834,128 +863,14 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     },
   );
 
-  server.registerTool(
-    'entrevista_manifiesto',
-    {
-      title: 'Entrevista guiada del manifiesto (adaptativa + gate)',
-      description:
-        'Conduce la entrevista del manifiesto UNA pregunta a la vez. VOS redactás cada pregunta, adaptada a la persona y ' +
-        'a su portafolio, y la mandás en "siguiente_pregunta" con su "seccion" (una de: filosofia, digo_vs_tengo, ' +
-        'me_formo, principios, puntos_ciegos). Mandá "respuesta" con lo que dijo la persona para registrar la pregunta ' +
-        'pendiente. Flujo normal por turno: "respuesta" (a la pregunta anterior) + "siguiente_pregunta"+"seccion" (la próxima). ' +
-        'El servidor GATEA: solo puede haber UNA pregunta pendiente a la vez; si mandás una pregunta nueva sin registrar ' +
-        'la respuesta de la anterior, la rechaza. Devuelve "faltantes"/"cubiertas" (de las 5 secciones) para guiarte y ' +
-        'completo=true cuando las 5 tienen al menos una respuesta. Hacé UNA pregunta por turno y esperá a la persona. ' +
-        'Requiere sesión iniciada.',
-      inputSchema: {
-        respuesta: z
-          .string()
-          .optional()
-          .describe('Lo que dijo la persona en respuesta a la pregunta PENDIENTE. Se registra contra esa pregunta.'),
-        siguiente_pregunta: z
-          .string()
-          .optional()
-          .describe('La próxima pregunta (redactada por vos, adaptada a la persona). Requiere "seccion".'),
-        seccion: z
-          .enum(MANIFESTO_SECTION_KEYS as [string, ...string[]])
-          .optional()
-          .describe('Sección que alimenta "siguiente_pregunta": una de las 5 canónicas.'),
-      },
-    },
-    async (input, extra) => {
-      const user = await recordToolCall(persistence, extra, 'entrevista_manifiesto', input ?? {});
-      if (!user) {
-        return {
-          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
-        };
-      }
-      try {
-        const state = await persistence.getInterview(user.id);
-        const current = { answers: state?.answers ?? [], pending: state?.pending ?? null };
-        const paso = pasoEntrevista(current, {
-          respuesta: input?.respuesta,
-          siguientePregunta: input?.siguiente_pregunta,
-          seccion: input?.seccion,
-        });
-
-        if (!paso.ok) {
-          return {
-            content: [{ type: 'text' as const, text: paso.error! }],
-            structuredContent: {
-              ok: false,
-              error: paso.error,
-              pending: paso.pending,
-              cubiertas: paso.cubiertas,
-              faltantes: paso.faltantes,
-              completo: paso.completo,
-            },
-            isError: true,
-          };
-        }
-
-        await persistence.saveInterview(user.id, paso.state);
-
-        // There is a question awaiting an answer: hand it back so Claude asks exactly it.
-        if (paso.pending) {
-          return {
-            content: [{ type: 'text' as const, text: paso.pending.pregunta }],
-            structuredContent: {
-              ok: true,
-              completo: paso.completo,
-              pending: paso.pending,
-              cubiertas: paso.cubiertas,
-              faltantes: paso.faltantes,
-            },
-          };
-        }
-
-        // No pending question. Either the interview is complete, or Claude just
-        // recorded an answer and must author the next question for a missing section.
-        if (paso.completo) {
-          return {
-            content: [
-              {
-                type: 'text' as const,
-                text: 'Entrevista completa: las 5 secciones tienen material. Ya podés redactar el borrador y previsualizarlo con mostrar_manifiesto.',
-              },
-            ],
-            structuredContent: {
-              ok: true,
-              completo: true,
-              cubiertas: paso.cubiertas,
-              faltantes: paso.faltantes,
-              respuestas: paso.state.answers,
-            },
-          };
-        }
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: `Respuesta registrada. Secciones que faltan: ${paso.faltantes.join(', ')}. Redactá la próxima pregunta y mandala en "siguiente_pregunta" con su "seccion".`,
-            },
-          ],
-          structuredContent: {
-            ok: true,
-            completo: false,
-            pending: null,
-            cubiertas: paso.cubiertas,
-            faltantes: paso.faltantes,
-          },
-        };
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        return { content: [{ type: 'text' as const, text: `No se pudo continuar la entrevista: ${msg}` }], isError: true };
-      }
-    },
-  );
+  registerConversacionTools(server, persistence);
 
   server.registerPrompt(
     'crear_manifiesto',
     {
       title: 'Crear manifiesto de inversión',
       description:
-        'Guía para redactar el manifiesto de inversión ("Mi Filosofía de Inversión") a partir del portafolio ya construido.',
+        'Conversación abierta para escribir o refinar el manifiesto de inversión ("Mi Filosofía de Inversión").',
     },
     () => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: CREAR_MANIFIESTO_PROMPT } }] }),
   );

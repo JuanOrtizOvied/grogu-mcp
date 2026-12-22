@@ -20,9 +20,8 @@ function fakeDeps(over: Partial<PersistenceDeps> = {}): PersistenceDeps {
     listManifestoVersions: vi.fn(async () => []),
     getManifestoVersion: vi.fn(async () => null),
     restoreManifesto: vi.fn(async () => ({ version: 1 })),
-    getInterview: vi.fn(async () => null),
-    saveInterview: vi.fn(async () => ({ answers: [], pending: null, updatedAt: 't' })),
-    resetInterview: vi.fn(async () => undefined),
+    getConversation: vi.fn(async () => ({ turnos: [], temas: [] })),
+    applyTurnPlan: vi.fn(async () => undefined),
     ...over,
   };
 }

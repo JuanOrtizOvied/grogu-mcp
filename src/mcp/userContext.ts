@@ -6,7 +6,7 @@ import type {
   ManifestoSnapshot,
   ManifestoVersionSummary,
 } from '../db/manifestos.js';
-import type { InterviewState, InterviewTurn, PendingQuestion } from '../db/manifestoInterview.js';
+import type { Conversacion, TurnoPlan } from '../domain/manifiestoConversacion.js';
 
 /** Persistence operations the MCP tools need, injectable for tests. */
 export interface PersistenceDeps {
@@ -22,12 +22,8 @@ export interface PersistenceDeps {
   listManifestoVersions: (userId: string) => Promise<ManifestoVersionSummary[]>;
   getManifestoVersion: (userId: string, version: number) => Promise<ManifestoSnapshot | null>;
   restoreManifesto: (userId: string, version: number) => Promise<{ version: number }>;
-  getInterview: (userId: string) => Promise<InterviewState | null>;
-  saveInterview: (
-    userId: string,
-    state: { answers: InterviewTurn[]; pending: PendingQuestion | null },
-  ) => Promise<InterviewState>;
-  resetInterview: (userId: string) => Promise<void>;
+  getConversation: (userId: string) => Promise<Conversacion>;
+  applyTurnPlan: (userId: string, plan: TurnoPlan) => Promise<void>;
 }
 
 /** Minimal view of an MCP tool handler's `extra` argument that we rely on. */
