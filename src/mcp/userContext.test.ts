@@ -5,6 +5,7 @@ import {
   mergeClasificacion,
   authSub,
   recordToolCall,
+  guardarResultado,
   type PersistenceDeps,
 } from './userContext.js';
 import type { PositionClassification } from '../domain/lookThrough.js';
@@ -12,7 +13,8 @@ import type { PositionClassification } from '../domain/lookThrough.js';
 function fakeDeps(over: Partial<PersistenceDeps> = {}): PersistenceDeps {
   return {
     upsertUser: vi.fn(async () => ({ id: 'user-1' })),
-    logInteraction: vi.fn(async () => undefined),
+    logInteraction: vi.fn(async () => null),
+    saveInteractionResult: vi.fn(async () => undefined),
     savePortfolio: vi.fn(async () => ({})),
     getPortfolio: vi.fn(async () => null),
     saveManifesto: vi.fn(async () => ({ manifestoId: 'm1', version: 1 })),
@@ -182,5 +184,23 @@ describe('mergeClasificacion', () => {
     const items = mapPositionsToItems([{ n: 'A', a: 100, c: 'Cash', g: 'Perú', liq: 'Alta' } as never]);
     const out = mergeClasificacion(items, cls); // cls has 2, items 1
     expect(out).toBe(items);
+  });
+});
+
+describe('guardarResultado', () => {
+  it('attaches the result to the logged call', async () => {
+    const deps = fakeDeps({ logInteraction: vi.fn(async () => '9') });
+    const user = await recordToolCall(deps, extraWithAuth, 'consultar_canon', { consulta: 'x' });
+    await guardarResultado(deps, user, { fichas: [] });
+    expect(deps.saveInteractionResult).toHaveBeenCalledWith('9', { fichas: [] });
+  });
+  it('does nothing without a logged call and never throws', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const deps = fakeDeps({ saveInteractionResult: vi.fn(async () => { throw new Error('db down'); }) });
+    await guardarResultado(deps, null, {});
+    await guardarResultado(deps, { id: 'u' }, {});
+    expect(deps.saveInteractionResult).not.toHaveBeenCalled();
+    await expect(guardarResultado(deps, { id: 'u', interactionId: '1' }, {})).resolves.toBeUndefined();
+    err.mockRestore();
   });
 });

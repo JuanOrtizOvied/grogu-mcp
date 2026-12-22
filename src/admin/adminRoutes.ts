@@ -2,7 +2,14 @@ import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import type { AccessTokenIdentity, AccessTokenRow } from '../db/accessTokens.js';
 import type { InvestorSummary } from '../db/investors.js';
 import { TEMAS } from '../domain/manifiestoConversacion.js';
-import type { InvestorDetail } from './investorData.js';
+import {
+  TEMAS_INTERACCION,
+  describirInteraccion,
+  temaDeHerramienta,
+  type TemaInteraccion,
+} from '../domain/interacciones.js';
+import type { ConteoInteracciones, InteractionRow } from '../db/interactions.js';
+import type { InteractionsPage, InvestorDetail } from './investorData.js';
 import { parseRoster } from './roster.js';
 
 /**
@@ -24,6 +31,11 @@ export interface AdminDeps {
   /** Investor console (read-only). Absent → the console links/pages are hidden/404. */
   listInvestors?: () => Promise<InvestorSummary[]>;
   getInvestor?: (userId: string) => Promise<InvestorDetail | null>;
+  /** One page of a person's tool calls, optionally for one topic. Absent → 404. */
+  getInteractions?: (
+    userId: string,
+    opts: { tema?: TemaInteraccion; pagina: number },
+  ) => Promise<InteractionsPage | null>;
   /**
    * Build the SABBI dashboard Excel for one investor from their stored portfolio
    * (look-through homologation into the existing template). null when the investor
@@ -420,22 +432,95 @@ function classificationTable(d: InvestorDetail): string {
 <tbody>${rows}</tbody></table>`;
 }
 
-function interactionsTable(d: InvestorDetail): string {
-  if (d.interactions.length === 0) return '<p>Sin interacciones registradas.</p>';
-  const rows = d.interactions
-    .map((it) => {
-      const args = (() => {
-        try {
-          const s = JSON.stringify(it.args);
-          return s && s.length > 600 ? s.slice(0, 600) + '…' : (s ?? '');
-        } catch {
-          return '';
-        }
-      })();
-      return `<tr><td>${esc(it.created_at)}</td><td><code>${esc(it.tool)}</code></td><td><code>${esc(args)}</code></td></tr>`;
-    })
+const NOMBRE_TEMA: Record<TemaInteraccion, string> = {
+  portafolio: 'Portafolio',
+  canon: 'Canon',
+  manifiesto: 'Manifiesto',
+  otros: 'Otros',
+};
+
+function urlInteracciones(userId: string, tema?: TemaInteraccion, pagina?: number): string {
+  const q = [tema && `tema=${tema}`, pagina && `pagina=${pagina}`].filter(Boolean).join('&');
+  return `/admin/investors/${encodeURIComponent(userId)}/interacciones${q ? `?${q}` : ''}`;
+}
+
+/** Links to each topic with its count. `actual` is null outside the history page. */
+function temasNav(userId: string, conteo: ConteoInteracciones, actual: TemaInteraccion | undefined | null): string {
+  const total = TEMAS_INTERACCION.reduce((s, t) => s + conteo[t], 0);
+  const item = (texto: string, tema?: TemaInteraccion) =>
+    tema === actual && actual !== null
+      ? `<strong aria-current="page">${esc(texto)}</strong>`
+      : `<a href="${esc(urlInteracciones(userId, tema))}">${esc(texto)}</a>`;
+  const temas = TEMAS_INTERACCION.filter((t) => t !== 'otros' || conteo.otros > 0);
+  return `<p>${[
+    actual === null ? item(`Ver todo el historial (${total})`) : item(`Todas (${total})`),
+    ...temas.map((t) => item(`${NOMBRE_TEMA[t]} (${conteo[t]})`, t)),
+  ].join(' · ')}</p>`;
+}
+
+/** The fichas a canon question returned, collapsed. Nothing for calls that did not record it. */
+function resultadoBlock(resultado: unknown): string {
+  if (!resultado || typeof resultado !== 'object') return '';
+  const r = resultado as { error?: unknown; fichas?: unknown };
+  if (r.error) return '<br><span class="off">La búsqueda falló</span>';
+  if (!Array.isArray(r.fichas)) return '';
+  const n = r.fichas.length;
+  if (n === 0) return '<br><span class="off">Sin fichas</span>';
+  const filas = (r.fichas as Array<{ estado?: unknown; score?: unknown; texto?: unknown }>)
+    .map((f) => `<li><strong>${esc(f?.estado)}</strong> (${pct1(Number(f?.score) || 0)}): ${esc(f?.texto)}</li>`)
     .join('');
-  return `<table><thead><tr><th>Fecha</th><th>Herramienta</th><th>Argumentos (saneados)</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<details><summary>${n} ${n === 1 ? 'ficha' : 'fichas'}</summary><ul>${filas}</ul></details>`;
+}
+
+const FECHA_PERU = new Intl.DateTimeFormat('es-PE', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'America/Lima',
+});
+
+function fechaPeru(v: string): string {
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? v : FECHA_PERU.format(d);
+}
+
+function interactionsTable(interactions: InteractionRow[]): string {
+  if (interactions.length === 0) return '<p>Sin interacciones registradas.</p>';
+  const rows = interactions
+    .map(
+      (it) => `<tr>
+  <td>${esc(fechaPeru(it.created_at))}</td>
+  <td>${NOMBRE_TEMA[temaDeHerramienta(it.tool)]}</td>
+  <td>${esc(describirInteraccion(it.tool, it.args))}${resultadoBlock(it.resultado)}
+    <details><summary>Detalle técnico</summary><code>${esc(it.tool)} ${esc(JSON.stringify(it.args) ?? '')}</code></details></td>
+</tr>`,
+    )
+    .join('');
+  return `<table><thead><tr><th>Fecha (Perú)</th><th>Tema</th><th>Qué hizo</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function interactionsPage(d: InteractionsPage): string {
+  const { userId } = d.investor;
+  const ir = (pagina: number, texto: string) =>
+    `<a href="${esc(urlInteracciones(userId, d.tema, pagina))}">${texto}</a>`;
+  const paginas =
+    d.paginas > 1
+      ? `<p>${[
+          d.pagina > 1 && ir(d.pagina - 1, '← Más recientes'),
+          `Página ${d.pagina} de ${d.paginas}`,
+          d.pagina < d.paginas && ir(d.pagina + 1, 'Más antiguas →'),
+        ]
+          .filter(Boolean)
+          .join(' · ')}</p>`
+      : '';
+  return `<h1>Interacciones de ${esc(personName(d.investor))}</h1>
+<p><a href="/admin/investors/${encodeURIComponent(userId)}">← Volver a la ficha</a></p>
+${temasNav(userId, d.conteo, d.tema)}
+${interactionsTable(d.interactions)}
+${paginas}`;
 }
 
 function manifestoBlock(d: InvestorDetail): string {
@@ -498,7 +583,10 @@ ${section(
   `${d.posiciones.length > 0 ? `<p><a href="/admin/investors/${encodeURIComponent(i.userId)}/excel">Descargar Excel ↓</a></p>${clasificarButton(d)}` : ''}${portfolioTable(d)}`,
 )}
 ${(d.clasificacion ?? []).length > 0 ? section('Clasificación según el template', classificationTable(d)) : ''}
-${section('Interacciones', interactionsTable(d))}
+${section(
+  'Interacciones recientes',
+  temasNav(i.userId, d.conteoInteracciones, null) + interactionsTable(d.interactions),
+)}
 ${section('Manifiesto', manifestoBlock(d))}
 ${section('Conversación del manifiesto', conversationBlock(d))}`;
 }
@@ -512,7 +600,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     return page('Admin deshabilitado', '<h1>Administración deshabilitada</h1><p>Falta configurar <code>ADMIN_SECRET</code>.</p>', 503);
   }
 
-  const { pathname } = new URL(request.url);
+  const { pathname, searchParams } = new URL(request.url);
   const method = request.method;
 
   if (pathname === '/admin/login' && method === 'POST') {
@@ -574,6 +662,23 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     if (deps.clasificarInversionista) await deps.clasificarInversionista(userId);
     // Back to the detail page; its button vanishes once everything is saved and resolved.
     return redirect(`/admin/investors/${encodeURIComponent(userId)}`);
+  }
+
+  const interMatch = /^\/admin\/investors\/([^/]+)\/interacciones$/.exec(pathname);
+  if (interMatch && method === 'GET') {
+    const tema = TEMAS_INTERACCION.find((t) => t === searchParams.get('tema'));
+    const pagina = Math.max(1, Number.parseInt(searchParams.get('pagina') ?? '', 10) || 1);
+    const datos = deps.getInteractions
+      ? await deps.getInteractions(decodeURIComponent(interMatch[1]), { tema, pagina })
+      : null;
+    if (!datos) {
+      return page(
+        'Interacciones',
+        '<h1>Interacciones</h1><p>No encontrado.</p><p><a href="/admin/investors">← Volver</a></p>',
+        404,
+      );
+    }
+    return page('Interacciones', interactionsPage(datos));
   }
 
   if (pathname.startsWith('/admin/investors/') && method === 'GET') {

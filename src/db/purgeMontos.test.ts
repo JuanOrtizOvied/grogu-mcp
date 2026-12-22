@@ -97,6 +97,17 @@ describe('purge of amounts written in descriptions', () => {
 });
 
 describe('purgeInteractionMontos', () => {
+  it('cleans amounts in old canon questions, not product names', async () => {
+    const { exec, updates } = fakeExec({
+      interactions: [
+        { id: 1, tool: 'consultar_canon', args: { consulta: 'tengo 80000' } },
+        { id: 2, tool: 'buscar_producto', args: { consulta: 'Fondo 500000' } },
+      ],
+    });
+    expect(await purgeInteractionMontos(exec)).toBe(1);
+    expect(updates[0].params).toEqual([1, '{"consulta":"tengo [monto]"}']);
+  });
+
   it('strips a/monto from every position in a logged `posiciones` array', async () => {
     const rows: Row[] = [
       { id: 10, args: { titulo: 'x', posiciones: [{ n: 'A', c: 'RV', a: 600, monto: 600 }] } },

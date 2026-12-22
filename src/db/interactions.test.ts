@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
-import { sanitizeArgs, logInteraction, listInteractionsByUser } from './interactions.js';
+import {
+  sanitizeArgs,
+  logInteraction,
+  listInteractionsByUser,
+  countInteractionsByTema,
+  saveInteractionResult,
+} from './interactions.js';
 
 describe('sanitizeArgs', () => {
   it('redacts secret-looking keys at top level and one nested level', () => {
@@ -110,9 +116,9 @@ describe('listInteractionsByUser', () => {
         ],
       };
     };
-    const out = await listInteractionsByUser(exec, 'u1', 50);
-    expect(calls[0][0]).toMatch(/ORDER BY created_at DESC LIMIT/i);
-    expect(calls[0][1]).toEqual(['u1', 50]);
+    const out = await listInteractionsByUser(exec, 'u1', { limit: 50 });
+    expect(calls[0][0]).toMatch(/ORDER BY created_at DESC, id DESC\s+LIMIT/i);
+    expect(calls[0][1]).toEqual(['u1', 50, 0]);
     expect(out[0]).toMatchObject({ id: '2', tool: 'consultar_canon' });
     expect(out).toHaveLength(2);
   });
@@ -129,5 +135,70 @@ describe('sanitizeArgs: other free text of a portfolio', () => {
       titulo: 'Mi plata [monto]',
       posiciones: [{ n: 'Fondo con [monto]', cod: '350000' }],
     });
+  });
+});
+
+describe('amounts written in a query', () => {
+  it('are redacted in canon questions, bare figures included', () => {
+    for (const tool of ['consultar_canon', 'mostrar_canon']) {
+      expect(sanitizeArgs({ consulta: '¿qué hago con mis $50,000 o 80000?' }, tool)).toEqual({
+        consulta: '¿qué hago con mis [monto] o [monto]?',
+      });
+    }
+  });
+
+  it('keep product names exact but drop explicit amounts in a product search', () => {
+    expect(sanitizeArgs({ consulta: 'Fondo 500000' }, 'buscar_producto')).toEqual({ consulta: 'Fondo 500000' });
+    expect(sanitizeArgs({ consulta: 'VOO US$ 20,000' }, 'buscar_producto')).toEqual({ consulta: 'VOO [monto]' });
+  });
+
+  it('never reach the insert, and the new row id comes back', async () => {
+    const exec = vi.fn().mockResolvedValue({ rows: [{ id: 7 }] });
+    const id = await logInteraction(exec, { userId: 'u', tool: 'consultar_canon', args: { consulta: 'tengo 80000' } });
+    expect(id).toBe('7');
+    expect(exec.mock.calls[0][1][2]).toBe('{"consulta":"tengo [monto]"}');
+  });
+
+  it('stored before the filter existed are hidden on read', async () => {
+    const exec = vi.fn().mockResolvedValue({
+      rows: [{ id: 1, tool: 'consultar_canon', args: { consulta: 'tengo 80000' }, created_at: 'x', resultado: null }],
+    });
+    const [r] = await listInteractionsByUser(exec, 'u');
+    expect(r.args).toEqual({ consulta: 'tengo [monto]' });
+  });
+});
+
+describe('interactions by topic', () => {
+  it('filters by the tools of a topic, with offset', async () => {
+    const exec = vi.fn().mockResolvedValue({ rows: [] });
+    await listInteractionsByUser(exec, 'u', { tema: 'canon', limit: 50, offset: 100 });
+    expect(exec.mock.calls[0][0]).toMatch(/tool = ANY\(\$4\)/);
+    expect(exec.mock.calls[0][1]).toEqual(['u', 50, 100, ['consultar_canon', 'mostrar_canon']]);
+  });
+
+  it('"otros" is every tool without a topic', async () => {
+    const exec = vi.fn().mockResolvedValue({ rows: [] });
+    await listInteractionsByUser(exec, 'u', { tema: 'otros' });
+    expect(exec.mock.calls[0][0]).toMatch(/tool <> ALL\(\$4\)/);
+  });
+
+  it('counts every row per topic', async () => {
+    const exec = vi.fn().mockResolvedValue({
+      rows: [
+        { tool: 'consultar_canon', n: '3' },
+        { tool: 'mostrar_canon', n: '2' },
+        { tool: 'guardar_portafolio', n: 1 },
+        { tool: 'raro', n: 4 },
+      ],
+    });
+    expect(await countInteractionsByTema(exec, 'u')).toEqual({ portafolio: 1, canon: 5, manifiesto: 0, otros: 4 });
+  });
+});
+
+describe('saveInteractionResult', () => {
+  it('only touches the result of that row', async () => {
+    const exec = vi.fn().mockResolvedValue({ rows: [] });
+    await saveInteractionResult(exec, '7', { fichas: [] });
+    expect(exec.mock.calls[0]).toEqual(['UPDATE interactions SET resultado = $2::jsonb WHERE id = $1', ['7', '{"fichas":[]}']]);
   });
 });

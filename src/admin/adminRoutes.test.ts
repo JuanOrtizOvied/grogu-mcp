@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { handleAdmin, type AdminDeps } from './adminRoutes.js';
 import type { AccessTokenRow } from '../db/accessTokens.js';
 
@@ -308,7 +308,8 @@ describe('handleAdmin', () => {
           { n: 'A', c: 'Renta variable', a: 60, g: 'EEUU', liq: 'Alta' },
           { n: 'B', c: 'Renta fija', a: 40, g: 'Perú', liq: 'Media' },
         ],
-        interactions: [{ id: '1', tool: 'consultar_canon', args: { q: 'x' }, created_at: '2026-03-02' }],
+        interactions: [{ id: '1', tool: 'consultar_canon', args: { q: 'x' }, resultado: null, created_at: '2026-03-02' }],
+        conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
         manifesto: null,
         manifestoVersions: [],
         conversacion: { turnos: [], temas: [] },
@@ -334,6 +335,7 @@ describe('handleAdmin', () => {
         investor: investorOne,
         posiciones: [],
         interactions: [],
+        conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
         manifesto: null,
         manifestoVersions: [],
         conversacion: {
@@ -455,6 +457,7 @@ describe('handleAdmin', () => {
         investor: investorOne,
         posiciones: [{ n: 'Fondo Mixto', c: 'Mixto', a: 10, g: 'EEUU', liq: 'Media' }],
         interactions: [],
+        conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
         manifesto: null,
         manifestoVersions: [],
         conversacion: { turnos: [], temas: [] },
@@ -503,6 +506,7 @@ describe('handleAdmin', () => {
         investor: investorOne,
         posiciones: [{ n: 'A', c: 'Renta variable', a: 100, g: 'EEUU', liq: 'Alta' }],
         interactions: [],
+        conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
         manifesto: null,
         manifestoVersions: [],
         conversacion: { turnos: [], temas: [] },
@@ -555,6 +559,7 @@ describe('investor classification button + persist route', () => {
     investor,
     posiciones: [{ n: 'Apple', c: 'RV', g: 'EEUU', liq: 'Alta', a: 100 }],
     interactions: [],
+    conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
     manifesto: null,
     manifestoVersions: [],
     conversacion: { turnos: [], temas: [] },
@@ -602,5 +607,66 @@ describe('investor classification button + persist route', () => {
     const { deps } = fakeDeps({ clasificarInversionista: async () => ({ candidatos: 0, sinResolver: 0 }) });
     const res = await handleAdmin(new Request('https://x/admin/investors/u1/clasificar', { method: 'POST' }), deps);
     expect(res.status).toBe(401);
+  });
+});
+
+describe('interactions by topic', () => {
+  const investor = {
+    userId: 'u1', oauth_sub: 'tok_a', email: null, display_name: null, created_at: '2026-02-01',
+    nombre: 'Ana', apellidos: 'Paz', tokenEmail: null, empresa: null, activo: true,
+  };
+  const setup = () => {
+    const getInteractions = vi.fn(async (_id: string, o: { tema?: string; pagina: number }) => ({
+      investor,
+      tema: o.tema as 'canon' | undefined,
+      pagina: 2,
+      paginas: 3,
+      conteo: { portafolio: 4, canon: 120, manifiesto: 7, otros: 0 },
+      interactions: [
+        {
+          id: '1', tool: 'consultar_canon', args: { consulta: '<b>oro</b>' }, created_at: '2026-03-02',
+          resultado: { fichas: [{ estado: 'TESIS_SABBI', score: 0.91, texto: 'El oro <i>protege</i>' }] },
+        },
+        { id: '2', tool: 'mostrar_canon', args: { consulta: 'z' }, created_at: 'Tue Dec 22 2026 16:16:47 GMT+0100 (Central European Standard Time)', resultado: { error: true } },
+      ],
+    }));
+    return { getInteractions, deps: fakeDeps({ getInteractions }).deps };
+  };
+  const ver = async (deps: AdminDeps, url: string) => {
+    const Cookie = await login(deps);
+    return handleAdmin(new Request(url, { headers: { Cookie } }), deps);
+  };
+
+  it('shows topic, readable description, returned fichas, counts and pages, escaped', async () => {
+    const { deps, getInteractions } = setup();
+    const res = await ver(deps, 'https://x/admin/investors/u1/interacciones?tema=canon&pagina=2');
+    expect(res.status).toBe(200);
+    expect(getInteractions).toHaveBeenCalledWith('u1', { tema: 'canon', pagina: 2 });
+    const body = await res.text();
+    expect(body).toContain('Preguntó al canon: «&lt;b&gt;oro&lt;/b&gt;»');
+    expect(body).toMatch(/22 dic\.? 2026, 10:16/); // Peru time
+    expect(body).toContain('1 ficha');
+    expect(body).toContain('El oro &lt;i&gt;protege&lt;/i&gt;');
+    expect(body).toContain('La búsqueda falló');
+    expect(body).toContain('Todas (131)');
+    expect(body).toContain('Canon (120)');
+    expect(body).not.toContain('Otros (');
+    expect(body).toContain('/admin/investors/u1/interacciones?tema=canon&amp;pagina=1');
+    expect(body).toContain('/admin/investors/u1/interacciones?tema=canon&amp;pagina=3');
+  });
+
+  it('ignores an unknown topic or page', async () => {
+    const { deps, getInteractions } = setup();
+    await ver(deps, 'https://x/admin/investors/u1/interacciones?tema=zzz&pagina=abc');
+    expect(getInteractions).toHaveBeenCalledWith('u1', { tema: undefined, pagina: 1 });
+  });
+
+  it('requires a session, and 404s an unknown investor', async () => {
+    const { deps, getInteractions } = setup();
+    const url = 'https://x/admin/investors/u1/interacciones';
+    expect((await handleAdmin(new Request(url), deps)).status).toBe(401);
+    expect(getInteractions).not.toHaveBeenCalled();
+    getInteractions.mockResolvedValueOnce(null as never);
+    expect((await ver(deps, url)).status).toBe(404);
   });
 });

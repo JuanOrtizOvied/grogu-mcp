@@ -13,7 +13,8 @@ function memoria() {
   const base = { respuesta: null, temas: [], reemplazaA: null, createdAt: 't' };
   const deps: PersistenceDeps = {
     upsertUser: async () => ({ id: 'u1' }),
-    logInteraction: async () => undefined,
+    logInteraction: async () => null,
+    saveInteractionResult: async () => undefined,
     savePortfolio: async () => ({}),
     getPortfolio: async () => ({
       items: [{ producto: 'Depto Lima', metadata: { n: 'Depto Lima', c: 'Inmuebles', g: 'Perú', liq: 'Baja', peso: 70 } }],

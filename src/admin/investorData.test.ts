@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { loadInvestorDetail, type InvestorDataDeps } from './investorData.js';
+import { loadInvestorDetail, loadInteractionsPage, type InvestorDataDeps } from './investorData.js';
 import type { InvestorSummary } from '../db/investors.js';
 
 const investor: InvestorSummary = {
@@ -26,8 +26,9 @@ function deps(over: Partial<InvestorDataDeps> = {}): InvestorDataDeps {
       ],
     }),
     listInteractions: async () => [
-      { id: '2', tool: 'consultar_canon', args: { q: 'x' }, created_at: '2026-03-02' },
+      { id: '2', tool: 'consultar_canon', args: { q: 'x' }, resultado: null, created_at: '2026-03-02' },
     ],
+    countInteractions: async () => ({ portafolio: 0, canon: 1, manifiesto: 0, otros: 0 }),
     getManifesto: async () => null,
     listManifestoVersions: async () => [],
     getConversation: async () => ({ turnos: [], temas: [] }),
@@ -98,5 +99,34 @@ describe('loadInvestorDetail', () => {
       'u1',
     );
     expect(out!.clasificacion ?? []).toEqual([]);
+  });
+});
+
+describe('loadInteractionsPage', () => {
+  const conteo = { portafolio: 10, canon: 120, manifiesto: 0, otros: 0 };
+  const run = async (opts: Parameters<typeof loadInteractionsPage>[2]) => {
+    const pedidos: unknown[] = [];
+    const page = await loadInteractionsPage(
+      {
+        getInvestor: async () => investor,
+        countInteractions: async () => conteo,
+        listInteractions: async (_id, o) => { pedidos.push(o); return []; },
+      },
+      'u1',
+      opts,
+    );
+    return { page, pedidos };
+  };
+
+  it('pages within a topic', async () => {
+    const { page, pedidos } = await run({ tema: 'canon', pagina: 3 });
+    expect(pedidos).toEqual([{ tema: 'canon', limit: 50, offset: 100 }]);
+    expect(page).toMatchObject({ tema: 'canon', pagina: 3, paginas: 3, conteo });
+  });
+
+  it('clamps the page and covers every topic by default', async () => {
+    expect((await run({ pagina: 99 })).page).toMatchObject({ pagina: 3, paginas: 3 });
+    expect((await run({ pagina: 0 })).page).toMatchObject({ pagina: 1 });
+    expect((await run({ tema: 'manifiesto', pagina: 1 })).page).toMatchObject({ pagina: 1, paginas: 1 });
   });
 });

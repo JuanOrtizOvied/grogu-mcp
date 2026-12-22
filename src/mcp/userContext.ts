@@ -7,12 +7,14 @@ import type {
   ManifestoSnapshot,
   ManifestoVersionSummary,
 } from '../db/manifestos.js';
+import type { CanonSearchResult } from '../db/canonSearch.js';
 import type { Conversacion, TurnoPlan } from '../domain/manifiestoConversacion.js';
 
 /** Persistence operations the MCP tools need, injectable for tests. */
 export interface PersistenceDeps {
   upsertUser: (input: { oauth_sub: string; email?: string | null }) => Promise<{ id: string }>;
-  logInteraction: (input: { userId: string | null; tool: string; args?: unknown }) => Promise<void>;
+  logInteraction: (input: { userId: string | null; tool: string; args?: unknown }) => Promise<string | null>;
+  saveInteractionResult: (interactionId: string, resultado: unknown) => Promise<void>;
   savePortfolio: (userId: string, items: PortfolioItem[], completo: boolean | null) => Promise<unknown>;
   getPortfolio: (userId: string) => Promise<{ items: PortfolioItem[]; completo?: boolean | null; version?: number | null } | null>;
   saveManifesto: (
@@ -128,6 +130,12 @@ export function authSub(extra: unknown): { sub: string; email?: string } | null 
   return { sub: info.clientId, email: typeof email === 'string' ? email : undefined };
 }
 
+/** The caller, plus the log entry of this call when it could be written. */
+export interface LoggedUser {
+  id: string;
+  interactionId?: string;
+}
+
 /**
  * Upsert the caller and log the tool call. Never throws; returns null when anonymous
  * or when the account cannot be read (see avisoSinUsuario). A failed log entry is
@@ -138,7 +146,7 @@ export async function recordToolCall(
   extra: unknown,
   tool: string,
   args: unknown,
-): Promise<{ id: string } | null> {
+): Promise<LoggedUser | null> {
   const who = authSub(extra);
   if (!who) return null;
   let user: { id: string };
@@ -149,11 +157,42 @@ export async function recordToolCall(
     return null;
   }
   try {
-    await deps.logInteraction({ userId: user.id, tool, args });
+    const interactionId = await deps.logInteraction({ userId: user.id, tool, args });
+    if (interactionId) return { ...user, interactionId };
   } catch (e) {
     console.error('logInteraction error (ignored):', e instanceof Error ? e.message : e);
   }
   return user;
+}
+
+/** Attach the outcome to the logged call. Never throws: it must not break the answer. */
+export async function guardarResultado(
+  deps: PersistenceDeps,
+  user: LoggedUser | null,
+  resultado: unknown,
+): Promise<void> {
+  if (!user?.interactionId) return;
+  try {
+    await deps.saveInteractionResult(user.interactionId, resultado);
+  } catch (e) {
+    console.error('saveInteractionResult error (ignored):', e instanceof Error ? e.message : e);
+  }
+}
+
+const MAX_TEXTO_FICHA = 300;
+
+/** What is kept of a canon search: enough to recognize each ficha shown, not a copy of it. */
+export function resumenCanon(r: CanonSearchResult): { fichas: Array<{ estado: string; score: number; texto: string }> } {
+  return {
+    fichas: r.candidatos.map((c) => {
+      const texto = c.content ?? '';
+      return {
+        estado: c.estado,
+        score: c.score,
+        texto: texto.length > MAX_TEXTO_FICHA ? texto.slice(0, MAX_TEXTO_FICHA) + '…' : texto,
+      };
+    }),
+  };
 }
 
 /** Tool result when recordToolCall gave no user: not signed in, or a temporary failure. */

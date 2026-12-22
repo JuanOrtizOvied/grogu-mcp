@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS interactions (
   args       jsonb,                             -- sanitized tool arguments
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE interactions ADD COLUMN IF NOT EXISTS resultado jsonb; -- what the tool returned (canon: fichas)
 
 -- 4) Investment manifesto ("Mi Filosofía de Inversión"): one current manifesto per user.
 CREATE TABLE IF NOT EXISTS manifestos (

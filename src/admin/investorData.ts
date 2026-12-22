@@ -1,5 +1,6 @@
 import type { InvestorSummary } from '../db/investors.js';
-import type { InteractionRow } from '../db/interactions.js';
+import type { ConteoInteracciones, InteractionRow, ListInteractionsOpts } from '../db/interactions.js';
+import { TEMAS_INTERACCION, type TemaInteraccion } from '../domain/interacciones.js';
 import type { PortfolioItem } from '../db/portfolios.js';
 import type { ManifestoSnapshot, ManifestoVersionSummary } from '../db/manifestos.js';
 import type { Conversacion } from '../domain/manifiestoConversacion.js';
@@ -16,7 +17,9 @@ import { hayClasificacionPendiente } from '../domain/lookThrough.js';
 export interface InvestorDetail {
   investor: InvestorSummary;
   posiciones: Posicion[];
+  /** The most recent ones; the full history is in loadInteractionsPage. */
   interactions: InteractionRow[];
+  conteoInteracciones: ConteoInteracciones;
   manifesto: ManifestoSnapshot | null;
   manifestoVersions: ManifestoVersionSummary[];
   /** The whole manifesto conversation, including superseded answers. */
@@ -34,12 +37,43 @@ export interface InvestorDetail {
 export interface InvestorDataDeps {
   getInvestor: (userId: string) => Promise<InvestorSummary | null>;
   getPortfolio: (userId: string) => Promise<{ items: PortfolioItem[] } | null>;
-  listInteractions: (userId: string) => Promise<InteractionRow[]>;
+  listInteractions: (userId: string, opts?: ListInteractionsOpts) => Promise<InteractionRow[]>;
+  countInteractions: (userId: string) => Promise<ConteoInteracciones>;
   getManifesto: (userId: string) => Promise<ManifestoSnapshot | null>;
   listManifestoVersions: (userId: string) => Promise<ManifestoVersionSummary[]>;
   getConversation: (userId: string) => Promise<Conversacion>;
   /** Optional: homologate the reconstructed positions into template leaves (LLM-backed). */
   classifyPositions?: (posiciones: Posicion[]) => Promise<PositionClassification[]>;
+}
+
+const RECIENTES = 20;
+const POR_PAGINA = 50;
+
+/** One page of a person's full history, optionally for a single topic. */
+export interface InteractionsPage {
+  investor: InvestorSummary;
+  interactions: InteractionRow[];
+  conteo: ConteoInteracciones;
+  tema?: TemaInteraccion;
+  pagina: number;
+  paginas: number;
+}
+
+/** Kept apart from the detail view, which may re-classify the portfolio on every load. */
+export async function loadInteractionsPage(
+  deps: Pick<InvestorDataDeps, 'getInvestor' | 'listInteractions' | 'countInteractions'>,
+  userId: string,
+  opts: { tema?: TemaInteraccion; pagina: number },
+): Promise<InteractionsPage | null> {
+  const investor = await deps.getInvestor(userId);
+  if (!investor) return null;
+  const { tema } = opts;
+  const conteo = await deps.countInteractions(userId);
+  const total = tema ? conteo[tema] : TEMAS_INTERACCION.reduce((s, t) => s + conteo[t], 0);
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const pagina = Math.min(Math.max(1, opts.pagina), paginas);
+  const interactions = await deps.listInteractions(userId, { tema, limit: POR_PAGINA, offset: (pagina - 1) * POR_PAGINA });
+  return { investor, interactions, conteo, tema, pagina, paginas };
 }
 
 export async function loadInvestorDetail(
@@ -49,9 +83,10 @@ export async function loadInvestorDetail(
   const investor = await deps.getInvestor(userId);
   if (!investor) return null;
 
-  const [portfolio, interactions, manifesto, manifestoVersions, conversacion] = await Promise.all([
+  const [portfolio, interactions, conteoInteracciones, manifesto, manifestoVersions, conversacion] = await Promise.all([
     deps.getPortfolio(userId),
-    deps.listInteractions(userId),
+    deps.listInteractions(userId, { limit: RECIENTES }),
+    deps.countInteractions(userId),
     deps.getManifesto(userId),
     deps.listManifestoVersions(userId),
     deps.getConversation(userId),
@@ -74,6 +109,7 @@ export async function loadInvestorDetail(
     investor,
     posiciones,
     interactions,
+    conteoInteracciones,
     manifesto,
     manifestoVersions,
     conversacion,

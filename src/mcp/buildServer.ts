@@ -28,7 +28,7 @@ import { canonExecutor } from '../db/canonPool.js';
 import { embed } from '../embeddings/openai.js';
 import { groguExecutor } from '../db/groguPool.js';
 import { upsertUser } from '../db/users.js';
-import { logInteraction } from '../db/interactions.js';
+import { logInteraction, saveInteractionResult } from '../db/interactions.js';
 import { savePortfolio, getPortfolio } from '../db/portfolios.js';
 import {
   saveManifestoVersion,
@@ -52,6 +52,8 @@ import {
   authSub,
   avisoSinUsuario,
   recordToolCall,
+  guardarResultado,
+  resumenCanon,
   mapPositionsToItems,
   mergeClasificacion,
   itemsToPosiciones,
@@ -277,6 +279,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   const persistence: PersistenceDeps = deps.persistence ?? {
     upsertUser: (i) => upsertUser(groguExecutor, i),
     logInteraction: (i) => logInteraction(groguExecutor, i),
+    saveInteractionResult: (id, r) => saveInteractionResult(groguExecutor, id, r),
     savePortfolio: (uid, items, completo) => savePortfolio(groguExecutor, uid, items, completo),
     getPortfolio: (uid) => getPortfolio(groguExecutor, uid),
     saveManifesto: (uid, m) => saveManifestoVersion(groguExecutor, uid, m),
@@ -591,11 +594,13 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       },
     },
     async (input, extra) => {
-      await recordToolCall(persistence, extra, 'consultar_canon', input);
+      const user = await recordToolCall(persistence, extra, 'consultar_canon', input);
       try {
         const r = await canon(input);
+        await guardarResultado(persistence, user, resumenCanon(r));
         return { content: [{ type: 'text' as const, text: serializarCanon(r) }], structuredContent: r as unknown as Record<string, unknown> };
       } catch (e) {
+        await guardarResultado(persistence, user, { error: true });
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo consultar el canon: ${msg}` }], isError: true };
       }
@@ -621,14 +626,16 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       _meta: { ui: { resourceUri: CANON_UI }, 'openai/outputTemplate': CANON_UI },
     },
     async (input, extra) => {
-      await recordToolCall(persistence, extra, 'mostrar_canon', input);
+      const user = await recordToolCall(persistence, extra, 'mostrar_canon', input);
       try {
         const r = await canon(input);
+        await guardarResultado(persistence, user, resumenCanon(r));
         const text =
           `Canon: ${r.candidatos.length} ficha(s) para "${r.consulta}". ` +
           `Respetá el "estado" de cada ficha (una TESIS_SABBI no es consenso) y señalá contraargumentos/conflictos.`;
         return { content: [{ type: 'text' as const, text }], structuredContent: r as unknown as Record<string, unknown> };
       } catch (e) {
+        await guardarResultado(persistence, user, { error: true });
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo abrir el canon: ${msg}` }], isError: true };
       }

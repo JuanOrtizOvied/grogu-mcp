@@ -95,22 +95,26 @@ export async function purgeVersionMontos(exec: QueryExecutor): Promise<number> {
 
 /**
  * interactions: strip a/monto and description amounts from every position in any logged `posiciones`
- * array (via the same sanitizeArgs used at write time). Returns rows updated.
+ * array, and amounts from a logged `consulta` (via the same sanitizeArgs used at write time).
+ * Returns rows updated.
  */
 export async function purgeInteractionMontos(exec: QueryExecutor): Promise<number> {
-  const { rows } = await exec('SELECT id, args FROM interactions WHERE args IS NOT NULL', []);
+  const { rows } = await exec('SELECT id, tool, args FROM interactions WHERE args IS NOT NULL', []);
 
   let count = 0;
   for (const r of rows) {
     const args = r.args;
     if (!args || typeof args !== 'object' || Array.isArray(args)) continue;
     const pos = (args as Record<string, unknown>).posiciones;
-    if (!Array.isArray(pos)) continue;
-    const needs = pos.some(
-      (p) => p && typeof p === 'object' && !Array.isArray(p) && ('a' in p || 'monto' in p || descripcionConMonto(p)),
-    );
+    const limpio = sanitizeArgs(args, String(r.tool ?? '')) as Record<string, unknown>;
+    const needs =
+      limpio.consulta !== (args as Record<string, unknown>).consulta ||
+      (Array.isArray(pos) &&
+        pos.some(
+          (p) => p && typeof p === 'object' && !Array.isArray(p) && ('a' in p || 'monto' in p || descripcionConMonto(p)),
+        ));
     if (!needs) continue;
-    await exec('UPDATE interactions SET args = $2 WHERE id = $1', [r.id, JSON.stringify(sanitizeArgs(args))]);
+    await exec('UPDATE interactions SET args = $2 WHERE id = $1', [r.id, JSON.stringify(limpio)]);
     count++;
   }
   return count;

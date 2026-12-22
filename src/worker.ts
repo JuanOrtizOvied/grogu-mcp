@@ -18,7 +18,12 @@ import { embed } from './embeddings/openai.js';
 import { getSeriesReturnByName } from './db/seriesReturns.js';
 import { getLeafByName, CROSSWALK } from './db/classifyProduct.js';
 import { upsertUser } from './db/users.js';
-import { logInteraction, listInteractionsByUser } from './db/interactions.js';
+import {
+  countInteractionsByTema,
+  listInteractionsByUser,
+  logInteraction,
+  saveInteractionResult,
+} from './db/interactions.js';
 import { savePortfolio, getPortfolio, updateItemMetadata } from './db/portfolios.js';
 import { computeClasificacionUpdates } from './domain/clasificacionBackfill.js';
 import {
@@ -38,7 +43,7 @@ import {
   getAccessToken,
 } from './db/accessTokens.js';
 import { listInvestors, getInvestor } from './db/investors.js';
-import { loadInvestorDetail } from './admin/investorData.js';
+import { loadInteractionsPage, loadInvestorDetail } from './admin/investorData.js';
 import { encryptToken, decryptToken } from './admin/tokenCrypto.js';
 import { itemsToPosiciones } from './mcp/userContext.js';
 import { lookThroughAllocation, classifyPositionsToTemplate } from './domain/lookThrough.js';
@@ -257,6 +262,7 @@ export default {
         persistence: {
           upsertUser: (i) => upsertUser(grogu.executor, i),
           logInteraction: (i) => logInteraction(grogu.executor, i),
+          saveInteractionResult: (id, r) => saveInteractionResult(grogu.executor, id, r),
           savePortfolio: (u, items, completo) => savePortfolio(grogu.executor, u, items, completo),
           getPortfolio: (u) => getPortfolio(grogu.executor, u),
           saveManifesto: (u, m) => saveManifestoVersion(grogu.executor, u, m),
@@ -295,7 +301,8 @@ export default {
               {
                 getInvestor: (id) => getInvestor(grogu.executor, id),
                 getPortfolio: (id) => getPortfolio(grogu.executor, id),
-                listInteractions: (id) => listInteractionsByUser(grogu.executor, id),
+                listInteractions: (id, o) => listInteractionsByUser(grogu.executor, id, o),
+                countInteractions: (id) => countInteractionsByTema(grogu.executor, id),
                 getManifesto: (id) => getLatestManifesto(grogu.executor, id),
                 listManifestoVersions: (id) => listManifestoVersions(grogu.executor, id),
                 getConversation: (id) => getConversation(grogu.executor, id),
@@ -304,6 +311,16 @@ export default {
                   classifyPositionsToTemplate(posiciones, adminClassifier, CROSSWALK, { preferStored: true }),
               },
               userId,
+            ),
+          getInteractions: (userId, opts) =>
+            loadInteractionsPage(
+              {
+                getInvestor: (id) => getInvestor(grogu.executor, id),
+                listInteractions: (id, o) => listInteractionsByUser(grogu.executor, id, o),
+                countInteractions: (id) => countInteractionsByTema(grogu.executor, id),
+              },
+              userId,
+              opts,
             ),
           descargarExcelInversionista: async (userId) => {
             const portfolio = await getPortfolio(grogu.executor, userId);

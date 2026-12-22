@@ -12,6 +12,9 @@ import type { CanonSearchResult } from '../db/canonSearch.js';
  * Verifies the protocol surface (tool listing, tool call, resource read)
  * without starting the HTTP server or needing a real client.
  */
+import { temaDeHerramienta } from '../domain/interacciones.js';
+import { resumenCanon, type PersistenceDeps } from './userContext.js';
+
 describe('buildServer (MCP wiring)', () => {
   let client: Client;
 
@@ -446,7 +449,8 @@ describe('mostrar_dashboard sub classification from underlying', () => {
 describe('mi_portafolio + anonymous persistence', () => {
   const persistence = {
     upsertUser: vi.fn(async () => ({ id: 'u1' })),
-    logInteraction: vi.fn(async () => undefined),
+    logInteraction: vi.fn(async () => null),
+    saveInteractionResult: vi.fn(async () => undefined),
     savePortfolio: vi.fn(async () => ({})),
     getPortfolio: vi.fn(async () => null),
     saveManifesto: vi.fn(async () => ({ manifestoId: 'm1', version: 1 })),
@@ -712,5 +716,61 @@ describe('mostrar_dashboard derives Clase/Tema from the breakdowns the model for
     expect(pos[0].claseDetalle).toBe('Renta Variable 100%');
     expect(pos[0] as Record<string, unknown>).not.toHaveProperty('asset_class');
     expect((pos[0] as Record<string, unknown>).underlying).toEqual([{ name: 'US Large Cap', percentage: 100 }]);
+  });
+});
+
+describe('what the log keeps', () => {
+  it('every logged tool has a topic in the admin', async () => {
+    const server = buildServer({});
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), c.connect(ct)]);
+    const { tools } = await c.listTools();
+    await c.close();
+    const sinRegistro = /^version_|^consultar_taxonomia$/; // these never call recordToolCall
+    const sinTema = tools.map((t) => t.name).filter((n) => !sinRegistro.test(n) && temaDeHerramienta(n) === 'otros');
+    expect(sinTema).toEqual([]);
+  });
+
+  it('a canon question keeps the fichas returned, or that the search failed', () => {
+    const ficha = {
+      content: 'x'.repeat(900), estado: 'CONSENSO', conflicto_flag: false, score: 0.8,
+      dominio: null, contraargumento: null, contradice: null, aplicabilidad_peru: null,
+    };
+    expect(resumenCanon({ consulta: 'q', mensaje: '', candidatos: [ficha] })).toEqual({
+      fichas: [{ estado: 'CONSENSO', score: 0.8, texto: 'x'.repeat(300) + '…' }],
+    });
+    // An empty chunk must not turn a good answer into an error.
+    const vacia = { ...ficha, content: null as unknown as string };
+    expect(resumenCanon({ consulta: 'q', mensaje: '', candidatos: [vacia] }).fichas[0].texto).toBe('');
+  });
+});
+
+describe('canon tools save their result', () => {
+  it.each(['consultar_canon', 'mostrar_canon'])('%s', async (name) => {
+    const guardados: unknown[] = [];
+    const persistence = {
+      upsertUser: async () => ({ id: 'u1' }),
+      logInteraction: async () => '5',
+      saveInteractionResult: async (id: string, r: unknown) => { guardados.push([id, r]); },
+    } as unknown as PersistenceDeps;
+    let falla = false;
+    const server = buildServer({
+      persistence,
+      consultarCanon: async () => {
+        if (falla) throw new Error('boom');
+        return { consulta: 'q', mensaje: '', candidatos: [] };
+      },
+    });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const enviar = ct.send.bind(ct);
+    ct.send = (m, o) => enviar(m, { ...o, authInfo: { token: 't', clientId: 'sub', scopes: [] } });
+    const c = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(st), c.connect(ct)]);
+    await c.callTool({ name, arguments: { consulta: 'q' } });
+    falla = true;
+    expect((await c.callTool({ name, arguments: { consulta: 'q' } })).isError).toBe(true);
+    expect(guardados).toEqual([['5', { fichas: [] }], ['5', { error: true }]]);
+    await c.close();
   });
 });

@@ -14,7 +14,8 @@ import type { PortfolioItem } from '../db/portfolios.js';
 function deps(over: Partial<PersistenceDeps> = {}): PersistenceDeps {
   return {
     upsertUser: async () => ({ id: 'u1' }),
-    logInteraction: async () => undefined,
+    logInteraction: async () => null,
+    saveInteractionResult: async () => undefined,
     savePortfolio: vi.fn(async () => ({})),
     getPortfolio: async () => null,
     saveManifesto: async () => ({ manifestoId: 'm', version: 1 }),
