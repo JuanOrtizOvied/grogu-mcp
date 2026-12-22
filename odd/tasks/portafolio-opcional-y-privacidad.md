@@ -1,0 +1,77 @@
+# Feature: portafolio-opcional-y-privacidad
+
+## Objective
+First block of the external audit (2026-12-22), before pushing to production: stop storing amounts hidden in
+descriptions, separate saving from showing, stop presenting missing data as 0, and make the portfolio an
+encouraged but OPTIONAL step of the manifesto.
+
+## Accepted decisions (user, 2026-12-22)
+- The portfolio is NOT required for any manifesto step (start, draft, save). It is strongly encouraged first,
+  because it shows how the person really invests. No gate, no mandatory confirmation step.
+- Invite before the first question, with the benefit and an easy way (main blocks, approximate %, no amounts).
+- Remember the answer. After "later", bring it up only when the talk reaches how they invest, or as the single
+  invitation after a saved version. After "prefer not to share", never again unless the person does.
+- Without a portfolio, `digo_vs_tengo` holds only what the person describes, no invented figures, and the
+  contrast stays as an open question. When it arrives later, refine only what it confirms or contradicts.
+- Amounts are never stored (so the audit's `monto_usd` is rejected). Nothing else is deleted.
+- Record whether the portfolio is complete or partial.
+
+## Design
+### P1 Amounts in descriptions
+- Redact `d` with `redactarMontos` before persisting items and versions, and in the interaction log for every tool
+  that receives `posiciones`. Do NOT redact `n`, `cod`, ticker/ISIN or numeric `min` (public product data).
+- The baseline version must redact `d` too: build it in TypeScript instead of SQL (keep weight derivation).
+- Redact `d` on read, so rows stored earlier never reach the model or the panel.
+- Extend `purge:montos` to the `d` of `portfolio_items`, `portfolio_versions` and `interactions`. Make it dry-run by
+  default with counts only; `--apply` writes. Do NOT apply it: cleaning stored data is a separate user decision.
+### P2 Save and show
+- New `guardar_portafolio` (write, not destructive): positions, optional `completo`; saves and opens the same panel,
+  so one call is enough. A failed save is reported, never swallowed. Anonymous: say it was not saved.
+- `mostrar_dashboard` becomes read-only: the saved portfolio, or an unsaved preview if positions are sent; the
+  text says it is not saved and how to save it.
+### P3 Weights
+- `a` (USD millions) becomes optional and `peso` (%) is accepted. Every position must use the same one.
+  Weights summing up to 100 (0.5 tolerance) are stored as given, not rescaled; above that, reject clearly.
+  In weights mode the panel shows proportions and the text never mentions USD.
+- `mi_portafolio` returns one list for the model with `peso_pct` instead of an ambiguous `a`.
+- `descargar_excel` accepts weights too.
+### P4 Missing data
+- `ter`, `cus`, `lock` are null when absent, never 0. The panel shows "Sin dato", keeps cost totals over known data
+  and says how many positions lack it. Schema: omit when unknown; 0 only when confirmed.
+- Liquidity unknown: accept `Sin dato` (tool, reload, panel, horizon average) so nothing is invented for blocks.
+- Stored zeros are ambiguous: leave them.
+### P5 Optional portfolio in the conversation
+- Append-only `manifesto_portfolio_choices` (mas_adelante | prefiere_no_compartir), written through a new optional
+  `portafolio` input of `registrar_conversacion`. Usable alone, without an answer.
+- `portfolios.completo` and `portfolio_versions.completo` (nullable; ADD COLUMN IF NOT EXISTS).
+- `contexto_manifiesto` returns the portfolio state (sin_invitar, mas_adelante, prefiere_no_compartir, parcial,
+  completo, sin_confirmar), and flags when the current portfolio is newer than the one behind the manifesto.
+  Next-step guidance follows the decisions above; same rules in prompt and server instructions
+  (first 512 characters stay self-contained and mention the invitation).
+
+## Out of scope
+Rest of the audit: text summaries, remaining voseo in untouched text, hiding `version_*`, draft storage, long field
+names, renaming `buscar_producto`, Excel link, admin deletion. Also the internal score.
+
+## Constraints
+- Strict TDD (user CLAUDE.md; `npm test`), then `npx tsc --noEmit` on both tsconfigs. `npm run assets` after HTML edits.
+- Conventional commits, NO AI attribution. Never stage `.atl/`. No push, no merge. Local database only.
+- Client-visible text: neutral "tú", nothing about internal evaluation.
+
+## Tasks
+- [ ] P1 — Amounts in descriptions
+- [ ] P2 + P3 — Save/show split and weights
+- [ ] P4 — Missing data
+- [ ] P5 — Optional portfolio in the conversation
+
+Route: one delegated writer (2+ non-trivial files). Forecast: over 400 lines. Delivery: ask-on-risk.
+
+## Acceptance
+- No amount written in a description reaches items, versions, log or model.
+- Viewing never writes; saving is explicit and reports failures.
+- The whole manifesto flow works with no portfolio, and the invitation is not repeated in a new chat.
+- 60/30 (partial) is stored as 60/30; missing fees are never shown as 0.
+
+## Progress log
+- 2026-12-22: branch from `main` (474b59b), baseline 441 tests. Local evidence of the leak: 18 items and 11 log rows
+  whose description mentions an invested amount.
