@@ -94,6 +94,22 @@ describe('planTurno', () => {
     expect(p.ok && p.plan.responder).toBeUndefined(); // the pending question stays open
   });
 
+  it('recognizes a retry even when a correction was stored after that answer, and says so', () => {
+    const actual = {
+      turnos: [turno({ id: '1' }), turno({ id: '2' }), turno({ id: '3', respuesta: 'nueva', reemplazaA: '1' })],
+      temas: [],
+    };
+    expect(planTurno(actual, { respuesta: 'Respuesta 2' })).toEqual({ ok: true, plan: { temas: [], yaGuardada: true } });
+  });
+
+  it('treats a retried correction as already stored', () => {
+    const actual = { turnos: [turno({ id: '1' }), turno({ id: '3', respuesta: 'nueva', reemplazaA: '1' })], temas: [] };
+    expect(planTurno(actual, { respuesta: 'nueva', corrigeRespuestaId: '1' })).toEqual({
+      ok: true,
+      plan: { temas: [], yaGuardada: true },
+    });
+  });
+
   it('refuses to correct an unknown or already corrected answer', () => {
     const c = { turnos: [turno({ id: '1' }), turno({ id: '2', reemplazaA: '1' })], temas: [] };
     expect(planTurno(c, { respuesta: 'x', corrigeRespuestaId: '1' }).ok).toBe(false);

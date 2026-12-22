@@ -1,4 +1,5 @@
 import type { QueryExecutor } from './pool.js';
+import { withVersionRetry } from './versionRetry.js';
 
 export interface PortfolioItem {
   /** DB row id; present when read via getPortfolio, absent when building items to save. */
@@ -38,10 +39,14 @@ SELECT $1::uuid, $2::text, jsonb_agg(jsonb_build_object(
       ELSE (metadata - 'a' - 'monto') || jsonb_build_object('peso', peso_a) END) ORDER BY id), 1
 FROM pesos
 WHERE NOT EXISTS (SELECT 1 FROM portfolio_versions WHERE user_id = $1 AND name = $2)
-HAVING count(*) > 0`;
+HAVING count(*) > 0
+ON CONFLICT DO NOTHING`;
 
+// Rendering the same portfolio again saves it again: only a real change adds a version.
 const INSERT_VERSION_SQL = `INSERT INTO portfolio_versions (user_id, name, items, version)
-VALUES ($1, $2, $3::jsonb, ${NEXT_VERSION})`;
+SELECT $1::uuid, $2::text, $3::jsonb, ${NEXT_VERSION}
+WHERE $3::jsonb IS DISTINCT FROM (
+  SELECT items FROM portfolio_versions WHERE user_id = $1 AND name = $2 ORDER BY version DESC LIMIT 1)`;
 
 /** An item as kept in history: same data, without any absolute amount. */
 function sinMontos(item: PortfolioItem): Record<string, unknown> {
@@ -81,7 +86,8 @@ export async function savePortfolio(
   const portfolioId = up.rows[0].id as string;
 
   await exec(SNAPSHOT_BASELINE_SQL, [userId, name, portfolioId]);
-  await exec(INSERT_VERSION_SQL, [userId, name, JSON.stringify(items.map(sinMontos))]);
+  const version = JSON.stringify(items.map(sinMontos));
+  await withVersionRetry(() => exec(INSERT_VERSION_SQL, [userId, name, version]));
 
   await exec('DELETE FROM portfolio_items WHERE portfolio_id = $1', [portfolioId]);
 

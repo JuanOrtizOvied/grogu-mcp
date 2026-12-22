@@ -102,3 +102,10 @@ Forecast: over 400 authored lines. Delivery: ask-on-risk; ask when the user want
   from amount-only rows, and an answer to an already closed question fails loudly instead of being dropped.
   RED 2 -> GREEN; 429 tests + tsc main/worker; baseline SQL verified on local Postgres (rolled back).
   Native assessment: high risk, review due. Live check in Claude and ChatGPT pending.
+- 2026-12-22: native review of main..d9e0c6f APPROVED and acknowledged, 10 non-blocking findings. All addressed:
+  bounded amount regex (a pathological text took 15 s), version retry on simultaneous saves, no version when a
+  portfolio did not change, partial saves and failed read-backs reported truthfully, retries recognized,
+  recovery skips turns already imported, canonical section order. RED 12 -> GREEN; 441 tests + tsc main/worker;
+  new SQL verified on local Postgres (rolled back).
+- Known limit (pre-existing): replacing `portfolio_items` is still delete + inserts without a transaction, so two
+  simultaneous saves can leave duplicated current rows. History is not affected.

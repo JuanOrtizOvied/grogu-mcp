@@ -1,4 +1,5 @@
 import type { QueryExecutor } from './pool.js';
+import { withVersionRetry } from './versionRetry.js';
 import type { Conversacion, TurnoPlan } from '../domain/manifiestoConversacion.js';
 
 // ---------------------------------------------------------------------------
@@ -58,6 +59,9 @@ export async function getConversation(
   };
 }
 
+/** What the person said IS stored; only a later step (topics or next question) failed. */
+export class GuardadoParcialError extends Error {}
+
 /**
  * Apply a validated plan. Order matters: the pending question is closed first
  * (a unique index allows only one), and the answer is stored before anything else
@@ -70,23 +74,33 @@ export async function applyTurnPlan(
   name = 'default',
 ): Promise<void> {
   if (!userId?.trim()) throw new Error('userId es obligatorio');
+  // A concurrent call may have closed the question first: report it, never pretend it was saved.
+  const cerrar = async (id: string, estado: string, respuesta: string | null, temas: string[]) => {
+    const { rows } = await exec(CLOSE_TURN_SQL, [userId, name, id, estado, respuesta, temas]);
+    if (rows.length === 0) {
+      throw new Error('la pregunta ya no estaba pendiente. Llama a contexto_manifiesto y registra este turno de nuevo.');
+    }
+  };
+
   if (plan.insertar) {
     const i = plan.insertar;
     await exec(INSERT_ANSWER_SQL, [userId, name, i.pregunta, i.respuesta, i.temas, i.reemplazaA]);
   }
-  if (plan.responder) {
-    const r = plan.responder;
-    const { rows } = await exec(CLOSE_TURN_SQL, [userId, name, r.id, 'respondida', r.respuesta, r.temas]);
-    // A concurrent call closed it first: report it instead of dropping the answer.
-    if (rows.length === 0) {
-      throw new Error(
-        'la pregunta ya no estaba pendiente y la respuesta no se guardó. Llama a contexto_manifiesto y regístrala de nuevo.',
+  if (plan.responder) await cerrar(plan.responder.id, 'respondida', plan.responder.respuesta, plan.responder.temas);
+  try {
+    if (plan.omitir) await cerrar(plan.omitir, 'omitida', null, []);
+    for (const t of plan.temas) {
+      await withVersionRetry(() =>
+        exec(INSERT_TOPIC_SQL, [userId, name, t.tema, t.estado, t.resumen, t.falta]),
       );
     }
+    if (plan.nuevaPregunta) await exec(INSERT_QUESTION_SQL, [userId, name, plan.nuevaPregunta]);
+  } catch (e) {
+    if (!plan.insertar && !plan.responder) throw e;
+    throw new GuardadoParcialError(
+      'La respuesta quedó guardada, pero no los temas o la próxima pregunta. ' +
+        'No la envíes otra vez: llama a contexto_manifiesto y registra solo lo que falte.',
+      { cause: e },
+    );
   }
-  if (plan.omitir) await exec(CLOSE_TURN_SQL, [userId, name, plan.omitir, 'omitida', null, []]);
-  for (const t of plan.temas) {
-    await exec(INSERT_TOPIC_SQL, [userId, name, t.tema, t.estado, t.resumen, t.falta]);
-  }
-  if (plan.nuevaPregunta) await exec(INSERT_QUESTION_SQL, [userId, name, plan.nuevaPregunta]);
 }

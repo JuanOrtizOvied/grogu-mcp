@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { getConversation, applyTurnPlan } from './manifestoConversation.js';
+import { getConversation, applyTurnPlan, GuardadoParcialError } from './manifestoConversation.js';
 
 const queueExec = (...responses: unknown[][]) => {
   const fn = vi.fn();
@@ -50,8 +50,34 @@ describe('applyTurnPlan', () => {
     expect(exec.mock.calls[2][1]).toEqual(['u-1', 'default', '¿Y luego?']);
   });
 
+  it('does not report a skip that did not happen', async () => {
+    await expect(applyTurnPlan(queueExec([]), 'u-1', { omitir: '9', temas: [] })).rejects.toThrow('ya no estaba pendiente');
+  });
+
+  it('says the answer IS stored when only a later step fails', async () => {
+    const exec = vi.fn(async (sql: string) => {
+      if (sql.includes('manifesto_topics')) throw new Error('db down');
+      return { rows: [{ id: 9 }] };
+    });
+    const plan = {
+      responder: { id: '9', respuesta: 'r', temas: [] },
+      temas: [{ tema: 'riesgo' as const, estado: 'parcial' as const, resumen: 'x', falta: null }],
+    };
+    await expect(applyTurnPlan(exec, 'u-1', plan)).rejects.toBeInstanceOf(GuardadoParcialError);
+  });
+
+  it('retries when another save took the same topic version', async () => {
+    let n = 0;
+    const exec = vi.fn(async () => {
+      if (n++ === 0) throw Object.assign(new Error('dup'), { code: '23505' });
+      return { rows: [] };
+    });
+    await applyTurnPlan(exec, 'u-1', { temas: [{ tema: 'riesgo', estado: 'parcial', resumen: 'x', falta: null }] });
+    expect(exec).toHaveBeenCalledTimes(2);
+  });
+
   it('inserts corrections and never deletes', async () => {
-    const exec = queueExec();
+    const exec = queueExec([], [{ id: 9 }]);
     await applyTurnPlan(exec, 'u-1', {
       insertar: { pregunta: '¿?', respuesta: 'nueva', temas: [], reemplazaA: '3' },
       omitir: '9',

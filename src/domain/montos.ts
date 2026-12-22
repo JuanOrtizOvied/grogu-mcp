@@ -23,6 +23,8 @@ const UNITS =
   'setenta|ochenta|noventa|cien|ciento|\\p{L}+cient[oa]s|quinient[oa]s|medio|media|mil';
 const LOOSE = 'un\\s+par\\s+de|varios|unos|algunos|cientos\\s+de|miles\\s+de';
 const WORD_NUM = `(?:(?:${LOOSE}|${UNITS})${END}(?:\\s+y(?=\\s))?\\s+)`;
+/** Bounded on purpose: an open-ended run of number words makes the match time explode. */
+const WORDS_NUM = `${WORD_NUM}{1,8}`;
 const MILLION = `mill[oó]n(?:es)?${END}`;
 const AND_HALF = `\\s+y\\s+medi[oa]${END}`;
 
@@ -37,13 +39,13 @@ const PATTERNS: RegExp[] = [
   new RegExp(`${START}(?!401\\s?k)${RANGE}${NUM}\\s?(?:[kK]|MM?)${END}`, 'gu'),
   // dos millones de dólares · medio millón · millón y medio
   new RegExp(
-    `${START}(?:${WORD_NUM}+${MILLION}(?:${AND_HALF})?${POST}?|${MILLION}(?:${AND_HALF}${POST}?|${POST}))`,
+    `${START}(?:${WORDS_NUM}${MILLION}(?:${AND_HALF})?${POST}?|${MILLION}(?:${AND_HALF}${POST}?|${POST}))`,
     'giu',
   ),
   // doscientos cincuenta mil soles · mil dólares
-  new RegExp(`${START}${WORD_NUM}+(?:de\\s+)?(?:d[oó]lares|soles|euros)${END}`, 'giu'),
+  new RegExp(`${START}${WORDS_NUM}(?:de\\s+)?(?:d[oó]lares|soles|euros)${END}`, 'giu'),
   // doscientos mil (not "dos mil veinte", a year)
-  new RegExp(`${START}${WORD_NUM}+mil${END}(?!\\s+(?:${UNITS})${END})`, 'giu'),
+  new RegExp(`${START}${WORDS_NUM}mil${END}(?!\\s+(?:${UNITS})${END})`, 'giu'),
   // 1.200.000 · 350000
   new RegExp(`${START}(?:\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d+)?|\\d{5,}(?:[.,]\\d+)?)${END}`, 'gu'),
 ];

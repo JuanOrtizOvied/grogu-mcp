@@ -52,6 +52,27 @@ describe('savePortfolio', () => {
     expect(exec.mock.calls[1][0]).toMatch(/metadata - 'a' - 'monto'/);
   });
 
+  it('does not add a version when nothing changed', async () => {
+    const exec = queueExec([{ id: 'p-1' }]);
+    exec.mockResolvedValue({ rows: [] });
+    await savePortfolio(exec, 'u-1', []);
+    expect(exec.mock.calls[2][0]).toContain('IS DISTINCT FROM');
+  });
+
+  it('retries the version when a simultaneous save took the number, instead of losing the portfolio', async () => {
+    let clash = true;
+    const exec = vi.fn(async (sql: string) => {
+      if (sql.includes('IS DISTINCT FROM') && clash) {
+        clash = false;
+        throw Object.assign(new Error('dup'), { code: '23505' });
+      }
+      return { rows: [{ id: 'p-1' }] };
+    });
+    await savePortfolio(exec, 'u-1', [{ producto: 'A' }]);
+    expect(exec.mock.calls.filter(([s]) => s.includes('IS DISTINCT FROM'))).toHaveLength(2);
+    expect(exec.mock.calls.at(-1)![0]).toContain('INSERT INTO portfolio_items');
+  });
+
   it('uses a custom portfolio name', async () => {
     const exec = queueExec([{ id: 'p-2' }], [], [], []);
     await savePortfolio(exec, 'u-1', [], 'alt');

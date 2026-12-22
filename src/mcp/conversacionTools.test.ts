@@ -140,6 +140,31 @@ describe('open manifesto conversation (tools)', () => {
     expect(m.manifiestos).toHaveLength(1);
   });
 
+  it('confirms the save even if reading it back fails', async () => {
+    let lecturas = 0;
+    const leer = m.deps.getConversation;
+    m.deps.getConversation = async (u) => {
+      if (++lecturas === 2) throw new Error('db down');
+      return leer(u);
+    };
+    const r = await registrar({ respuesta: 'Nunca uso deuda' });
+    expect(r.isError).toBeFalsy();
+    expect(texto(r)).toMatch(/^Guardado/);
+  });
+
+  it('tells apart a repeated answer from a new one', async () => {
+    await registrar({ respuesta: 'Nunca uso deuda' });
+    expect(texto(await registrar({ respuesta: 'Nunca uso deuda' }))).toMatch(/ya estaba guardada/);
+    expect(m.conv.turnos).toHaveLength(1);
+  });
+
+  it('reads the manifesto sections in their canonical order', async () => {
+    const { filosofia, ...resto } = SECC;
+    await m.deps.saveManifesto('u1', { secciones: { ...resto, filosofia } });
+    const t = texto(await c.callTool({ name: 'contexto_manifiesto', arguments: {} }));
+    expect(t.indexOf('[filosofia] f')).toBeLessThan(t.indexOf('[digo_vs_tengo] d'));
+  });
+
   it('is anonymous-safe', async () => {
     const anon = await connect(m.deps, false);
     for (const name of ['contexto_manifiesto', 'registrar_conversacion']) {

@@ -666,7 +666,7 @@ describe('manifesto tools, prompt and instructions', () => {
   it('never exposes an internal evaluation in tools, prompt or instructions', async () => {
     const { tools } = await client.listTools();
     const p = await client.getPrompt({ name: 'crear_manifiesto' });
-    const visible = JSON.stringify([tools, p, client.getInstructions()]).replace(/"score"/g, '').replace(/\\"score\\"/g, '');
+    const visible = JSON.stringify([tools, p, client.getInstructions()]);
     expect(visible).not.toMatch(/r[uú]brica|sofistic|puntaje|calificaci[oó]n/i);
   });
 });

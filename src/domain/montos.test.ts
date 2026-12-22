@@ -41,6 +41,12 @@ describe('redactarMontos', () => {
     expect(redactarMontos(input)).toBe(input);
   });
 
+  it('stays fast on a very long run of number words', () => {
+    const t0 = performance.now();
+    redactarMontos('dos '.repeat(20_000));
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+
   it('is idempotent', () => {
     const once = redactarMontos('perdí 200 mil dólares');
     expect(redactarMontos(once)).toBe(once);

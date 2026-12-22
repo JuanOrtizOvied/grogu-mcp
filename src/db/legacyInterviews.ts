@@ -127,13 +127,22 @@ export async function leerEntrevistasBorradas(exec: QueryExecutor): Promise<Turn
   return reconstruirDesdeLog(rows.map((r) => ({ ...r, id: String(r.id) })));
 }
 
+// A logged save may have failed, leaving that interview in manifesto_interview: migrate-grogu
+// already imported it, so the same exchange is not added twice.
+const INSERT_RECOVERED_SQL = `INSERT INTO manifesto_turns
+  (user_id, name, pregunta, respuesta, estado, origen, origen_ref, created_at, answered_at)
+SELECT $1::uuid, 'default', $2::text, $3::text, 'respondida', 'log', $4::text, $5::timestamptz, $5::timestamptz
+WHERE NOT EXISTS (SELECT 1 FROM manifesto_turns
+  WHERE user_id = $1::uuid AND origen = 'entrevista_previa'
+    AND respuesta = $3::text AND (pregunta IS NULL OR pregunta = $2::text))
+ON CONFLICT DO NOTHING
+RETURNING id`;
+
 /** Store recovered turns. Returns how many were new. */
 export async function guardarRecuperados(exec: QueryExecutor, turnos: TurnoRecuperado[]): Promise<number> {
   let added = 0;
   for (const t of turnos) {
-    const { rows } = await exec(INSERT_SQL, [
-      t.userId, 'default', t.pregunta, t.respuesta, 'respondida', 'log', t.ref, t.createdAt,
-    ]);
+    const { rows } = await exec(INSERT_RECOVERED_SQL, [t.userId, t.pregunta, t.respuesta, t.ref, t.createdAt]);
     added += rows.length;
   }
   return added;

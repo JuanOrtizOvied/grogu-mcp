@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type { ManifestoSnapshot } from '../db/manifestos.js';
+import { MANIFESTO_SECTION_KEYS, type ManifestoSnapshot } from '../db/manifestos.js';
+import { GuardadoParcialError } from '../db/manifestoConversation.js';
 import type { PortfolioItem } from '../db/portfolios.js';
 import {
   TEMA_ESTADOS,
@@ -98,9 +99,7 @@ function serializarContexto(
         )}`
       : 'Portafolio: todavía no hay uno guardado. Invita a construirlo con mostrar_dashboard; si prefiere conversar primero, está bien.',
     manifiesto
-      ? `Manifiesto actual (versión ${manifiesto.version}):\n${Object.entries(manifiesto.secciones)
-          .map(([k, s]) => `[${k}] ${s}`)
-          .join('\n')}`
+      ? `Manifiesto actual (versión ${manifiesto.version}):\n${MANIFESTO_SECTION_KEYS.map((k) => `[${k}] ${manifiesto.secciones[k]}`).join('\n')}`
       : 'Manifiesto: todavía no existe.',
   ];
   return bloques.join('\n\n');
@@ -187,6 +186,7 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
       if (!input.respuesta?.trim() && !input.omitir && !input.temas?.length && !input.siguiente_pregunta?.trim()) {
         return text('No hay nada que guardar: envía "respuesta", "omitir", "temas" o "siguiente_pregunta".', true);
       }
+      let guardado = 'Guardado.';
       try {
         const r = planTurno(await persistence.getConversation(user.id), {
           respuesta: input.respuesta,
@@ -197,8 +197,15 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
           repreguntar: input.repreguntar,
         });
         if (!r.ok) return text(`No se guardó nada. ${r.error}`, true);
+        if (r.plan.yaGuardada) guardado = 'Esa respuesta ya estaba guardada; no se duplicó.';
         await persistence.applyTurnPlan(user.id, r.plan);
+      } catch (e) {
+        if (e instanceof GuardadoParcialError) return text(e.message, true);
+        return text(`No se pudo guardar lo conversado: ${e instanceof Error ? e.message : String(e)}`, true);
+      }
 
+      // From here on everything is stored: a failed read must not be reported as a failed save.
+      try {
         const [conversacion, manifiesto] = await Promise.all([
           persistence.getConversation(user.id),
           persistence.getManifesto(user.id),
@@ -206,7 +213,7 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
         const v = vistaConversacion(conversacion, manifiesto?.version ?? null);
         return {
           ...text(
-            `Guardado. ${v.siguiente_paso}\n\nTemas:\n${serializarTemas(v, false)}\n\n` +
+            `${guardado} ${v.siguiente_paso}\n\nTemas:\n${serializarTemas(v, false)}\n\n` +
               `Preguntas ya hechas (no las repitas):\n${lista(v.preguntas_hechas)}`,
           ),
           structuredContent: {
@@ -218,7 +225,8 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
           },
         };
       } catch (e) {
-        return text(`No se pudo guardar lo conversado: ${e instanceof Error ? e.message : String(e)}`, true);
+        console.error('conversation read-back error (ignored):', e instanceof Error ? e.message : e);
+        return text(`${guardado} No se pudo leer el estado actualizado: llama a contexto_manifiesto antes de seguir.`);
       }
     },
   );

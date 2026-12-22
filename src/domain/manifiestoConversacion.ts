@@ -132,6 +132,8 @@ export interface TurnoPlan {
   insertar?: { pregunta: string | null; respuesta: string; temas: TemaId[]; reemplazaA: string | null };
   temas: TemaCambio[];
   nuevaPregunta?: string;
+  /** The same answer was already stored (usually a client retry), so it is not added again. */
+  yaGuardada?: boolean;
 }
 
 export type PlanResult = { ok: true; plan: TurnoPlan } | { ok: false; error: string };
@@ -155,6 +157,9 @@ function limpiar(texto: string | undefined): string {
   return redactarMontos(texto?.trim() ?? '');
 }
 
+/** A retry arrives right after the original; further back, the same words are a new answer. */
+const TURNOS_REINTENTO = 3;
+
 /** Validate one turn against the current memory and return the writes it needs. */
 export function planTurno(actual: Conversacion, input: TurnoInput): PlanResult {
   const fallo = (error: string): PlanResult => ({ ok: false, error });
@@ -175,23 +180,28 @@ export function planTurno(actual: Conversacion, input: TurnoInput): PlanResult {
 
   if (corrige) {
     if (!respuesta) return fallo('Para corregir una respuesta, envía el nuevo contenido en "respuesta".');
-    const original = turnosVigentes(actual.turnos).find((t) => t.id === corrige && t.estado === 'respondida');
-    if (!original) {
-      return fallo(
-        `La respuesta ${corrige} no existe o ya fue corregida. Usa el id de una respuesta vigente (contexto_manifiesto).`,
-      );
+    if (actual.turnos.some((t) => t.reemplazaA === corrige && t.respuesta === respuesta)) {
+      plan.yaGuardada = true;
+    } else {
+      const original = turnosVigentes(actual.turnos).find((t) => t.id === corrige && t.estado === 'respondida');
+      if (!original) {
+        return fallo(
+          `La respuesta ${corrige} no existe o ya fue corregida. Usa el id de una respuesta vigente (contexto_manifiesto).`,
+        );
+      }
+      plan.insertar = {
+        pregunta: original.pregunta,
+        respuesta,
+        temas: temasTocados.length > 0 ? temasTocados : original.temas,
+        reemplazaA: original.id,
+      };
     }
-    plan.insertar = {
-      pregunta: original.pregunta,
-      respuesta,
-      temas: temasTocados.length > 0 ? temasTocados : original.temas,
-      reemplazaA: original.id,
-    };
   } else if (respuesta) {
     if (pendiente) {
       plan.responder = { id: pendiente.id, respuesta, temas: temasTocados };
-    } else if (actual.turnos.at(-1)?.respuesta !== respuesta) {
-      // Same text as the last answer = the client retried the call; do not store it twice.
+    } else if (actual.turnos.slice(-TURNOS_REINTENTO).some((t) => t.respuesta === respuesta)) {
+      plan.yaGuardada = true;
+    } else {
       plan.insertar = { pregunta: null, respuesta, temas: temasTocados, reemplazaA: null };
     }
   }

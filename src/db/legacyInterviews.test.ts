@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { importLegacyInterviews, reconstruirDesdeLog, type LogRow } from './legacyInterviews.js';
+import { guardarRecuperados, importLegacyInterviews, reconstruirDesdeLog, type LogRow } from './legacyInterviews.js';
 
 const log = (id: number, tool: string, args: unknown, user_id = 'u1'): LogRow => ({
   id: String(id), user_id, tool, args, created_at: `2026-12-0${id}`,
@@ -76,5 +76,14 @@ describe('importLegacyInterviews', () => {
     expect(inserts[0][1]).toEqual(['u1', 'default', '¿Uno?', 'gané [monto]', 'respondida', 'entrevista_previa', 'interview:u1:default:0', '2026-12-01']);
     expect(inserts[1][1][2]).toBeNull();
     expect(inserts[2][1].slice(2, 5)).toEqual(['¿Dos?', null, 'pendiente']);
+  });
+});
+
+describe('guardarRecuperados', () => {
+  it('skips turns already imported from manifesto_interview (a logged save that had failed)', async () => {
+    const exec = vi.fn(async (_sql: string, _params: unknown[]) => ({ rows: [] }));
+    const t = { userId: 'u1', pregunta: '¿?', respuesta: 'a', ref: 'log:1', createdAt: 't' };
+    expect(await guardarRecuperados(exec, [t])).toBe(0);
+    expect(exec.mock.calls[0][0]).toMatch(/NOT EXISTS[\s\S]*entrevista_previa/);
   });
 });
