@@ -177,6 +177,39 @@ CREATE TABLE IF NOT EXISTS archivos (
 );
 CREATE INDEX IF NOT EXISTS idx_archivos_user ON archivos(user_id, id DESC);
 
+-- 4h) Login accounts: username/email + password for admins and investors. Only the
+-- password HASH is stored (PBKDF2). An investor account links to its users row; an
+-- admin account has user_id NULL. Accounts are deactivated, never deleted.
+CREATE TABLE IF NOT EXISTS cuentas (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id       uuid REFERENCES users(id) ON DELETE CASCADE,
+  username      text NOT NULL,
+  email         text,
+  password_hash text NOT NULL,
+  rol           text NOT NULL CHECK (rol IN ('admin', 'inversionista')),
+  activo        boolean NOT NULL DEFAULT true,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cuentas_username ON cuentas (lower(username));
+-- At most one account per investor.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cuentas_user ON cuentas (user_id) WHERE user_id IS NOT NULL;
+
+-- 4i) API / session tokens. Issued by the auth service (and by the admin login as a
+-- session). Only the sha256 HASH of the opaque token is stored, so a DB dump cannot
+-- replay it. Revocable (revoked_at) and expiring (expires_at).
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  cuenta_id    uuid NOT NULL REFERENCES cuentas(id) ON DELETE CASCADE,
+  token_hash   text NOT NULL UNIQUE,
+  proposito    text NOT NULL DEFAULT 'api',          -- 'api' | 'sesion'
+  expires_at   timestamptz,
+  revoked_at   timestamptz,
+  last_used_at timestamptz,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_cuenta ON api_tokens(cuenta_id);
+
 -- 5) Access tokens (admin allowlist). A token is minted in the admin UI and tied
 -- to a real person. Only the DERIVED subject (tok_<sha256>) is stored — the raw
 -- token is NEVER persisted. At /mcp the subject is looked up to accept/reject the

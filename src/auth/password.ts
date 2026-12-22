@@ -1,0 +1,69 @@
+import { timingSafeEqual } from 'node:crypto';
+
+// ---------------------------------------------------------------------------
+// Password hashing for account credentials.
+//
+// The MCP runs on Cloudflare Workers, where native bcrypt/argon2 do NOT run, so
+// we use PBKDF2-HMAC-SHA256 through WebCrypto (available both in Workers and in
+// Node 18+). A random per-password salt and a high iteration count make a stolen
+// hash expensive to attack. We store ONLY the derived hash, never the plaintext.
+//
+// Stored format (self-describing, so the cost can grow later without breaking old
+// hashes): `pbkdf2$<iterations>$<salt b64>$<hash b64>`.
+// ---------------------------------------------------------------------------
+
+const ITERATIONS = 210_000;
+const SALT_BYTES = 16;
+const HASH_BITS = 256;
+
+/** WebCrypto, from the Worker/Node global. */
+const subtle = (): SubtleCrypto => {
+  const c = (globalThis as { crypto?: Crypto }).crypto;
+  if (!c?.subtle) throw new Error('WebCrypto no está disponible');
+  return c.subtle;
+};
+
+async function derive(password: string, salt: Uint8Array, iterations: number): Promise<Buffer> {
+  const key = await subtle().importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, [
+    'deriveBits',
+  ]);
+  const bits = await subtle().deriveBits(
+    { name: 'PBKDF2', salt: salt as unknown as BufferSource, iterations, hash: 'SHA-256' },
+    key,
+    HASH_BITS,
+  );
+  return Buffer.from(bits);
+}
+
+/** Hash a password with a fresh random salt. Throws on an empty password. */
+export async function hashPassword(password: string): Promise<string> {
+  if (typeof password !== 'string' || password.length === 0) {
+    throw new Error('La contraseña es obligatoria');
+  }
+  const salt = new Uint8Array(SALT_BYTES);
+  (globalThis.crypto as Crypto).getRandomValues(salt);
+  const hash = await derive(password, salt, ITERATIONS);
+  return `pbkdf2$${ITERATIONS}$${Buffer.from(salt).toString('base64')}$${hash.toString('base64')}`;
+}
+
+/**
+ * Check a password against a stored hash. Constant-time on the hash bytes. Never
+ * throws: a malformed or unknown-format stored value simply fails to verify.
+ */
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  try {
+    if (typeof password !== 'string' || password.length === 0) return false;
+    const parts = typeof stored === 'string' ? stored.split('$') : [];
+    if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+    const iterations = Number(parts[1]);
+    const salt = Buffer.from(parts[2], 'base64');
+    const expected = Buffer.from(parts[3], 'base64');
+    if (!Number.isInteger(iterations) || iterations < 1 || salt.length === 0 || expected.length === 0) {
+      return false;
+    }
+    const actual = await derive(password, new Uint8Array(salt), iterations);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
