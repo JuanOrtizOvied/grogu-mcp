@@ -13,8 +13,8 @@ import type { Conversacion, TurnoPlan } from '../domain/manifiestoConversacion.j
 export interface PersistenceDeps {
   upsertUser: (input: { oauth_sub: string; email?: string | null }) => Promise<{ id: string }>;
   logInteraction: (input: { userId: string | null; tool: string; args?: unknown }) => Promise<void>;
-  savePortfolio: (userId: string, items: PortfolioItem[]) => Promise<unknown>;
-  getPortfolio: (userId: string) => Promise<{ items: PortfolioItem[] } | null>;
+  savePortfolio: (userId: string, items: PortfolioItem[], completo: boolean | null) => Promise<unknown>;
+  getPortfolio: (userId: string) => Promise<{ items: PortfolioItem[]; completo?: boolean | null } | null>;
   saveManifesto: (
     userId: string,
     m: { titulo?: string | null; secciones: ManifestoSections },
@@ -50,9 +50,12 @@ export function relativeWeight(a: unknown, total: number): number {
  * so a reloaded portfolio can show proportions but never an absolute USD figure.
  * The live dashboard still shows real amounts from the data the client sends
  * in-session; those just never reach the database.
+ *
+ * With `proporciones`, `a` already is a weight and is stored exactly as given.
  */
 export function mapPositionsToItems(
   posiciones: Array<{ n: string; a: number; cust?: string }>,
+  opts: { proporciones?: boolean } = {},
 ): PortfolioItem[] {
   const total = posiciones.reduce(
     (s, p) => s + (typeof p.a === 'number' && Number.isFinite(p.a) && p.a > 0 ? p.a : 0),
@@ -67,7 +70,7 @@ export function mapPositionsToItems(
       monto: null,
       moneda: 'USD',
       custodio: p.cust ?? null,
-      metadata: { ...sinMonto, peso: relativeWeight(p.a, total) },
+      metadata: { ...sinMonto, peso: opts.proporciones ? p.a : relativeWeight(p.a, total) },
     };
   });
 }

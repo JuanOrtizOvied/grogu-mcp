@@ -64,6 +64,38 @@ export interface Posicion {
 export interface PortfolioInput {
   titulo?: string;
   posiciones: Posicion[];
+  /** True when `a` carries a weight (%) of the whole portfolio instead of an amount. */
+  proporciones?: boolean;
+}
+
+/** A position as a client sends it: with an amount (`a`) or with a weight (`peso_pct`). */
+export type PosicionEntrada = Omit<Posicion, 'a'> & { a?: number; peso_pct?: number };
+
+/** Weights are often rounded by hand, so allow a little over 100. */
+const TOLERANCIA_PESO = 0.5;
+
+/**
+ * Accept either amounts or weights (never a mix) and carry both in `a`. Weights are
+ * kept exactly as given: 60 + 30 means 10% was not shared, not 67 / 33.
+ */
+export function resolverPonderacion(entradas: PosicionEntrada[]): { posiciones: Posicion[]; proporciones: boolean } {
+  const conPeso = entradas.filter((p) => p.peso_pct !== undefined).length;
+  if (conPeso === 0) {
+    const falta = entradas.find((p) => p.a === undefined);
+    if (falta) throw new Error(`"${falta.n}" necesita peso_pct (% del portafolio) o a (monto en USD millones).`);
+    return { posiciones: entradas as Posicion[], proporciones: false };
+  }
+  if (conPeso < entradas.length || entradas.some((p) => p.a !== undefined)) {
+    throw new Error('Usa lo mismo en todas las posiciones: solo peso_pct (%) o solo a (monto).');
+  }
+  const total = round2(entradas.reduce((s, p) => s + p.peso_pct!, 0));
+  if (total > 100 + TOLERANCIA_PESO) {
+    throw new Error(`Los pesos suman ${total}% y no pueden pasar de 100%. Revísalos con la persona.`);
+  }
+  return {
+    posiciones: entradas.map(({ peso_pct, a: _a, ...p }) => ({ ...p, a: peso_pct! })),
+    proporciones: true,
+  };
 }
 
 /** A position with every optional field resolved to a concrete value. */
@@ -144,13 +176,15 @@ export function buildPortfolioView(input: PortfolioInput): PortfolioView {
   }
   const posiciones = input.posiciones.map(normalizar);
   const total = posiciones.reduce((s, p) => s + p.a, 0);
+  // Weights are shares of the whole: a partial portfolio is not scaled up to 100%.
+  const base = input.proporciones ? Math.max(total, 100) : total;
 
   const porClase = new Map<string, number>();
   for (const p of posiciones) porClase.set(p.c, (porClase.get(p.c) ?? 0) + p.a);
   let clasePrincipal: ClasePrincipal = { clase: posiciones[0].c, monto: 0, porcentaje: 0 };
   for (const [clase, monto] of porClase) {
     if (monto > clasePrincipal.monto) {
-      clasePrincipal = { clase, monto, porcentaje: round2((monto / total) * 100) };
+      clasePrincipal = { clase, monto, porcentaje: round2((monto / base) * 100) };
     }
   }
 

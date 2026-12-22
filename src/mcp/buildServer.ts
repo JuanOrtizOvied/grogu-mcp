@@ -6,7 +6,7 @@ import {
 } from '@modelcontextprotocol/ext-apps/server';
 import { z } from 'zod';
 import { TAXONOMY } from '../domain/taxonomy.js';
-import { buildPortfolioView } from '../domain/portfolio.js';
+import { buildPortfolioView, resolverPonderacion } from '../domain/portfolio.js';
 import { buildMcpAppHtml, dashboardVersion } from '../ui/panel.js';
 import { buildManifiestoAppHtml, manifiestoVersion } from '../ui/manifiesto.js';
 import { buildCanonAppHtml, canonVersion } from '../ui/canon.js';
@@ -88,7 +88,17 @@ const posicionSchema = z.object({
   id: z.string().optional(),
   n: z.string().min(1).describe('Nombre del instrumento'),
   c: z.string().min(1).describe('Clase de activo'),
-  a: z.number().positive().describe('Monto en USD millones'),
+  peso_pct: z
+    .number()
+    .positive()
+    .max(100)
+    .optional()
+    .describe('Peso en el portafolio, en % (60 = 60%). Úsalo cuando la persona da porcentajes. En todas las posiciones o en ninguna.'),
+  a: z
+    .number()
+    .positive()
+    .optional()
+    .describe('Monto en USD millones, solo si la persona lo dio. Nunca se almacena: se guarda su peso. No lo combines con peso_pct.'),
   g: z.string().min(1).describe('Geografía'),
   liq: z.enum(['Alta', 'Media', 'Baja']).describe('Liquidez / horizonte'),
   mk: z.string().nullish().describe('Mercado (solo Renta variable)'),
@@ -140,9 +150,9 @@ const posicionSchema = z.object({
  * Server-level guidance sent to clients on initialize. The first 512 characters must
  * stand on their own (ChatGPT may only weigh those), so the essentials come first.
  */
-const SERVER_INSTRUCTIONS = `Ayudas a una persona a (1) ver su portafolio con mostrar_dashboard y (2) escribir y refinar su manifiesto de inversión conversando. Para el manifiesto: llama SIEMPRE primero a contexto_manifiesto (lo ya conversado; no repitas preguntas), haz una sola pregunta por mensaje, adaptada a la persona, y guarda cada turno con registrar_conversacion. Es una charla abierta, no un cuestionario. No des asesoría financiera, no recomiendes productos ni inventes datos.
+const SERVER_INSTRUCTIONS = `Ayudas a una persona a (1) guardar su portafolio con guardar_portafolio y (2) escribir y refinar su manifiesto de inversión conversando. Para el manifiesto: llama SIEMPRE primero a contexto_manifiesto (lo ya conversado; no repitas preguntas), haz una sola pregunta por mensaje, adaptada a la persona, y guarda cada turno con registrar_conversacion. Es una charla abierta, no un cuestionario. No des asesoría financiera, no recomiendes productos ni inventes datos.
 
-Portafolio: clasifica cada posición con buscar_producto y consultar_taxonomia, y ármalo con mostrar_dashboard (que además lo guarda). Cuando una posición coincida con un producto del catálogo, incluye asset_class y underlying copiados TAL CUAL del resultado. Después de mostrarlo, pregunta si quiere agregar posiciones o pasar a su manifiesto, y espera su respuesta. Usa solo las cifras reales del portafolio.
+Portafolio: clasifica cada posición con buscar_producto y consultar_taxonomia, y guárdalo con guardar_portafolio, que además abre el panel. mostrar_dashboard solo lo muestra. Bastan pesos en % (peso_pct): los montos no hacen falta. Cuando una posición coincida con un producto del catálogo, incluye asset_class y underlying copiados TAL CUAL del resultado. Después de mostrarlo, pregunta si quiere agregar posiciones o pasar a su manifiesto, y espera su respuesta. Usa solo las cifras que dio la persona.
 
 Manifiesto: cuando haya material suficiente, o cuando la persona lo pida, muestra un borrador con mostrar_manifiesto y guárdalo con guardar_manifiesto solo si lo aprueba. Siempre se puede seguir refinando: una sección, una respuesta anterior o un tema nuevo. Cada guardado crea una versión y nada se borra.
 
@@ -265,7 +275,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   const persistence: PersistenceDeps = deps.persistence ?? {
     upsertUser: (i) => upsertUser(groguExecutor, i),
     logInteraction: (i) => logInteraction(groguExecutor, i),
-    savePortfolio: (uid, items) => savePortfolio(groguExecutor, uid, items),
+    savePortfolio: (uid, items, completo) => savePortfolio(groguExecutor, uid, items, completo),
     getPortfolio: (uid) => getPortfolio(groguExecutor, uid),
     saveManifesto: (uid, m) => saveManifestoVersion(groguExecutor, uid, m),
     getManifesto: (uid) => getLatestManifesto(groguExecutor, uid),
@@ -277,108 +287,158 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   };
   const server = new McpServer({ name: 'grogu-mcp', version: '0.1.0' }, { instructions: SERVER_INSTRUCTIONS });
 
+  /** Enrich, normalize and package positions for the panel. `posiciones` is mutated on purpose (ret, sub). */
+  const armarPanel = async (posiciones: Posicion[], proporciones: boolean, titulo?: string) => {
+    await Promise.all(
+      posiciones.map(async (p) => {
+        // Best-effort: override ret with the authoritative series return, matched by name.
+        try {
+          const sr = await getSeriesReturn(p.n);
+          if (sr && Number.isFinite(sr.return_min) && Number.isFinite(sr.return_max)) {
+            p.ret = [sr.return_min, sr.return_max];
+          }
+        } catch {
+          /* best-effort: keep whatever the client sent */
+        }
+        try {
+          if (p.sub == null || p.sub === '') {
+            const leaf = await getLeaf(p.n);
+            if (leaf) p.sub = leaf;
+          }
+        } catch {
+          /* best-effort: leave unclassified */
+        }
+        // Clase/Tema columns show boba's asset_class/underlying breakdowns (with %).
+        // The model is the semantic matcher: it copies these from buscar_producto into
+        // the position. We only format them; null (absent/invalid) → the panel falls
+        // back to the single class/theme the model sent.
+        p.claseDetalle = formatBreakdown(p.asset_class);
+        p.temaDetalle = formatBreakdown(p.underlying);
+      }),
+    );
+    const view = buildPortfolioView({ posiciones, titulo, proporciones });
+    const cp = view.clasePrincipal;
+    // In weights mode `a` is a %, never an amount: no absolute USD figure may be reported.
+    const resumen =
+      `"${view.titulo}": ${view.cantidad} posiciones` +
+      (proporciones ? ', en pesos (%). No menciones montos: no están disponibles. ' : `, total USD ${view.total} M. `) +
+      `Clase principal: ${cp.clase} (${cp.porcentaje}%).`;
+    return { resumen, structuredContent: { titulo: view.titulo, posiciones: view.posiciones, proporciones } };
+  };
+
+  // `ui.resourceUri` is the MCP Apps standard (Claude). `openai/outputTemplate`
+  // is the ChatGPT Apps SDK compatibility alias — same URI, so one panel renders on both hosts.
+  const panelMeta = { ui: { resourceUri: DASHBOARD_UI }, 'openai/outputTemplate': DASHBOARD_UI };
+
+  const SIGUIENTE_PASO =
+    'Siguiente paso (no cierres la conversación): pregunta a la persona si quiere agregar más posiciones al portafolio ' +
+    'o conversar sobre su manifiesto de inversión ("Mi Filosofía de Inversión", empieza con contexto_manifiesto), y espera su respuesta.';
+
+  registerAppTool(
+    server,
+    'guardar_portafolio',
+    {
+      annotations: GUARDA,
+      title: 'Guardar portafolio',
+      description:
+        'Guarda el portafolio de la persona y abre su panel visual. Úsala cuando comparta sus posiciones o cuando cambien. ' +
+        'Envía SIEMPRE todas las posiciones vigentes, no solo las nuevas: reemplazan a las actuales, y las anteriores quedan en el historial. ' +
+        'Bastan los bloques principales con peso_pct aproximado; los montos no se almacenan. Requiere sesión iniciada.',
+      inputSchema: {
+        posiciones: z.array(posicionSchema).min(1).describe('Todas las posiciones del portafolio'),
+        completo: z
+          .boolean()
+          .optional()
+          .describe('true si la persona dijo que es todo su portafolio; false si es solo una parte. Omítelo si no lo dijo.'),
+        titulo: z.string().optional().describe('Título del portafolio'),
+      },
+      _meta: panelMeta,
+    },
+    async (input, extra) => {
+      const user = await recordToolCall(persistence, extra, 'guardar_portafolio', input);
+      try {
+        const { posiciones, proporciones } = resolverPonderacion(input.posiciones);
+        const { resumen, structuredContent } = await armarPanel(posiciones, proporciones, input.titulo);
+        if (!user) {
+          return {
+            content: [{ type: 'text' as const, text: `${resumen} No se guardó: no hay sesión iniciada. ${SIGUIENTE_PASO}` }],
+            structuredContent,
+          };
+        }
+        let items = mapPositionsToItems(posiciones, { proporciones });
+        // Persist the Excel-template homologation (categoría/subcategoría) per product.
+        try {
+          items = mergeClasificacion(items, await classifyPositions(posiciones));
+        } catch (e) {
+          console.error('classifyPositions error (ignored):', e instanceof Error ? e.message : e);
+        }
+        const completo = input.completo ?? null;
+        await persistence.savePortfolio(user.id, items, completo);
+        const alcance = completo === null ? '' : completo ? ' (completo)' : ' (parcial)';
+        return {
+          content: [{ type: 'text' as const, text: `Portafolio guardado${alcance}. ${resumen} ${SIGUIENTE_PASO}` }],
+          structuredContent,
+        };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo guardar el portafolio: ${msg}` }], isError: true };
+      }
+    },
+  );
+
   registerAppTool(
     server,
     'mostrar_dashboard',
     {
-      annotations: GUARDA,
+      annotations: SOLO_LECTURA,
       title: 'Mostrar dashboard de portafolio',
       description:
-        'Muestra el panel visual del portafolio (vistas global, temas, activos, custodios y comisiones). ' +
-        'Envía las posiciones para construirlo; o llamala SIN posiciones para abrir el portafolio ya guardado ' +
-        'del usuario autenticado (p. ej. "muéstrame mi portafolio").',
+        'Abre el panel visual del portafolio guardado (p. ej. "muéstrame mi portafolio"): vistas global, temas, activos, ' +
+        'custodios y comisiones. Solo muestra, no guarda. Si envías posiciones, las muestra como vista previa sin guardar; ' +
+        'para guardarlas usa guardar_portafolio.',
       inputSchema: {
         posiciones: z
           .array(posicionSchema)
           .optional()
-          .describe('Posiciones del portafolio. Si se omite, se usa el portafolio guardado del usuario autenticado.'),
+          .describe('Solo para una vista previa sin guardar. Si se omite, se usa el portafolio guardado.'),
         titulo: z.string().optional().describe('Título del portafolio'),
       },
-      // `ui.resourceUri` is the MCP Apps standard (Claude). `openai/outputTemplate`
-      // is the ChatGPT Apps SDK compatibility alias — same URI, so one panel renders on both hosts.
-      _meta: { ui: { resourceUri: DASHBOARD_UI }, 'openai/outputTemplate': DASHBOARD_UI },
+      _meta: panelMeta,
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'mostrar_dashboard', input);
-      let posiciones = (input.posiciones ?? []) as Posicion[];
-      const fromSaved = posiciones.length === 0;
-      // No positions supplied: fall back to the authenticated user's saved portfolio.
-      if (fromSaved && user) {
-        try {
-          const saved = await persistence.getPortfolio(user.id);
-          posiciones = itemsToPosiciones(saved?.items ?? []);
-        } catch (e) {
-          console.error('getPortfolio error (ignored):', e instanceof Error ? e.message : e);
+      try {
+        const esBorrador = (input.posiciones ?? []).length > 0;
+        if (esBorrador) {
+          const { posiciones, proporciones } = resolverPonderacion(input.posiciones!);
+          const { resumen, structuredContent } = await armarPanel(posiciones, proporciones, input.titulo);
+          return {
+            content: [
+              {
+                type: 'text' as const,
+                text: `Vista previa sin guardar. ${resumen} Si la persona quiere conservarlo, usa guardar_portafolio con estas posiciones.`,
+              },
+            ],
+            structuredContent,
+          };
         }
-      }
-      if (posiciones.length === 0) {
-        const text = user
-          ? 'Todavía no tienes un portafolio guardado. Enviá tus posiciones para construirlo.'
-          : 'No se enviaron posiciones y no hay sesión iniciada. Inicia sesión para ver tu portafolio guardado, o envía las posiciones.';
-        return { content: [{ type: 'text' as const, text }] };
-      }
-      // Best-effort: override ret with the authoritative series return, matched by name.
-      await Promise.all(
-        posiciones.map(async (p) => {
-          try {
-            const sr = await getSeriesReturn(p.n);
-            if (sr && Number.isFinite(sr.return_min) && Number.isFinite(sr.return_max)) {
-              p.ret = [sr.return_min, sr.return_max];
-            }
-          } catch {
-            /* best-effort: keep whatever Claude sent */
-          }
-          try {
-            if (p.sub == null || p.sub === '') {
-              const leaf = await getLeaf(p.n);
-              if (leaf) p.sub = leaf;
-            }
-          } catch {
-            /* best-effort: leave unclassified */
-          }
-          // Clase/Tema columns show boba's asset_class/underlying breakdowns (with %).
-          // The model is the semantic matcher: it copies these from buscar_producto into
-          // the position. We only format them; null (absent/invalid) → the panel falls
-          // back to the single class/theme the model sent.
-          p.claseDetalle = formatBreakdown(p.asset_class);
-          p.temaDetalle = formatBreakdown(p.underlying);
-        }),
-      );
-      const view = buildPortfolioView({ posiciones, titulo: input.titulo });
-      // Persist only fresh positions; viewing the saved portfolio does not re-save.
-      if (user && !fromSaved) {
-        try {
-          let items = mapPositionsToItems(posiciones);
-          // Persist the Excel-template homologation (categoría/subcategoría) per product.
-          try {
-            items = mergeClasificacion(items, await classifyPositions(posiciones));
-          } catch (e) {
-            console.error('classifyPositions error (ignored):', e instanceof Error ? e.message : e);
-          }
-          await persistence.savePortfolio(user.id, items);
-        } catch (e) {
-          console.error('savePortfolio error (ignored):', e instanceof Error ? e.message : e);
+        const guardado = user ? await persistence.getPortfolio(user.id) : null;
+        const posiciones = itemsToPosiciones(guardado?.items ?? []);
+        if (posiciones.length === 0) {
+          const text = user
+            ? 'Todavía no hay un portafolio guardado. Pide las posiciones, o los bloques principales con su %, y usa guardar_portafolio.'
+            : 'No se enviaron posiciones y no hay sesión iniciada. Inicia sesión para ver tu portafolio guardado, o envía las posiciones.';
+          return { content: [{ type: 'text' as const, text }] };
         }
+        const { resumen, structuredContent } = await armarPanel(posiciones, true, input.titulo);
+        return {
+          content: [{ type: 'text' as const, text: `Portafolio guardado: ${resumen} ${SIGUIENTE_PASO}` }],
+          structuredContent,
+        };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { content: [{ type: 'text' as const, text: `No se pudo mostrar el portafolio: ${msg}` }], isError: true };
       }
-      const cp = view.clasePrincipal;
-      // On reload the amounts are not stored (confidential): the panel shows proportions (%),
-      // and `a` carries each position's weight. Never report an absolute USD figure here.
-      const resumen = fromSaved
-        ? `Panel de "${view.titulo}" (portafolio guardado): ${view.cantidad} posiciones. ` +
-          `Los montos NO se almacenan (son confidenciales), así que se muestran PONDERACIONES (%). ` +
-          `Clase principal: ${cp.clase} (${cp.porcentaje}%). No menciones montos en USD: no están disponibles. `
-        : `Panel de "${view.titulo}": ${view.cantidad} posiciones, total USD ${view.total} M. ` +
-          `Clase principal: ${cp.clase} (${cp.porcentaje}%). `;
-      const text =
-        resumen +
-        `SIGUIENTE PASO (hacelo ahora, no cierres la conversación): preguntale a la persona si quiere ` +
-        `agregar más posiciones al portafolio, o si prefiere conversar sobre su manifiesto de inversión ` +
-        `("Mi Filosofía de Inversión", empieza con contexto_manifiesto). ` +
-        `Esperá su respuesta antes de seguir.`;
-      return {
-        content: [{ type: 'text' as const, text }],
-        structuredContent: { titulo: view.titulo, posiciones: view.posiciones, proporciones: fromSaved },
-      };
     },
   );
 
@@ -431,7 +491,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     async (input, extra) => {
       await recordToolCall(persistence, extra, 'descargar_excel', input);
       try {
-        const base64 = await generarExcelBase64(input.posiciones);
+        const base64 = await generarExcelBase64(resolverPonderacion(input.posiciones).posiciones);
         const filename = 'portafolio-sabbi.xlsx';
         return {
           content: [
@@ -582,8 +642,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       annotations: SOLO_LECTURA,
       title: 'Mi portafolio guardado',
       description:
-        'Devuelve el último portafolio que el usuario autenticado mostró en el dashboard. ' +
-        'Requiere que el usuario haya iniciado sesión.',
+        'Devuelve las posiciones del portafolio guardado, con su peso en % (peso_pct), y si la persona dijo que está completo. ' +
+        'No incluye montos: no se almacenan. Requiere sesión iniciada.',
       inputSchema: {},
     },
     async (input, extra) => {
@@ -595,12 +655,16 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       }
       try {
         const saved = await persistence.getPortfolio(user.id);
-        const items = saved?.items ?? [];
-        const posiciones = itemsToPosiciones(items);
-        const text = items.length
-          ? `Tu portafolio guardado tiene ${items.length} posiciones. Podés abrirlo con mostrar_dashboard (sin argumentos).`
+        const posiciones = itemsToPosiciones(saved?.items ?? []).map(
+          ({ a, clasificacionTemplate: _c, sinClasificar: _s, ...p }) => ({ ...p, peso_pct: a }),
+        );
+        const text = posiciones.length
+          ? `Tu portafolio guardado tiene ${posiciones.length} posiciones. Puedes abrirlo con mostrar_dashboard (sin argumentos).`
           : 'Todavía no tienes un portafolio guardado.';
-        return { content: [{ type: 'text' as const, text }], structuredContent: { items, posiciones } };
+        return {
+          content: [{ type: 'text' as const, text }],
+          structuredContent: { completo: saved?.completo ?? null, posiciones },
+        };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo leer tu portafolio: ${msg}` }], isError: true };

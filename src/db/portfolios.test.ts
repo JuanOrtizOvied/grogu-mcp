@@ -21,7 +21,7 @@ describe('savePortfolio', () => {
     expect(r).toEqual({ portfolioId: 'p-1', count: 2 });
     expect(exec).toHaveBeenCalledTimes(6);
     expect(exec.mock.calls[0][0]).toContain('INSERT INTO portfolios');
-    expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default']);
+    expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default', null]);
     expect(exec.mock.calls[1][0]).toMatch(/SELECT[\s\S]*portfolio_items[\s\S]*NOT EXISTS/); // stored before versioning?
     expect(exec.mock.calls[1][1]).toEqual(['u-1', 'default', 'p-1']);
     expect(exec.mock.calls[2][0]).toContain('INSERT INTO portfolio_versions'); // the new portfolio
@@ -90,10 +90,20 @@ describe('savePortfolio', () => {
     expect(exec.mock.calls.at(-1)![0]).toContain('INSERT INTO portfolio_items');
   });
 
+  it('records whether the portfolio is complete, in the current one and in its version', async () => {
+    const exec = queueExec([{ id: 'p-1' }]);
+    exec.mockResolvedValue({ rows: [] });
+    await savePortfolio(exec, 'u-1', [{ producto: 'A' }], false);
+    expect(exec.mock.calls[0][0]).toContain('completo');
+    expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default', false]);
+    expect(exec.mock.calls[2][0]).toMatch(/completo/);
+    expect(exec.mock.calls[2][1][3]).toBe(false);
+  });
+
   it('uses a custom portfolio name', async () => {
     const exec = queueExec([{ id: 'p-2' }], [], [], []);
-    await savePortfolio(exec, 'u-1', [], 'alt');
-    expect(exec.mock.calls[0][1]).toEqual(['u-1', 'alt']);
+    await savePortfolio(exec, 'u-1', [], null, 'alt');
+    expect(exec.mock.calls[0][1]).toEqual(['u-1', 'alt', null]);
   });
 
   it('throws on empty userId', async () => {
@@ -114,9 +124,9 @@ describe('getPortfolio', () => {
 
   it('returns the items when present', async () => {
     const items = [{ producto: 'Fondo A', ticker_isin: null, monto: 1, moneda: 'USD', custodio: null, metadata: null }];
-    const exec = queueExec([{ id: 'p-1' }], items);
+    const exec = queueExec([{ id: 'p-1', completo: false }], items);
     const r = await getPortfolio(exec, 'u-1');
-    expect(r).toEqual({ portfolioId: 'p-1', items });
+    expect(r).toEqual({ portfolioId: 'p-1', items, completo: false });
     expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default']);
     expect(exec.mock.calls[1][1]).toEqual(['p-1']);
   });

@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS portfolios (
   UNIQUE (user_id, name)
 );
 
+-- Whether the person said this is their whole portfolio: true | false (partial) | NULL (not said).
+ALTER TABLE portfolios ADD COLUMN IF NOT EXISTS completo boolean;
+
 CREATE TABLE IF NOT EXISTS portfolio_items (
   id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   portfolio_id uuid NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
@@ -47,6 +50,7 @@ CREATE TABLE IF NOT EXISTS portfolio_versions (
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (user_id, name, version)
 );
+ALTER TABLE portfolio_versions ADD COLUMN IF NOT EXISTS completo boolean; -- see portfolios.completo
 
 -- 3) Interactions: only what passes through the MCP tools (NOT the full chat).
 CREATE TABLE IF NOT EXISTS interactions (

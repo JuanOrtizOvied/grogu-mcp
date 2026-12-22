@@ -257,7 +257,7 @@ export default {
         persistence: {
           upsertUser: (i) => upsertUser(grogu.executor, i),
           logInteraction: (i) => logInteraction(grogu.executor, i),
-          savePortfolio: (u, items) => savePortfolio(grogu.executor, u, items),
+          savePortfolio: (u, items, completo) => savePortfolio(grogu.executor, u, items, completo),
           getPortfolio: (u) => getPortfolio(grogu.executor, u),
           saveManifesto: (u, m) => saveManifestoVersion(grogu.executor, u, m),
           getManifesto: (u) => getLatestManifesto(grogu.executor, u),

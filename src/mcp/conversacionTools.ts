@@ -97,7 +97,7 @@ function serializarContexto(
       ? `Portafolio guardado (pesos en %):\n${lista(
           portafolio.map((p) => `${p.producto}: ${p.peso}% · ${p.clase} · ${p.geografia} · liquidez ${p.liquidez}`),
         )}`
-      : 'Portafolio: todavía no hay uno guardado. Invita a construirlo con mostrar_dashboard; si prefiere conversar primero, está bien.',
+      : 'Portafolio: todavía no hay uno guardado. Invita a compartirlo y guárdalo con guardar_portafolio; si prefiere conversar primero, está bien.',
     manifiesto
       ? `Manifiesto actual (versión ${manifiesto.version}):\n${MANIFESTO_SECTION_KEYS.map((k) => `[${k}] ${manifiesto.secciones[k]}`).join('\n')}`
       : 'Manifiesto: todavía no existe.',

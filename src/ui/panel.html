@@ -903,7 +903,9 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     "Propia y directa": { tipo: "Activos en propiedad directa", motivo: "Empresas, proyectos y propiedades a nombre del inversionista. No tienen custodio externo y se valoran con tasación o valuación interna." }
   };
   var PAL = ["#334F1B", "#C3ED74", "#7562C6", "#79A82D", "#B5B3FF", "#223311", "#C98A12"];
-  var TOTAL = POS.reduce(function (s, p) { return s + p.a; }, 0);
+  var SUMA = POS.reduce(function (s, p) { return s + p.a; }, 0);
+  // Pesos (%): la base es el portafolio entero. Uno parcial (60 + 30) no se reescala a 100.
+  var TOTAL = window.__SABBI_PROPORCIONES__ && SUMA < 100 ? 100 : SUMA;
 
   // ---------- Utilidades ----------
   function uniq(arr) { var o = []; arr.forEach(function (x) { if (x && o.indexOf(x) < 0) o.push(x); }); return o; }
@@ -1086,7 +1088,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   var costAll = POS.reduce(function (s, p) { return s + costTot(p); }, 0);
   var retW = retOf(POS);
   document.getElementById("subtitle").textContent = (__INJECTED ? "" : "Inversionista demo. ") + POS.length + " posiciones en " + CLASES.length + " clases de activo.";
-  document.getElementById("k-total").textContent = fma(TOTAL);
+  document.getElementById("k-total").textContent = fma(SUMA);
   var HZ_YEARS = { Alta: 0.5, Media: 2, Baja: 5 };
   var HZ_LABEL = { Alta: "Corto plazo", Media: "Mediano plazo", Baja: "Largo plazo" };
   var hzProm = POS.reduce(function (s, p) { return s + p.a * HZ_YEARS[p.liq]; }, 0) / TOTAL;

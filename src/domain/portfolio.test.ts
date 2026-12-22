@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPortfolioView, type PortfolioInput, type Posicion } from './portfolio.js';
+import { buildPortfolioView, resolverPonderacion, type PortfolioInput, type Posicion } from './portfolio.js';
 
 function pos(overrides: Partial<Posicion> = {}): Posicion {
   return {
@@ -86,5 +86,33 @@ describe('buildPortfolioView', () => {
   it('normalizes an omitted sub to null', () => {
     const view = buildPortfolioView({ posiciones: [pos()] });
     expect(view.posiciones[0].sub).toBeNull();
+  });
+});
+
+describe('resolverPonderacion', () => {
+  const base = { c: 'Inmuebles', g: 'Perú', liq: 'Baja' as const };
+
+  it('keeps weights as given, without rescaling a partial portfolio', () => {
+    const r = resolverPonderacion([{ ...base, n: 'A', peso_pct: 60 }, { ...base, n: 'B', peso_pct: 30 }]);
+    expect(r.proporciones).toBe(true);
+    expect(r.posiciones.map((p) => p.a)).toEqual([60, 30]);
+    expect(r.posiciones[0]).not.toHaveProperty('peso_pct');
+  });
+
+  it('keeps amounts mode unchanged', () => {
+    const r = resolverPonderacion([{ ...base, n: 'A', a: 0.5 }]);
+    expect(r).toEqual({ proporciones: false, posiciones: [{ ...base, n: 'A', a: 0.5 }] });
+  });
+
+  it('rejects a mix, a missing value and weights above 100', () => {
+    expect(() => resolverPonderacion([{ ...base, n: 'A', a: 1 }, { ...base, n: 'B', peso_pct: 30 }])).toThrow(/todas/);
+    expect(() => resolverPonderacion([{ ...base, n: 'A' }])).toThrow(/peso_pct/);
+    expect(() => resolverPonderacion([{ ...base, n: 'A', peso_pct: 80 }, { ...base, n: 'B', peso_pct: 30 }])).toThrow(/110/);
+    expect(() => resolverPonderacion([{ ...base, n: 'A', peso_pct: 70 }, { ...base, n: 'B', peso_pct: 30.4 }])).not.toThrow();
+  });
+
+  it('the main class of a partial portfolio is measured over the whole, not over what was shared', () => {
+    const view = buildPortfolioView({ proporciones: true, posiciones: [{ ...base, n: 'A', a: 60 }, { ...base, n: 'B', c: 'Caja', a: 30 }] });
+    expect(view.clasePrincipal).toEqual({ clase: 'Inmuebles', monto: 60, porcentaje: 60 });
   });
 });

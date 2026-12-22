@@ -1,0 +1,124 @@
+import { describe, it, expect, vi } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { buildServer, DASHBOARD_UI } from './buildServer.js';
+import type { PersistenceDeps } from './userContext.js';
+import type { PortfolioItem } from '../db/portfolios.js';
+
+function deps(over: Partial<PersistenceDeps> = {}): PersistenceDeps {
+  return {
+    upsertUser: async () => ({ id: 'u1' }),
+    logInteraction: async () => undefined,
+    savePortfolio: vi.fn(async () => ({})),
+    getPortfolio: async () => null,
+    saveManifesto: async () => ({ manifestoId: 'm', version: 1 }),
+    getManifesto: async () => null,
+    listManifestoVersions: async () => [],
+    getManifestoVersion: async () => null,
+    restoreManifesto: async () => ({ version: 1 }),
+    getConversation: async () => ({ turnos: [], temas: [] }),
+    applyTurnPlan: async () => undefined,
+    ...over,
+  };
+}
+
+async function connect(persistence: PersistenceDeps, autenticado = true) {
+  const server = buildServer({
+    persistence,
+    getSeriesReturn: async () => null,
+    getLeaf: async () => null,
+    classifyPositions: async () => [],
+  });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  if (autenticado) {
+    const send = ct.send.bind(ct);
+    ct.send = (m, o) => send(m, { ...o, authInfo: { token: 't', clientId: 'tok_1', scopes: [] } });
+  }
+  const client = new Client({ name: 'test-client', version: '0.0.0' });
+  await Promise.all([server.connect(st), client.connect(ct)]);
+  return client;
+}
+
+const texto = (r: unknown) => (r as { content: Array<{ text: string }> }).content[0].text;
+const datos = (r: unknown) => (r as { structuredContent: any }).structuredContent;
+const MONTOS = [{ n: 'Depto', c: 'Inmuebles', a: 0.2, g: 'Perú', liq: 'Baja' }];
+const PESOS = [
+  { n: 'Inmuebles', c: 'Inmuebles', peso_pct: 60, g: 'Perú', liq: 'Baja' },
+  { n: 'Fondos', c: 'Fondos', peso_pct: 30, g: 'Global', liq: 'Alta' },
+];
+
+describe('guardar_portafolio', () => {
+  it('saves, opens the same panel and says whether it is partial', async () => {
+    const d = deps();
+    const c = await connect(d);
+    const tool = (await c.listTools()).tools.find((t) => t.name === 'guardar_portafolio');
+    expect((tool?._meta as any).ui.resourceUri).toBe(DASHBOARD_UI);
+    const r = await c.callTool({ name: 'guardar_portafolio', arguments: { posiciones: PESOS, completo: false } });
+    expect(texto(r)).toMatch(/guardado/i);
+    expect(texto(r)).toMatch(/parcial/i);
+    expect(datos(r).posiciones).toHaveLength(2);
+    const [userId, items, completo] = vi.mocked(d.savePortfolio).mock.calls[0];
+    expect([userId, completo]).toEqual(['u1', false]);
+    expect((items as PortfolioItem[]).map((i) => (i.metadata as any).peso)).toEqual([60, 30]);
+  });
+
+  it('shows weights and never mentions USD when no amounts were given', async () => {
+    const r = await (await connect(deps())).callTool({ name: 'guardar_portafolio', arguments: { posiciones: PESOS } });
+    expect(datos(r).proporciones).toBe(true);
+    expect(texto(r)).not.toMatch(/USD/);
+  });
+
+  it('reports a failed save instead of hiding it', async () => {
+    const d = deps({ savePortfolio: async () => { throw new Error('db down'); } });
+    const r = await (await connect(d)).callTool({ name: 'guardar_portafolio', arguments: { posiciones: MONTOS } });
+    expect(r.isError).toBe(true);
+    expect(texto(r)).toMatch(/no se pudo guardar/i);
+  });
+
+  it('tells an anonymous person that nothing was saved', async () => {
+    const d = deps();
+    const r = await (await connect(d, false)).callTool({ name: 'guardar_portafolio', arguments: { posiciones: MONTOS } });
+    expect(r.isError).toBeFalsy();
+    expect(texto(r)).toMatch(/no se guardó/i);
+    expect(d.savePortfolio).not.toHaveBeenCalled();
+  });
+
+  it('explains how to fix weights above 100', async () => {
+    const r = await (await connect(deps())).callTool({
+      name: 'guardar_portafolio',
+      arguments: { posiciones: PESOS.map((p) => ({ ...p, peso_pct: 80 })) },
+    });
+    expect(r.isError).toBe(true);
+    expect(texto(r)).toContain('160');
+  });
+});
+
+describe('mostrar_dashboard only shows', () => {
+  it('previews positions without saving and says how to save them', async () => {
+    const d = deps();
+    const r = await (await connect(d)).callTool({ name: 'mostrar_dashboard', arguments: { posiciones: MONTOS } });
+    expect(d.savePortfolio).not.toHaveBeenCalled();
+    expect(texto(r)).toMatch(/sin guardar/i);
+    expect(texto(r)).toContain('guardar_portafolio');
+  });
+});
+
+describe('mi_portafolio', () => {
+  it('returns one list with peso_pct, no ambiguous amount and no amounts in descriptions', async () => {
+    const metadata = { n: 'Depto', c: 'Inmuebles', g: 'Perú', liq: 'Baja', peso: 60, d: 'Monto invertido USD 125,000.40' };
+    const d = deps({ getPortfolio: async () => ({ items: [{ producto: 'Depto', metadata }], completo: false }) });
+    const r = await (await connect(d)).callTool({ name: 'mi_portafolio', arguments: {} });
+    expect(datos(r)).toEqual({
+      completo: false,
+      posiciones: [{ n: 'Depto', c: 'Inmuebles', g: 'Perú', liq: 'Baja', d: 'Monto invertido [monto]', peso_pct: 60 }],
+    });
+  });
+});
+
+describe('descargar_excel', () => {
+  it('accepts weights', async () => {
+    const posiciones = [{ ...PESOS[0], sub: 'pub-rv-us-large' }];
+    const r = await (await connect(deps())).callTool({ name: 'descargar_excel', arguments: { posiciones } });
+    expect(r.isError).toBeFalsy();
+  });
+});

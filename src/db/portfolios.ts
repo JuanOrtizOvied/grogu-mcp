@@ -14,8 +14,8 @@ export interface PortfolioItem {
   metadata?: unknown;
 }
 
-const UPSERT_PORTFOLIO_SQL = `INSERT INTO portfolios (user_id, name) VALUES ($1, $2)
-ON CONFLICT (user_id, name) DO UPDATE SET updated_at = now()
+const UPSERT_PORTFOLIO_SQL = `INSERT INTO portfolios (user_id, name, completo) VALUES ($1, $2, $3)
+ON CONFLICT (user_id, name) DO UPDATE SET completo = EXCLUDED.completo, updated_at = now()
 RETURNING id`;
 
 const INSERT_ITEM_SQL = `INSERT INTO portfolio_items (portfolio_id, producto, ticker_isin, monto, moneda, custodio, metadata)
@@ -37,10 +37,11 @@ VALUES ($1, $2, $3::jsonb, 1)
 ON CONFLICT DO NOTHING`;
 
 // Rendering the same portfolio again saves it again: only a real change adds a version.
-const INSERT_VERSION_SQL = `INSERT INTO portfolio_versions (user_id, name, items, version)
-SELECT $1::uuid, $2::text, $3::jsonb, ${NEXT_VERSION}
-WHERE $3::jsonb IS DISTINCT FROM (
-  SELECT items FROM portfolio_versions WHERE user_id = $1 AND name = $2 ORDER BY version DESC LIMIT 1)`;
+const INSERT_VERSION_SQL = `INSERT INTO portfolio_versions (user_id, name, items, completo, version)
+SELECT $1::uuid, $2::text, $3::jsonb, $4::boolean, ${NEXT_VERSION}
+WHERE jsonb_build_object('items', $3::jsonb, 'completo', $4::boolean) IS DISTINCT FROM (
+  SELECT jsonb_build_object('items', items, 'completo', completo)
+  FROM portfolio_versions WHERE user_id = $1 AND name = $2 ORDER BY version DESC LIMIT 1)`;
 
 const esObjeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -83,7 +84,8 @@ function versionInicial(items: PortfolioItem[]): Array<Record<string, unknown>> 
 /**
  * Replace the user's named portfolio with the given items, keeping every earlier
  * one in portfolio_versions. History is written BEFORE the delete, so a failure
- * halfway never loses a portfolio.
+ * halfway never loses a portfolio. `completo` = whether the person said it is
+ * their whole portfolio (null = not said).
  * NOTE: this issues several statements and is NOT wrapped in a transaction yet;
  * atomicity (BEGIN/COMMIT around delete + inserts) is a known follow-up.
  */
@@ -91,6 +93,7 @@ export async function savePortfolio(
   exec: QueryExecutor,
   userId: string,
   items: PortfolioItem[],
+  completo: boolean | null = null,
   name = 'default',
 ): Promise<{ portfolioId: string; count: number }> {
   if (!userId?.trim()) throw new Error('userId es obligatorio');
@@ -98,7 +101,7 @@ export async function savePortfolio(
     if (!item.producto?.trim()) throw new Error('producto es obligatorio');
   }
 
-  const up = await exec(UPSERT_PORTFOLIO_SQL, [userId, name]);
+  const up = await exec(UPSERT_PORTFOLIO_SQL, [userId, name, completo]);
   const portfolioId = up.rows[0].id as string;
 
   const previos = await exec(SELECT_UNVERSIONED_SQL, [userId, name, portfolioId]);
@@ -106,7 +109,7 @@ export async function savePortfolio(
     await exec(INSERT_BASELINE_SQL, [userId, name, JSON.stringify(versionInicial(previos.rows as PortfolioItem[]))]);
   }
   const version = JSON.stringify(items.map(sinMontos));
-  await withVersionRetry(() => exec(INSERT_VERSION_SQL, [userId, name, version]));
+  await withVersionRetry(() => exec(INSERT_VERSION_SQL, [userId, name, version, completo]));
 
   await exec('DELETE FROM portfolio_items WHERE portfolio_id = $1', [portfolioId]);
 
@@ -130,16 +133,16 @@ export async function getPortfolio(
   exec: QueryExecutor,
   userId: string,
   name = 'default',
-): Promise<{ portfolioId: string; items: PortfolioItem[] } | null> {
+): Promise<{ portfolioId: string; items: PortfolioItem[]; completo: boolean | null } | null> {
   if (!userId?.trim()) throw new Error('userId es obligatorio');
-  const p = await exec('SELECT id FROM portfolios WHERE user_id = $1 AND name = $2', [userId, name]);
+  const p = await exec('SELECT id, completo FROM portfolios WHERE user_id = $1 AND name = $2', [userId, name]);
   if (p.rows.length === 0) return null;
   const portfolioId = p.rows[0].id as string;
   const { rows } = await exec(
     'SELECT id, producto, ticker_isin, monto, moneda, custodio, metadata FROM portfolio_items WHERE portfolio_id = $1 ORDER BY id',
     [portfolioId],
   );
-  return { portfolioId, items: rows as PortfolioItem[] };
+  return { portfolioId, items: rows as PortfolioItem[], completo: p.rows[0].completo ?? null };
 }
 
 /**

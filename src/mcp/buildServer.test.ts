@@ -125,9 +125,9 @@ describe('buildServer (MCP wiring)', () => {
     expect(Array.isArray(result.content)).toBe(true);
   });
 
-  it('mostrar_dashboard text invites adding more positions or creating the manifesto next', async () => {
+  it('guardar_portafolio text invites adding more positions or creating the manifesto next', async () => {
     const result = await client.callTool({
-      name: 'mostrar_dashboard',
+      name: 'guardar_portafolio',
       arguments: {
         titulo: 'Test',
         posiciones: [{ n: 'NVIDIA', c: 'Renta variable', a: 600, g: 'EEUU', liq: 'Baja' }],
@@ -640,10 +640,10 @@ describe('manifesto tools, prompt and instructions', () => {
     const ins = client.getInstructions();
     expect(typeof ins).toBe('string');
     expect(ins).toContain('manifiesto');
-    expect(ins).toContain('mostrar_dashboard');
+    expect(ins).toContain('guardar_portafolio');
     // ChatGPT asks for the first 512 characters to stand on their own.
     const head = ins!.slice(0, 512);
-    expect(head).toContain('mostrar_dashboard');
+    expect(head).toContain('guardar_portafolio');
     expect(head).toContain('contexto_manifiesto');
     expect(head).toContain('registrar_conversacion');
     expect(head).toMatch(/una sola pregunta/i);
@@ -656,7 +656,7 @@ describe('manifesto tools, prompt and instructions', () => {
     expect(soloLectura.length + escriben.length).toBe(tools.length);
     expect(escriben.sort()).toEqual([
       'guardar_manifiesto',
-      'mostrar_dashboard',
+      'guardar_portafolio',
       'registrar_conversacion',
       'restaurar_manifiesto',
     ]);

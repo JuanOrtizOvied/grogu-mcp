@@ -49,6 +49,11 @@ describe('mapPositionsToItems', () => {
     expect(items[1].custodio).toBeNull();
   });
 
+  it('stores given weights as they are when there are no amounts', () => {
+    const items = mapPositionsToItems([{ n: 'A', a: 60 }, { n: 'B', a: 30 }], { proporciones: true });
+    expect(items.map((i) => (i.metadata as { peso: number }).peso)).toEqual([60, 30]);
+  });
+
   it('weights are 0 when the total is 0 (no division by zero)', () => {
     const items = mapPositionsToItems([{ n: 'X', c: 'RV', a: 0, g: 'EEUU', liq: 'Baja' }] as never);
     expect((items[0].metadata as Record<string, unknown>).peso).toBe(0);

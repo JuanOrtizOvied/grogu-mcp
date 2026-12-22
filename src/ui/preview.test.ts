@@ -33,6 +33,10 @@ describe('panel rendering', () => {
     expect(html).toContain('__SABBI_PROPORCIONES__');
   });
 
+  it('measures a partial portfolio over 100%, not over what was shared', () => {
+    expect(buildMcpAppHtml()).toContain('window.__SABBI_PROPORCIONES__ && SUMA < 100 ? 100 : SUMA');
+  });
+
   it('panel bakes the proportions (%) mode: weights, no-USD amounts, costs "no disponible"', () => {
     const html = buildMcpAppHtml();
     expect(html).toContain('var PROP = !!window.__SABBI_PROPORCIONES__');
