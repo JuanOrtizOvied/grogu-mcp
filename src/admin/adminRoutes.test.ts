@@ -717,8 +717,35 @@ describe('reset portfolio / philosophy', () => {
     const { deps } = fakeDeps({ resetear });
     const res = await ver(deps, 'https://x/admin/investors/u1/resetear/filosofia', 'POST');
     expect(res.status).toBe(303);
-    expect(res.headers.get('Location')).toBe('/admin/investors/u1');
+    expect(res.headers.get('Location')).toBe('/admin/investors/u1?reseteo=filosofia');
     expect(resetear).toHaveBeenCalledWith('u1', 'filosofia');
+  });
+
+  it('reports when nothing was active, and when it failed', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const url = 'https://x/admin/investors/u1/resetear/portafolio';
+    const nada = await ver(fakeDeps({ resetear: async () => false }).deps, url, 'POST');
+    expect(nada.headers.get('Location')).toBe('/admin/investors/u1?reseteo=nada');
+    const falla = await ver(fakeDeps({ resetear: async () => { throw new Error('db'); } }).deps, url, 'POST');
+    expect(falla.headers.get('Location')).toBe('/admin/investors/u1?reseteo=error');
+    err.mockRestore();
+  });
+
+  it.each([
+    ['portafolio', 'El portafolio se desactivó correctamente'],
+    ['filosofia', 'El manifiesto y su conversación se desactivaron correctamente'],
+    ['nada', 'No había nada activo que desactivar'],
+    ['error', 'No se pudo desactivar'],
+  ])('shows the message for %s', async (reseteo, texto) => {
+    const { deps } = fakeDeps({ getInvestor: async () => detalle() });
+    expect(await (await ver(deps, `https://x/admin/investors/u1?reseteo=${reseteo}`)).text()).toContain(texto);
+  });
+
+  it('shows no message on a normal visit or for an unknown value', async () => {
+    const { deps } = fakeDeps({ getInvestor: async () => detalle() });
+    for (const q of ['', '?reseteo=<b>x', '?reseteo=toString']) {
+      expect(await (await ver(deps, `https://x/admin/investors/u1${q}`)).text()).not.toContain('role="status"');
+    }
   });
 
   it('never resets without a session, on GET, or for an unknown part', async () => {

@@ -586,6 +586,32 @@ const RESET: Record<TipoArchivo, { boton: string; confirmar: string; inactivo: s
   },
 };
 
+/** What the admin reads after a reset; the outcome travels in `?reseteo=`. */
+const MENSAJE_RESETEO = new Map<string | null, { clase: 'ok' | 'err'; texto: string }>([
+  [
+    'portafolio',
+    { clase: 'ok', texto: 'El portafolio se desactivó correctamente. No se borró nada: puedes verlo en «Información inactiva».' },
+  ],
+  [
+    'filosofia',
+    {
+      clase: 'ok',
+      texto:
+        'El manifiesto y su conversación se desactivaron correctamente. Las preguntas empezarán de nuevo en un chat nuevo. No se borró nada: puedes verlo en «Información inactiva».',
+    },
+  ],
+  ['nada', { clase: 'err', texto: 'No había nada activo que desactivar. No se cambió nada.' }],
+  ['error', { clase: 'err', texto: 'No se pudo desactivar. No se cambió nada: vuelve a intentarlo.' }],
+]);
+
+/** The script drops the parameter, so reloading later does not repeat an old message. */
+function mensajeReseteo(reseteo: string | null): string {
+  const m = MENSAJE_RESETEO.get(reseteo);
+  if (!m) return '';
+  return `<div class="banner ${m.clase}" role="status">${m.texto}</div>
+<script>history.replaceState(null, '', location.pathname)</script>`;
+}
+
 function resetButton(userId: string, tipo: TipoArchivo): string {
   const { boton, confirmar } = RESET[tipo];
   return `<form method="post" action="/admin/investors/${encodeURIComponent(userId)}/resetear/${tipo}" onsubmit="return confirm('${esc(confirmar)}')" style="margin:.6rem 0">
@@ -615,11 +641,12 @@ function archivoPage(d: ArchivoDetail): string {
 ${contenido}`;
 }
 
-function investorDetailPage(d: InvestorDetail): string {
+function investorDetailPage(d: InvestorDetail, reseteo: string | null): string {
   const i = d.investor;
   const hayFilosofia = !!d.manifesto || d.conversacion.turnos.length > 0 || d.conversacion.temas.length > 0;
   return `<h1>${esc(personName(i))}</h1>
 <p><a href="/admin/investors">← Volver a inversionistas</a></p>
+${mensajeReseteo(reseteo)}
 ${section('Identidad', `<dl>
   <dt>Email</dt><dd>${esc(i.tokenEmail ?? i.email ?? '')}</dd>
   <dt>Empresa</dt><dd>${esc(i.empresa ?? '')}</dd>
@@ -720,8 +747,14 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const tipo = TIPOS_ARCHIVO.find((t) => t === resetMatch[2]);
     if (tipo && deps.resetear) {
       const userId = decodeURIComponent(resetMatch[1]);
-      await deps.resetear(userId, tipo);
-      return redirect(`/admin/investors/${encodeURIComponent(userId)}`);
+      let reseteo: string;
+      try {
+        reseteo = (await deps.resetear(userId, tipo)) ? tipo : 'nada';
+      } catch (e) {
+        console.error('resetear error:', e instanceof Error ? e.message : e);
+        reseteo = 'error';
+      }
+      return redirect(`/admin/investors/${encodeURIComponent(userId)}?reseteo=${reseteo}`);
     }
   }
 
@@ -767,7 +800,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
         404,
       );
     }
-    return page('Inversionista', investorDetailPage(detail));
+    return page('Inversionista', investorDetailPage(detail, searchParams.get('reseteo')));
   }
 
   if (pathname === '/admin/tokens' && method === 'POST') {
