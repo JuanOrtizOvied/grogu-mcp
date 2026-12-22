@@ -99,19 +99,19 @@ const posicionSchema = z.object({
     .positive()
     .optional()
     .describe('Monto en USD millones, solo si la persona lo dio. Nunca se almacena: se guarda su peso. No lo combines con peso_pct.'),
-  g: z.string().min(1).describe('Geografía'),
-  liq: z.enum(['Alta', 'Media', 'Baja']).describe('Liquidez / horizonte'),
+  g: z.string().min(1).describe('Geografía. "Sin dato" si no se sabe.'),
+  liq: z.enum(['Alta', 'Media', 'Baja', 'Sin dato']).describe('Liquidez / horizonte. "Sin dato" si no se sabe: no la supongas.'),
   mk: z.string().nullish().describe('Mercado (solo Renta variable)'),
   t: z.string().nullish().describe('Tema'),
   // Array of exactly 2 numbers [min, max]. NOT z.tuple: tuples emit JSON Schema with
   // array-form `items` ([{...},{...}]), which ChatGPT's Apps SDK validator rejects
   // ("Invalid MCP tool schema"). A single-schema array with length 2 is equivalent and valid.
   ret: z.array(z.number()).length(2).nullish().describe('Rango de retorno anual [min, max]'),
-  ter: z.number().optional().describe('Comisión de gestión (fracción)'),
-  cus: z.number().optional().describe('Custodia anual (fracción)'),
+  ter: z.number().nullish().describe('Comisión de gestión (fracción). Omítela si no la sabes; 0 solo si está confirmado que no cobra.'),
+  cus: z.number().nullish().describe('Custodia anual (fracción). Omítela si no la sabes; 0 solo si está confirmado.'),
   cust: z.string().optional().describe('Custodio'),
   min: z.number().nullish().describe('Monto mínimo (USD)'),
-  lock: z.number().optional().describe('Lock-up en meses'),
+  lock: z.number().nullish().describe('Lock-up en meses. Omítelo si no lo sabes; 0 solo si está confirmado que no tiene.'),
   cod: z.string().optional().describe('Código en base'),
   d: z.string().optional().describe('Descripción'),
   sub: z

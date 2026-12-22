@@ -116,12 +116,12 @@ describe('buildServer (MCP wiring)', () => {
     });
     const sc = result.structuredContent as {
       titulo: string;
-      posiciones: Array<{ n: string; ter: number }>;
+      posiciones: Array<{ n: string; ter: number | null }>;
     };
     expect(sc.titulo).toBe('Test');
     expect(sc.posiciones).toHaveLength(2);
-    // Optional fields are normalized with safe defaults for the panel.
-    expect(sc.posiciones[0].ter).toBe(0);
+    // Optional fields are always present for the panel; a missing fee is null, never 0.
+    expect(sc.posiciones[0].ter).toBeNull();
     expect(Array.isArray(result.content)).toBe(true);
   });
 

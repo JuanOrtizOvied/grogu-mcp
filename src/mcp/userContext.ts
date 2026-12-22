@@ -1,5 +1,5 @@
 import type { PortfolioItem } from '../db/portfolios.js';
-import type { Posicion } from '../domain/portfolio.js';
+import { LIQUIDEZ_VALIDA, type Posicion } from '../domain/portfolio.js';
 import { redactarDescripcion } from '../domain/montos.js';
 import type { PositionClassification } from '../domain/lookThrough.js';
 import type {
@@ -98,8 +98,6 @@ export function mergeClasificacion(
   }));
 }
 
-const LIQ_VALUES = new Set(['Alta', 'Media', 'Baja']);
-
 /**
  * Rebuild dashboard positions from saved portfolio items. The position (minus
  * its amount) is stored in each item's `metadata`, with the relative weight in
@@ -120,7 +118,7 @@ export function itemsToPosiciones(items: PortfolioItem[]): Posicion[] {
       typeof m.c === 'string' &&
       typeof m.g === 'string' &&
       typeof m.liq === 'string' &&
-      LIQ_VALUES.has(m.liq) &&
+      LIQUIDEZ_VALIDA.has(m.liq) &&
       typeof m.peso === 'number' &&
       m.peso > 0
     ) {

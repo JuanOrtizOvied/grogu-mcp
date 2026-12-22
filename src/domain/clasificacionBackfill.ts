@@ -1,4 +1,4 @@
-import type { Posicion } from './portfolio.js';
+import { LIQUIDEZ_VALIDA, type Posicion } from './portfolio.js';
 import { classifyPositionsToTemplate, type LeafClassifier } from './lookThrough.js';
 
 /**
@@ -28,8 +28,6 @@ export interface BackfillStats {
   sinResolver: number;
 }
 
-const LIQ_VALUES = new Set(['Alta', 'Media', 'Baja']);
-
 /**
  * True for metadata the LIVE app treats as a real position: same contract as
  * itemsToPosiciones (n/c/g/liq present and a positive `peso`). Legacy rows that only
@@ -44,7 +42,7 @@ export function isLivePosition(m: Record<string, unknown> | null | undefined): m
     typeof m.c === 'string' &&
     typeof m.g === 'string' &&
     typeof m.liq === 'string' &&
-    LIQ_VALUES.has(m.liq) &&
+    LIQUIDEZ_VALIDA.has(m.liq) &&
     typeof m.peso === 'number' &&
     m.peso > 0
   );

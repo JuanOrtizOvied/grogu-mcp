@@ -5,7 +5,7 @@
 
 import { isValidLeafId } from './taxonomy.js';
 
-export type Liquidez = 'Alta' | 'Media' | 'Baja';
+export type Liquidez = 'Alta' | 'Media' | 'Baja' | 'Sin dato';
 
 /** A single portfolio position as the panel consumes it. */
 export interface Posicion {
@@ -29,16 +29,16 @@ export interface Posicion {
    * Typed as number[] (not a 2-tuple) so the tool input schema stays a plain array
    * — ChatGPT's Apps SDK rejects tuple-form `items`. Length 2 is enforced at runtime below. */
   ret?: number[] | null;
-  /** Management fee (fraction, e.g. 0.0059). */
-  ter?: number;
-  /** Custody fee per year (fraction). */
-  cus?: number;
+  /** Management fee (fraction, e.g. 0.0059). Missing/null = unknown, which is not 0. */
+  ter?: number | null;
+  /** Custody fee per year (fraction). Missing/null = unknown. */
+  cus?: number | null;
   /** Custodian name. */
   cust?: string;
   /** Minimum ticket (USD), or null. */
   min?: number | null;
-  /** Lock-up in months. */
-  lock?: number;
+  /** Lock-up in months. Missing/null = unknown; 0 = confirmed none. */
+  lock?: number | null;
   /** Internal product code. */
   cod?: string;
   /** Description. */
@@ -98,7 +98,7 @@ export function resolverPonderacion(entradas: PosicionEntrada[]): { posiciones: 
   };
 }
 
-/** A position with every optional field resolved to a concrete value. */
+/** A position with every optional field present; unknown figures stay null. */
 export type PosicionNormalizada = Required<
   Omit<Posicion, 'sub' | 'asset_class' | 'underlying' | 'clasificacionTemplate' | 'sinClasificar'>
 > & {
@@ -119,7 +119,10 @@ export interface PortfolioView {
   posiciones: PosicionNormalizada[];
 }
 
-const LIQUIDEZ_VALIDA: ReadonlySet<string> = new Set<Liquidez>(['Alta', 'Media', 'Baja']);
+export const LIQUIDEZ_VALIDA: ReadonlySet<string> = new Set<Liquidez>(['Alta', 'Media', 'Baja', 'Sin dato']);
+
+/** Unknown stays null: a 0 would be read as "no fee" or "no lock-up". */
+const numeroONull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -135,7 +138,7 @@ function normalizar(p: Posicion, i: number): PosicionNormalizada {
     throw new Error(`${donde}.a (monto) debe ser un número mayor a 0`);
   }
   if (!LIQUIDEZ_VALIDA.has(p.liq)) {
-    throw new Error(`${donde}.liq debe ser "Alta", "Media" o "Baja"`);
+    throw new Error(`${donde}.liq debe ser "Alta", "Media", "Baja" o "Sin dato"`);
   }
   if (p.ret != null && (!Array.isArray(p.ret) || p.ret.length !== 2)) {
     throw new Error(`${donde}.ret debe ser [min, max] o null`);
@@ -153,11 +156,11 @@ function normalizar(p: Posicion, i: number): PosicionNormalizada {
     mk: p.mk ?? null,
     t: p.t ?? null,
     ret: p.ret ?? null,
-    ter: typeof p.ter === 'number' && Number.isFinite(p.ter) ? p.ter : 0,
-    cus: typeof p.cus === 'number' && Number.isFinite(p.cus) ? p.cus : 0,
+    ter: numeroONull(p.ter),
+    cus: numeroONull(p.cus),
     cust: p.cust ?? '',
     min: p.min ?? null,
-    lock: typeof p.lock === 'number' && Number.isFinite(p.lock) ? p.lock : 0,
+    lock: numeroONull(p.lock),
     cod: p.cod ?? '',
     d: p.d ?? '',
     sub: p.sub ?? null,

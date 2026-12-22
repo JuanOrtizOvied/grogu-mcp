@@ -92,6 +92,10 @@ describe('itemsToPosiciones', () => {
     expect(itemsToPosiciones(items as never)[0].d).toBe('Monto invertido [monto]');
   });
 
+  it('reloads a position whose liquidity is unknown', () => {
+    expect(itemsToPosiciones([{ producto: 'A', metadata: { ...stored, liq: 'Sin dato' } }] as never)).toHaveLength(1);
+  });
+
   it('rejects an invalid liquidity value', () => {
     const bad = { n: 'X', c: 'RV', g: 'EEUU', liq: 'Altísima', peso: 100 };
     expect(itemsToPosiciones([{ producto: 'X', metadata: bad }] as never)).toEqual([]);

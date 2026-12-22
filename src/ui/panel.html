@@ -566,7 +566,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       <div class="s-card kpi"><span class="s-stat__l">Patrimonio total</span><span class="s-stat__v s-num" id="k-total"></span><span class="note">USD</span></div>
       <div class="s-card kpi"><span class="s-stat__l">Horizonte de inversión</span><span class="s-stat__v s-num" id="k-liq"></span><span class="note" id="k-liq-n"></span><button class="s-btn s-btn--secondary s-btn--sm info-btn" id="hz-info" type="button" aria-haspopup="dialog" style="align-self: flex-start; margin-top: 6px"><span class="info-badge">i</span>Cómo se calculó</button></div>
       <div class="s-card kpi"><span class="s-stat__l">Retorno esperado</span><span class="s-stat__v s-num" id="k-ret"></span><span class="note">Ponderado, solo activos con rango</span></div>
-      <div class="s-card s-card--forest kpi"><span class="s-stat__l" style="color: var(--text-on-dark-muted)">Costo anual total</span><span class="s-stat__v s-num" id="k-cost" style="color: var(--sabbi-lime)"></span><span class="note" style="color: var(--text-on-dark-muted)">Gestión y custodia, % del patrimonio</span></div>
+      <div class="s-card s-card--forest kpi"><span class="s-stat__l" style="color: var(--text-on-dark-muted)">Costo anual total</span><span class="s-stat__v s-num" id="k-cost" style="color: var(--sabbi-lime)"></span><span class="note" id="k-cost-n" style="color: var(--text-on-dark-muted)"></span><span class="note" style="color: var(--text-on-dark-muted)">Gestión y custodia, % del patrimonio</span></div>
     </div>
 
     <div class="grid2">
@@ -887,7 +887,8 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   var MARKETS = ["Developed Markets", "Emerging Markets", "Commodities"];
   var MK_OF = { "Renta variable": ["Developed Markets", "Emerging Markets", "Otros"], "Renta fija": ["Developed Markets", "Emerging Markets"] };
   var LIQ = ["Alta", "Media", "Baja"];
-  var LIQ_LABEL = { Alta: "Corto plazo", Media: "Mediano plazo", Baja: "Largo plazo" };
+  var LIQ_LABEL = { Alta: "Corto plazo", Media: "Mediano plazo", Baja: "Largo plazo", "Sin dato": "Sin dato" };
+  if (POS.some(function (p) { return p.liq === "Sin dato"; })) LIQ.push("Sin dato");
   var GEO = ["Perú", "EEUU", "Latam Ex Perú", "Emergentes", "Global"];
   // Benchmark Sabbiduría Colectiva: composición ilustrativa de borrador (no es un índice real)
   var BENCH_CLASE = { "Renta variable": 0.45, "Renta fija": 0.25, "Efectivo": 0.02, "Club deals": 0.05, "Fondos alternativos": 0.15, "Inversiones directas": 0.05, "Real Estate Directo": 0.03 };
@@ -919,8 +920,15 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     return con.reduce(function (s, p) { return s + p.a * (p.ret[0] + p.ret[1]) / 2; }, 0) / sumA(con);
   }
   function retTextOf(list) { var r = retOf(list); return r === null ? "Precio de mercado" : fp(r, 2); }
-  function costTer(p) { return p.a * p.ter * 1e6; }       // USD al año (completo)
-  function costCus(p) { return p.a * p.cus * 1e6; }       // USD al año (completo)
+  // Dato faltante (null) no es 0: los totales suman solo lo conocido y se avisa cuántas posiciones no lo tienen.
+  function costTer(p) { return p.a * (p.ter || 0) * 1e6; }       // USD al año (completo)
+  function costCus(p) { return p.a * (p.cus || 0) * 1e6; }       // USD al año (completo)
+  function conCosto(p) { return p.ter != null && p.cus != null; }
+  function pctDato(v) { return v == null ? "Sin dato" : fp(v, 2); }
+  function sinCostoTxt(list) {
+    var n = list.filter(function (p) { return !conCosto(p); }).length;
+    return n ? n + (n === 1 ? " posición" : " posiciones") + " sin dato de costos" : "";
+  }
   function costTot(p) { return costTer(p) + costCus(p); }
   function groupList(g) { return POS.filter(function (p) { return groupOf(p.c) === g; }); }
   function keyOf(p) { return groupOf(p.c) + "|" + (p.mk || "") + "|" + (p.t || ""); }
@@ -1054,6 +1062,13 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   function money(x) { return PROP ? fma(x) : ("USD " + fma(x)); }
   // A cost in USD, or "no disponible" when amounts are not stored (reload).
   function costTxt(v) { return PROP ? NA : fm(v, 2); }
+  // Suma de un costo sobre las posiciones que tienen el dato ("ter" y/o "cus").
+  function costSumTxt(list, campos) {
+    var con = list.filter(function (p) { return campos.some(function (k) { return p[k] != null; }); });
+    if (!con.length) return PROP ? NA : "Sin dato";
+    return costTxt(con.reduce(function (s, p) { return s + campos.reduce(function (t, k) { return t + (k === "ter" ? costTer(p) : costCus(p)); }, 0); }, 0));
+  }
+  function costPosTxt(p) { return PROP ? NA : (conCosto(p) ? costTxt(costTot(p)) : "Sin dato"); }
   // Normalizar retornos que llegan como porcentaje (12) en vez de fracción (0.12).
   POS.forEach(function (p) { if (p.ret) p.ret = p.ret.map(function (r) { return Math.abs(r) >= 1 ? r / 100 : r; }); });
   document.querySelectorAll("th").forEach(function (el) { el.textContent = el.textContent.replace("(USD M)", PROP ? "(%)" : "(USD)"); });
@@ -1091,20 +1106,26 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   document.getElementById("k-total").textContent = fma(SUMA);
   var HZ_YEARS = { Alta: 0.5, Media: 2, Baja: 5 };
   var HZ_LABEL = { Alta: "Corto plazo", Media: "Mediano plazo", Baja: "Largo plazo" };
-  var hzProm = POS.reduce(function (s, p) { return s + p.a * HZ_YEARS[p.liq]; }, 0) / TOTAL;
+  var conHz = POS.filter(function (p) { return HZ_YEARS[p.liq] !== undefined; });
+  var hzProm = conHz.length ? conHz.reduce(function (s, p) { return s + p.a * HZ_YEARS[p.liq]; }, 0) / sumA(conHz) : 0;
   var hzTramo = Object.keys(HZ_YEARS).reduce(function (best, k) { return Math.abs(HZ_YEARS[k] - hzProm) < Math.abs(HZ_YEARS[best] - hzProm) ? k : best; });
   var hzTxt = hzProm.toLocaleString("es-PE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  document.getElementById("k-liq").textContent = HZ_LABEL[hzTramo];
+  document.getElementById("k-liq").textContent = conHz.length ? HZ_LABEL[hzTramo] : "Sin dato";
   document.getElementById("k-liq-n").textContent = "";
-  document.getElementById("hz-text").textContent = "Ponderado por monto. Corto 0.5, mediano 2 y largo 5 años (supuesto). Cada posición aporta su monto multiplicado por su horizonte en años, y la suma se divide entre el total del portafolio. El promedio de " + hzTxt + " años está más cerca de " + HZ_YEARS[hzTramo] + " años, por eso el horizonte es " + HZ_LABEL[hzTramo].toLowerCase() + ".";
+  document.getElementById("hz-text").textContent = !conHz.length ? "Ninguna posición tiene dato de liquidez." : "Ponderado por monto. Corto 0.5, mediano 2 y largo 5 años (supuesto). Cada posición aporta su monto multiplicado por su horizonte en años, y la suma se divide entre el total con dato de liquidez. El promedio de " + hzTxt + " años está más cerca de " + HZ_YEARS[hzTramo] + " años, por eso el horizonte es " + HZ_LABEL[hzTramo].toLowerCase() + ".";
   document.getElementById("k-ret").textContent = fp(retW, 2);
-  document.getElementById("k-cost").textContent = fp(costAll / 1e6 / TOTAL, 2);
+  var conC = POS.filter(conCosto);
+  var costPct = conC.length ? conC.reduce(function (s, p) { return s + costTot(p); }, 0) / 1e6 / sumA(conC) : null;
+  document.getElementById("k-cost").textContent = pctDato(costPct);
+  document.getElementById("k-cost-n").textContent = sinCostoTxt(POS);
 
   var topClase = CLASES.slice().sort(function (a, b) { return (clase[b] || 0) - (clase[a] || 0); })[0];
   document.getElementById("insight").textContent =
     "La clase más grande es " + topClase + ", con " + fp(clase[topClase] / TOTAL) + " del portafolio. " +
     "El corto plazo cubre " + fp((liqSum.Alta || 0) / TOTAL) + " del patrimonio, lo que da margen para responder a llamadas de capital sin vender club deals. " +
-    PROP ? "Costo anual total: no disponible (los montos no se almacenan)." : ("El costo anual total es de USD " + fm(costAll, 2) + ", equivalente a " + fp(costAll / 1e6 / TOTAL, 2) + " del patrimonio.");
+    (PROP ? "Costo anual total en USD: no disponible (los montos no se almacenan)." :
+      costPct === null ? "No hay datos de costos." :
+      ("El costo anual conocido es de USD " + fm(costAll, 2) + ". En las posiciones con dato completo equivale a " + fp(costPct, 2) + " al año."));
 
   function renderGlobal() {
     var claseDs = [ds(0, "Portafolio", CLASES.map(function (c) { return (clase[c] || 0) / TOTAL; }))];
@@ -1260,11 +1281,10 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     CUSTS.forEach(function (c) {
       var mem = POS.filter(function (p) { return p.cust === c; });
       var amt = sumA(mem);
-      var cc = mem.reduce(function (s, p) { return s + costCus(p); }, 0);
       maxShare = Math.max(maxShare, amt / TOTAL);
       var tr = document.createElement("tr"); tr.className = "theme-row"; tr.tabIndex = 0;
       tr.setAttribute("aria-selected", String(c === selCust));
-      cell(tr, c); cell(tr, fma(amt), true); cell(tr, fp(amt / TOTAL), true); cell(tr, String(mem.length), true); cell(tr, costTxt(cc), true);
+      cell(tr, c); cell(tr, fma(amt), true); cell(tr, fp(amt / TOTAL), true); cell(tr, String(mem.length), true); cell(tr, costSumTxt(mem, ["cus"]), true);
       var pick = function () { selCust = c; renderCustodios(); pushHist(); };
       tr.addEventListener("click", pick);
       tr.addEventListener("keydown", function (e) { if (e.key === "Enter") pick(); });
@@ -1280,38 +1300,34 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     var mem = POS.filter(function (p) { return p.cust === selCust; });
     var amt = sumA(mem);
     var info = CUST_INFO[selCust] || { tipo: "", motivo: "" };
-    var cc = mem.reduce(function (s, p) { return s + costCus(p); }, 0);
-    var ct = mem.reduce(function (s, p) { return s + costTer(p); }, 0);
     document.getElementById("cust-title").textContent = selCust;
     document.getElementById("cust-tipo").textContent = info.tipo;
     document.getElementById("cust-motivo").textContent = info.motivo;
     setKpis("cust-kpis", [
       [PROP ? "Ponderación" : "Monto (USD)", fma(amt)],
       ["% de la cartera", fp(amt / TOTAL)],
-      ["Custodia anual (USD)", costTxt(cc)],
-      ["Comisión de gestión (USD)", costTxt(ct)]
+      ["Custodia anual (USD)", costSumTxt(mem, ["cus"])],
+      ["Comisión de gestión (USD)", costSumTxt(mem, ["ter"])]
     ]);
     var byC = {}; mem.forEach(function (p) { byC[p.c] = (byC[p.c] || 0) + p.a; });
     var labs = CLASES.filter(function (c) { return byC[c]; });
     draw("c-cust-clase", "doughnut", labs, [donutDs("Peso", labs.map(function (c) { return byC[c] / amt; }))], fmtPct);
     var list = document.getElementById("cust-list"); list.innerHTML = "";
     mem.slice().sort(function (a, b) { return b.a - a.a; }).forEach(function (p) {
-      list.appendChild(meterRow(p.n, p.c + " · USD " + fma(p.a), fp(p.a / amt), p.a / amt, function () { openDrawer(p.id); }));
+      list.appendChild(meterRow(p.n, p.c + " · " + money(p.a), fp(p.a / amt), p.a / amt, function () { openDrawer(p.id); }));
     });
   }
 
   // ---------- Vista comisiones ----------
   function renderComisiones() {
-    var ter = POS.reduce(function (s, p) { return s + costTer(p); }, 0);
-    var cus = POS.reduce(function (s, p) { return s + costCus(p); }, 0);
-    var tot = ter + cus;
-    document.getElementById("cm-ter").textContent = costTxt(ter);
-    document.getElementById("cm-cus").textContent = costTxt(cus);
-    document.getElementById("cm-tot").textContent = costTxt(tot);
-    document.getElementById("cm-tot-pct").textContent = PROP ? "" : (fp(tot / 1e6 / TOTAL, 2) + " del patrimonio");
+    document.getElementById("cm-ter").textContent = costSumTxt(POS, ["ter"]);
+    document.getElementById("cm-cus").textContent = costSumTxt(POS, ["cus"]);
+    document.getElementById("cm-tot").textContent = costSumTxt(POS, ["ter", "cus"]);
+    document.getElementById("cm-tot-pct").textContent = [costPct === null || PROP ? "" : fp(costPct, 2) + " de lo invertido con dato", sinCostoTxt(POS)].filter(Boolean).join(" · ");
     var topP = POS.slice().sort(function (a, b) { return costTot(b) - costTot(a); })[0];
-    document.getElementById("cm-top-v").textContent = PROP ? NA : fm(costTot(topP), 2);
-    document.getElementById("cm-top-n").textContent = topP.n;
+    var hayTop = costTot(topP) > 0;
+    document.getElementById("cm-top-v").textContent = PROP ? NA : (hayTop || conCosto(topP) ? fm(costTot(topP), 2) : "Sin dato");
+    document.getElementById("cm-top-n").textContent = hayTop ? topP.n : "";
 
     var tb = document.getElementById("cm-body"); tb.innerHTML = "";
     // Costs depend on the absolute amount. In proportions mode (reload) they are not
@@ -1324,9 +1340,9 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       var top = POS.slice().sort(function (a, b) { return costTot(b) - costTot(a); }).slice(0, 10);
       draw("c-com-top", "bar", top.map(function (p) { return p.n; }), [ds(0, "Costo anual (USD)", top.map(function (p) { return costTot(p); }))], fmtMM, true);
     }
-    var filas = PROP ? POS.slice() : POS.filter(function (p) { return costTot(p) > 0; }).sort(function (a, b) { return costTot(b) - costTot(a); });
+    var filas = PROP ? POS.slice() : POS.filter(function (p) { return costTot(p) > 0 || !conCosto(p); }).sort(function (a, b) { return costTot(b) - costTot(a); });
     filas.forEach(function (p) {
-      tb.appendChild(prodRow(p, [[p.n], [groupOf(p.c)], [p.cust], [fma(p.a), true], [fp(p.ter, 2), true], [fp(p.cus, 2), true], [costTxt(costTot(p)), true]]));
+      tb.appendChild(prodRow(p, [[p.n], [groupOf(p.c)], [p.cust], [fma(p.a), true], [pctDato(p.ter), true], [pctDato(p.cus), true], [costPosTxt(p), true]]));
     });
   }
 
@@ -1361,11 +1377,11 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     document.getElementById("d-pct").textContent = fp(p.a / TOTAL) + " del portafolio";
     setKpis("d-metrics", [
       ["Retorno esperado", retText(p)],
-      ["Comisión de gestión", fp(p.ter, 2)],
-      ["Custodia anual", fp(p.cus, 2)],
-      ["Costo anual (USD)", costTxt(costTot(p))],
+      ["Comisión de gestión", pctDato(p.ter)],
+      ["Custodia anual", pctDato(p.cus)],
+      ["Costo anual (USD)", costPosTxt(p)],
       ["Monto mínimo", p.min ? "USD " + fm(p.min, 2) : "No aplica"],
-      ["Lock-up", p.lock ? p.lock + " meses" : "Sin lock-up"],
+      ["Lock-up", p.lock == null ? "Sin dato" : p.lock ? p.lock + " meses" : "Sin lock-up"],
       ["Custodio", p.cust],
       ["Código en base", p.cod || "Sin código"]
     ]);

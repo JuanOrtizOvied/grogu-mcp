@@ -33,9 +33,10 @@ describe('buildPortfolioView', () => {
     const view = buildPortfolioView({ posiciones: [pos()] });
     expect(view.titulo).toBe('Portafolio');
     const p = view.posiciones[0];
-    expect(p.ter).toBe(0);
-    expect(p.cus).toBe(0);
-    expect(p.lock).toBe(0);
+    // Missing is not zero: 0 would read as "no fee" or "no lock-up".
+    expect(p.ter).toBeNull();
+    expect(p.cus).toBeNull();
+    expect(p.lock).toBeNull();
     expect(p.cod).toBe('');
     expect(p.mk).toBeNull();
     expect(p.t).toBeNull();
@@ -53,6 +54,11 @@ describe('buildPortfolioView', () => {
     expect(p.cust).toBe('Core Capital');
     expect(p.lock).toBe(24);
     expect(p.t).toBe('IG');
+  });
+
+  it('keeps a confirmed zero and accepts an unknown liquidity', () => {
+    const p = buildPortfolioView({ posiciones: [pos({ ter: 0, cus: null, lock: 0, liq: 'Sin dato' })] }).posiciones[0];
+    expect([p.ter, p.cus, p.lock, p.liq]).toEqual([0, null, 0, 'Sin dato']);
   });
 
   it('throws on an empty portfolio', () => {
