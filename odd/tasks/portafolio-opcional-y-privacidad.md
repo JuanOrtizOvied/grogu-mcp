@@ -59,10 +59,10 @@ names, renaming `buscar_producto`, Excel link, admin deletion. Also the internal
 - Client-visible text: neutral "tú", nothing about internal evaluation.
 
 ## Tasks
-- [ ] P1 — Amounts in descriptions
-- [ ] P2 + P3 — Save/show split and weights
-- [ ] P4 — Missing data
-- [ ] P5 — Optional portfolio in the conversation
+- [x] P1 — Amounts in descriptions (a79a098; RED 11 -> 449 tests + tsc OK)
+- [x] P2 + P3 — Save/show split and weights (65969ad; RED 20 -> 464 tests + tsc OK; the `completo` columns landed here)
+- [x] P4 — Missing data (fe24441; RED 9 -> 474 tests + tsc OK; the panel script now runs inside the tests)
+- [x] P5 — Optional portfolio in the conversation (5f9cb8c; 487 tests + tsc OK; 9 of the 13 new tests observed RED, the other 4 were written together with the code)
 
 Route: one delegated writer (2+ non-trivial files). Forecast: over 400 lines. Delivery: ask-on-risk.
 
@@ -75,3 +75,11 @@ Route: one delegated writer (2+ non-trivial files). Forecast: over 400 lines. De
 ## Progress log
 - 2026-12-22: branch from `main` (474b59b), baseline 441 tests. Local evidence of the leak: 18 items and 11 log rows
   whose description mentions an invested amount.
+- 2026-12-22: P1–P5 done. 487 tests + tsc main/worker green; `npm run build` leaves no asset changes. Local Postgres:
+  schema applied twice; end-to-end check through the real tools in a rolled-back transaction, 15/15 OK, nothing left behind.
+  `purge:montos` dry run (local): 157 items, 0 versions, 22 log rows hold an amount. NOT applied.
+- Deviations: the weight input is `peso_pct`, not `peso`, so what `mi_portafolio` returns can be sent back; the `completo`
+  columns landed with P2; the baseline also uses the legacy `monto` column; fixed on the way: the panel summary always
+  said "no disponible" (operator precedence) and the custody list printed "USD" before a percentage.
+- Known limits: the Excel still normalizes to 100%, so a partial 60/30 appears as 66.7/33.3; zeros stored earlier stay
+  as 0; the panel was exercised by script tests, not looked at in a browser or a real client.
