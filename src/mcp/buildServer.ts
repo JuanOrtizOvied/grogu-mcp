@@ -10,7 +10,7 @@ import { buildPortfolioView, resolverPonderacion } from '../domain/portfolio.js'
 import { buildMcpAppHtml, dashboardVersion } from '../ui/panel.js';
 import { buildManifiestoAppHtml, manifiestoVersion } from '../ui/manifiesto.js';
 import { buildCanonAppHtml, canonVersion } from '../ui/canon.js';
-import { generarExcelBase64 } from '../excel/generate.js';
+import { generarExcelDesdeAsignacion } from '../excel/generate.js';
 import {
   buscarProducto,
   type BuscarOpts,
@@ -20,7 +20,7 @@ import {
 import { poolExecutor } from '../db/pool.js';
 import { getSeriesReturnByName, type SeriesReturn } from '../db/seriesReturns.js';
 import { getLeafByName, CROSSWALK } from '../db/classifyProduct.js';
-import { classifyPositionsToTemplate, type PositionClassification } from '../domain/lookThrough.js';
+import { asignacionDesdeClasificacion, classifyPositionsToTemplate, type PositionClassification } from '../domain/lookThrough.js';
 import { composeLeafClassifier, makeLlmLeafClassifier } from '../domain/leafClassifier.js';
 import { formatBreakdown } from '../domain/breakdown.js';
 import { consultarCanon, type CanonOpts, type CanonSearchResult } from '../db/canonSearch.js';
@@ -319,13 +319,17 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       }),
     );
     const view = buildPortfolioView({ posiciones, titulo, proporciones });
+    // The panel sends its positions back for the Excel: keep the breakdown that splits a mixed product.
+    const paraPanel = view.posiciones.map((v, i) =>
+      posiciones[i].underlying ? { ...v, underlying: posiciones[i].underlying } : v,
+    );
     const cp = view.clasePrincipal;
     // In weights mode `a` is a %, never an amount: no absolute USD figure may be reported.
     const resumen =
       `"${view.titulo}": ${view.cantidad} posiciones` +
       (proporciones ? ', en pesos (%). No menciones montos: no están disponibles. ' : `, total USD ${view.total} M. `) +
       `Clase principal: ${cp.clase} (${cp.porcentaje}%).`;
-    return { resumen, structuredContent: { titulo: view.titulo, posiciones: view.posiciones, proporciones } };
+    return { resumen, structuredContent: { titulo: view.titulo, posiciones: paraPanel, proporciones } };
   };
 
   // `ui.resourceUri` is the MCP Apps standard (Claude). `openai/outputTemplate`
@@ -485,8 +489,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       title: 'Descargar Excel del portafolio',
       description:
         'Genera un archivo Excel idéntico a la plantilla oficial de Sabbi con la columna Actual% llena desde las posiciones. ' +
-        'Requiere que cada posición tenga su "sub" (subcategoría de la taxonomía). Devuelve el .xlsx en base64 para descargar. ' +
-        'Las posiciones que no están en el catálogo (clasificadas desde la web) también deben llevar un "sub" válido de la taxonomía Sabbi (usá consultar_taxonomia).',
+        'Clasifica cada producto por su subyacente, su "sub" (consultar_taxonomia) o su nombre, y avisa cuáles no pudo clasificar. ' +
+        'Devuelve el .xlsx en base64 para descargar.',
       inputSchema: {
         posiciones: z.array(posicionSchema).min(1),
         titulo: z.string().optional(),
@@ -496,14 +500,20 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       await recordToolCall(persistence, extra, 'descargar_excel', input);
       try {
         const { posiciones, proporciones } = resolverPonderacion(input.posiciones);
-        const base64 = await generarExcelBase64(posiciones, { proporciones });
+        // Same homologation as the admin download: underlying, then subcategory, then name.
+        const { rows, unresolved } = asignacionDesdeClasificacion(await classifyPositions(posiciones), { proporciones });
+        if (rows.length === 0) {
+          const text = `Ningún producto se pudo clasificar en la plantilla Sabbi (${unresolved.join(', ')}). Pide más detalle de cada uno o indica su "sub" con consultar_taxonomia.`;
+          return { content: [{ type: 'text' as const, text }], isError: true };
+        }
+        const base64 = (await generarExcelDesdeAsignacion(rows)).toString('base64');
         const filename = 'portafolio-sabbi.xlsx';
         return {
           content: [
-            { type: 'text' as const, text: `Excel generado (${input.posiciones.length} posiciones): ${filename}` },
+            { type: 'text' as const, text: `Excel generado (${input.posiciones.length} posiciones): ${filename}.${unresolved.length ? ` Sin clasificar: ${unresolved.join(', ')}; su peso no aparece en ninguna fila.` : ''}` },
             { type: 'resource' as const, resource: { uri: `file:///${filename}`, mimeType: XLSX_MIME, blob: base64 } },
           ],
-          structuredContent: { filename, mimeType: XLSX_MIME, base64 },
+          structuredContent: { filename, mimeType: XLSX_MIME, base64, sin_clasificar: unresolved },
         };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

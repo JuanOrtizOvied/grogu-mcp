@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import vm from 'node:vm';
 import XlsxPopulate from 'xlsx-populate';
+import { classifyPositionsToTemplate } from '../domain/lookThrough.js';
+import { CROSSWALK } from '../db/classifyProduct.js';
+import { leafById } from '../domain/taxonomy.js';
 import { EXCEL_ARGS_JS } from '../ui/panel.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -25,12 +28,12 @@ function deps(over: Partial<PersistenceDeps> = {}): PersistenceDeps {
   };
 }
 
-async function connect(persistence: PersistenceDeps, autenticado = true) {
+async function connect(persistence: PersistenceDeps, autenticado = true, getLeaf: (n: string) => Promise<string | null> = async () => null) {
   const server = buildServer({
     persistence,
     getSeriesReturn: async () => null,
-    getLeaf: async () => null,
-    classifyPositions: async () => [],
+    getLeaf,
+    classifyPositions: (pos) => classifyPositionsToTemplate(pos, ({ nombre }) => getLeaf(nombre), CROSSWALK),
   });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   if (autenticado) {
@@ -158,5 +161,37 @@ describe('panel to Excel', () => {
     expect(r.isError).toBeFalsy();
     const libro = await XlsxPopulate.fromDataAsync(Buffer.from(datos(r).base64, 'base64'));
     expect([17, 59].map((fila) => libro.sheet('Sheet1').cell(`D${fila}`).value())).toEqual([0.6, 0.3]);
+  });
+
+  const filas = async (r: unknown, ...ds: number[]) => {
+    const libro = await XlsxPopulate.fromDataAsync(Buffer.from(datos(r).base64, 'base64'));
+    return ds.map((d) => libro.sheet('Sheet1').cell(`D${d}`).value());
+  };
+
+  it('classifies products without subcategory and names the ones it could not place', async () => {
+    const c = await connect(deps(), true, async (n) => (n === 'Fondos' ? 'pub-rv-us-large' : null));
+    const r = await c.callTool({ name: 'descargar_excel', arguments: { posiciones: PESOS } });
+    expect(r.isError).toBeFalsy();
+    expect(await filas(r, 59)).toEqual([0.3]);
+    expect(texto(r)).toMatch(/sin clasificar: Inmuebles/i);
+    expect(datos(r).sin_clasificar).toEqual(['Inmuebles']);
+  });
+
+  it('says it plainly when nothing could be classified', async () => {
+    const r = await (await connect(deps())).callTool({ name: 'descargar_excel', arguments: { posiciones: PESOS } });
+    expect(r.isError).toBe(true);
+    expect(texto(r)).toMatch(/ningún producto se pudo clasificar/i);
+    expect(texto(r)).not.toMatch(/posiciones\[|\.sub/);
+  });
+
+  it('splits a mixed product by its underlying, also from the panel', async () => {
+    const [slugA, slugB] = Object.keys(CROSSWALK).filter((k, i, all) => all.findIndex((x) => CROSSWALK[x] === CROSSWALK[k]) === i);
+    const mixto = [{ ...PESOS[0], peso_pct: 100, underlying: [{ slugs: [slugA], percentage: 70 }, { slugs: [slugB], percentage: 30 }] }];
+    const c = await connect(deps());
+    const panel = datos(await c.callTool({ name: 'guardar_portafolio', arguments: { posiciones: mixto } }));
+    const args = vm.runInNewContext(`${EXCEL_ARGS_JS}; JSON.stringify(sabbiExcelArgs(${JSON.stringify(panel.posiciones)}, true))`);
+    const r = await c.callTool({ name: 'descargar_excel', arguments: JSON.parse(args) });
+    const [a, b] = await filas(r, leafById(CROSSWALK[slugA])!.dRow, leafById(CROSSWALK[slugB])!.dRow);
+    expect([a, b].map((x) => Math.round(Number(x) * 100))).toEqual([70, 30]);
   });
 });

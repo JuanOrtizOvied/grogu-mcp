@@ -112,3 +112,8 @@ Route: one delegated writer (2+ non-trivial files). Forecast: over 400 lines. De
   accept `peso_pct` from the panel?) is answered by a new end-to-end test: 60/30 reaches the template as 60% and 30%.
 - Open: the Excel button fails with a technical message when a position has no Sabbi subcategory, which is likely for broad
   blocks ("Inmuebles 60%"). Pending decisions: base-100 series, merge, purge of stored amounts.
+- 2026-12-22: user approved hiding the simulated series on real portfolios. Also hidden: annualized return and volatility per
+  group, computed from the same simulation. They remain in the built-in demo.
+- The Excel tool now uses the same homologation as the admin (underlying, subcategory, name) and names what it could not
+  classify; it no longer fails for a product without subcategory. The panel keeps `underlying` so mixed products are split.
+  A product with both `sub` and `underlying` is now split by underlying instead of going whole to `sub`.

@@ -200,18 +200,13 @@ export async function classifyPositionsToTemplate(
 
 /**
  * Aggregate the per-product classification into template rows (dRow -> fraction of
- * the whole portfolio). Fractions are over the grand total of all position weights;
- * unresolved slugs/names are deduped in first-seen order. Built on
- * {@link classifyPositionsToTemplate} so both views share one source of truth.
+ * the whole portfolio, see baseDeAsignacion). Unresolved slugs/names are deduped in
+ * first-seen order.
  */
-export async function lookThroughAllocation(
-  posiciones: Posicion[],
-  classify: LeafClassifier,
-  crosswalk: Record<string, string>,
-  opts: { preferStored?: boolean; proporciones?: boolean } = {},
-): Promise<LookThroughResult> {
-  const perPos = await classifyPositionsToTemplate(posiciones, classify, crosswalk, opts);
-
+export function asignacionDesdeClasificacion(
+  perPos: PositionClassification[],
+  opts: { proporciones?: boolean } = {},
+): LookThroughResult {
   const byRow = new Map<number, number>();
   const unresolved: string[] = [];
   const seen = new Set<string>();
@@ -240,4 +235,18 @@ export async function lookThroughAllocation(
       : [];
 
   return { rows, unresolved };
+}
+
+/**
+ * Classify the positions and aggregate them. Built on {@link classifyPositionsToTemplate}
+ * so the Excel and the per-product view share one source of truth.
+ */
+export async function lookThroughAllocation(
+  posiciones: Posicion[],
+  classify: LeafClassifier,
+  crosswalk: Record<string, string>,
+  opts: { preferStored?: boolean; proporciones?: boolean } = {},
+): Promise<LookThroughResult> {
+  const perPos = await classifyPositionsToTemplate(posiciones, classify, crosswalk, opts);
+  return asignacionDesdeClasificacion(perPos, opts);
 }

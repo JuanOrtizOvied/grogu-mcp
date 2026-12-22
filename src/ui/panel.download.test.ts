@@ -34,6 +34,7 @@ describe('panel bridge', () => {
       { posiciones: [{ n: 'A', a: 0.2 }] },
     ]);
     expect(buildMcpAppHtml()).toContain(EXCEL_ARGS_JS);
+    expect(buildMcpAppHtml()).toContain('sin_clasificar');
   });
 
   it('never falls back to the demo portfolio inside a client', () => {

@@ -176,27 +176,6 @@ describe('buildServer (MCP wiring)', () => {
     expect(res?.resource?.mimeType).toBe(XLSX_MIME);
   });
 
-  it('descargar_excel reports an error when a position lacks sub', async () => {
-    const result = await client.callTool({
-      name: 'descargar_excel',
-      arguments: {
-        posiciones: [{ n: 'ETF US', c: 'Renta variable', a: 500, g: 'EEUU', liq: 'Alta' }],
-      },
-    });
-    expect(result.isError).toBe(true);
-  });
-
-  it('descargar_excel returns a clean error (not a zod crash) when sub is null', async () => {
-    // The panel forwards NORMALIZED positions, where an unclassified sub is null (not undefined).
-    const result = await client.callTool({
-      name: 'descargar_excel',
-      arguments: {
-        posiciones: [{ n: 'ETF US', c: 'Renta variable', a: 500, g: 'EEUU', liq: 'Alta', sub: null }],
-      },
-    });
-    expect(result.isError).toBe(true);
-  });
-
   it('lists buscar_producto as a plain (non-UI) tool', async () => {
     const { tools } = await client.listTools();
     const tool = tools.find((t) => t.name === 'buscar_producto');
@@ -718,7 +697,7 @@ describe('mostrar_dashboard derives Clase/Tema from the breakdowns the model for
     expect(pos[0].temaDetalle).toBeNull();
   });
 
-  it('does not expose the raw asset_class/underlying arrays in the view', async () => {
+  it('keeps only the underlying breakdown, which the Excel button sends back to split mixed products', async () => {
     const pos = await dashboard([
       {
         n: 'NVIDIA',
@@ -732,6 +711,6 @@ describe('mostrar_dashboard derives Clase/Tema from the breakdowns the model for
     ]);
     expect(pos[0].claseDetalle).toBe('Renta Variable 100%');
     expect(pos[0] as Record<string, unknown>).not.toHaveProperty('asset_class');
-    expect(pos[0] as Record<string, unknown>).not.toHaveProperty('underlying');
+    expect((pos[0] as Record<string, unknown>).underlying).toEqual([{ name: 'US Large Cap', percentage: 100 }]);
   });
 });

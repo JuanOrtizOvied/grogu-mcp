@@ -169,6 +169,16 @@ describe('a real portfolio never shows demo content', () => {
     expect(p.texto('panel-pie')).not.toMatch(/demostración/i);
   });
 
+  it('hides every figure that comes from the simulated series', () => {
+    const p = abrirPanel([pos({ t: 'Tema' })]);
+    p.ver('temas');
+    for (const id of ['sim-global', 'sim-tema', 'sim-productos', 'sim-ficha']) expect([id, p.oculto(id)]).toEqual([id, true]);
+    expect(p.texto('panel-pie')).not.toMatch(/rendimiento/i);
+    const global = loadPanelHtml().split('id="sim-global"')[1].split('</section>')[0];
+    expect(global).toContain('id="c-b100"');
+    expect(global).toContain('id="b100-body"'); // annualized return and volatility come from the same series
+  });
+
   it('labels the simulated series as not real', () => {
     expect(loadPanelHtml().match(/Simulación ilustrativa, no es rendimiento real/g)).toHaveLength(4);
   });

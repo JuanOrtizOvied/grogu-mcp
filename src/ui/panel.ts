@@ -148,7 +148,8 @@ export function buildMcpAppHtml(): string {
         a.href = URL.createObjectURL(blob); a.download = filename;
         document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(a.href);
       }
-      setStatus("Excel descargado.");
+      const sin = (sc && sc.sin_clasificar) || [];
+      setStatus("Excel descargado." + (sin.length ? " Sin clasificar: " + sin.join(", ") + "." : ""));
     } catch (e) {
       setStatus("Error al descargar: " + (e && e.message ? e.message : e));
     }

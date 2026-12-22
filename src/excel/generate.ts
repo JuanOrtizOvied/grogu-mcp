@@ -42,11 +42,3 @@ export async function generarExcelDesdeAsignacion(rows: DRowFraction[]): Promise
 export async function generarExcel(posiciones: Posicion[], opts: { proporciones?: boolean } = {}): Promise<Buffer> {
   return generarExcelDesdeAsignacion(actualAllocationByDRow(posiciones, opts));
 }
-
-/** Same, base64-encoded (for returning through the MCP tool). */
-export async function generarExcelBase64(
-  posiciones: Posicion[],
-  opts: { proporciones?: boolean } = {},
-): Promise<string> {
-  return (await generarExcel(posiciones, opts)).toString('base64');
-}

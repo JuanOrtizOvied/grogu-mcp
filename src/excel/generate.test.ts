@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import XlsxPopulate from 'xlsx-populate';
 import {
   generarExcel,
-  generarExcelBase64,
   generarExcelDesdeAsignacion,
 } from './generate.js';
 import type { Posicion } from '../domain/portfolio.js';
@@ -54,12 +53,6 @@ describe('generarExcel', () => {
     );
     expect(f('D107')).toBe('D102*D9');
     expect(f('D108')).toBe('D103*D9');
-  });
-
-  it('base64 variant decodes to a valid workbook', async () => {
-    const b64 = await generarExcelBase64(sample);
-    const wb = await XlsxPopulate.fromDataAsync(Buffer.from(b64, 'base64'));
-    expect(wb.sheet('Sheet1').cell('D17').value()).toBeCloseTo(0.25, 10);
   });
 });
 

@@ -514,6 +514,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
   .note { font-size: var(--text-sm); color: var(--text-muted); }
   .s-card--accent .note { color: var(--sabbi-pine); }
   [hidden] { display: none !important; }
+  .grid2:has(> [hidden]) { grid-template-columns: 1fr; }
   tr[aria-selected="true"] td { color: var(--sabbi-pine) !important; }
   .empty { padding: var(--space-5); text-align: center; color: var(--text-muted); }
   .chips-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -597,7 +598,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       </div>
     </div>
 
-    <div class="grid-wide">
+    <div class="grid-wide" id="sim-global">
       <div class="s-card">
         <div class="card-h"><h2>Rendimiento base 100 por grupo</h2><span class="s-caption">Simulación ilustrativa, no es rendimiento real</span></div>
         <div class="chart-box" style="height: 280px"><canvas id="c-b100" aria-label="Base 100 por grupo"></canvas></div>
@@ -647,12 +648,12 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
           <div class="card-h"><h3 class="s-h3" style="font-size: var(--text-md)">Dónde está: geografía</h3><span class="s-caption">% del tema</span></div>
           <div class="chart-box"><canvas id="c-tema-geo" aria-label="Geografía del tema"></canvas></div>
         </div>
-        <div class="s-card" style="background: var(--surface-page)">
+        <div id="sim-tema" class="s-card" style="background: var(--surface-page)">
           <div class="card-h"><h3 class="s-h3" style="font-size: var(--text-md)">Base 100: tema frente al portafolio</h3><span class="s-caption">Simulación ilustrativa, no es rendimiento real</span></div>
           <div class="chart-box"><canvas id="c-tema-b100" aria-label="Base 100 del tema"></canvas></div>
         </div>
       </div>
-      <div class="s-card block" style="background: var(--surface-page)">
+      <div id="sim-productos" class="s-card block" style="background: var(--surface-page)">
         <div class="card-h"><h3 class="s-h3" style="font-size: var(--text-md)">Base 100 por producto dentro del tema</h3><span class="s-caption">Simulación ilustrativa, no es rendimiento real</span></div>
         <div class="chart-box" style="height: 300px"><canvas id="c-tema-prod" aria-label="Base 100 por producto"></canvas></div>
       </div>
@@ -819,7 +820,7 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
       <h3 class="s-h3" style="font-size: var(--text-lg)">Qué contempla</h3>
       <p class="s-body" id="d-desc"></p>
     </div>
-    <div class="s-stack" style="gap: 6px">
+    <div id="sim-ficha" class="s-stack" style="gap: 6px">
       <h3 class="s-h3" style="font-size: var(--text-lg)">Rendimiento base 100</h3>
       <div class="drawer__chart"><canvas id="c-drawer" aria-label="Base 100 del instrumento"></canvas></div>
       <span class="note">Simulación ilustrativa, no es rendimiento real.</span>
@@ -1083,7 +1084,9 @@ strong, b { font-weight: var(--fw-semibold); color: var(--text-strong); }
     // Portafolio real: nada de la demo puede leerse como dato de la persona.
     document.getElementById("demo-badge").hidden = true;
     document.getElementById("cust-motivo-card").hidden = true;
-    document.getElementById("panel-pie").textContent = "El benchmark y las series de rendimiento son ilustrativos. Las demás cifras se calculan con las posiciones de este portafolio.";
+    // Series, rentabilidad y volatilidad salen de una simulación: solo en la demo hasta tener precios reales.
+    ["sim-global", "sim-tema", "sim-productos", "sim-ficha"].forEach(function (id) { document.getElementById(id).hidden = true; });
+    document.getElementById("panel-pie").textContent = "El benchmark es ilustrativo. Las demás cifras se calculan con las posiciones de este portafolio.";
   }
   if (PROP) {
     var __b = document.createElement("div");
