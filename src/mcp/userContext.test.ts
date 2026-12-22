@@ -130,6 +130,12 @@ describe('recordToolCall', () => {
     expect(deps.upsertUser).not.toHaveBeenCalled();
     expect(deps.logInteraction).not.toHaveBeenCalled();
   });
+  it('a failed log entry does not block the person', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const deps = fakeDeps({ logInteraction: vi.fn(async () => { throw new Error('db down'); }) });
+    expect(await recordToolCall(deps, extraWithAuth, 't', {})).toEqual({ id: 'user-1' });
+    err.mockRestore();
+  });
   it('swallows persistence failures', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const deps = fakeDeps({ upsertUser: vi.fn(async () => { throw new Error('db down'); }) });

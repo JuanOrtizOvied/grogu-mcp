@@ -1,7 +1,7 @@
 import type { QueryExecutor } from './pool.js';
 import { withVersionRetry } from './versionRetry.js';
-import { redactarDescripcion } from '../domain/montos.js';
-import { relativeWeight } from '../mcp/userContext.js';
+import { redactarEtiqueta, redactarPosicion } from '../domain/montos.js';
+import { relativeWeight } from '../domain/portfolio.js';
 
 export interface PortfolioItem {
   /** DB row id; present when read via getPortfolio, absent when building items to save. */
@@ -15,8 +15,9 @@ export interface PortfolioItem {
 }
 
 const UPSERT_PORTFOLIO_SQL = `INSERT INTO portfolios (user_id, name, completo) VALUES ($1, $2, $3)
-ON CONFLICT (user_id, name) DO UPDATE SET completo = EXCLUDED.completo, updated_at = now()
-RETURNING id`;
+ON CONFLICT (user_id, name) DO UPDATE
+  SET completo = COALESCE(EXCLUDED.completo, portfolios.completo), updated_at = now()
+RETURNING id, completo`;
 
 const INSERT_ITEM_SQL = `INSERT INTO portfolio_items (portfolio_id, producto, ticker_isin, monto, moneda, custodio, metadata)
 VALUES ($1, $2, $3, $4, $5, $6, $7)`;
@@ -57,13 +58,13 @@ function sinMontos(item: PortfolioItem): Record<string, unknown> {
   let metadata = item.metadata ?? null;
   if (esObjeto(metadata)) {
     const { a: _a, monto: _monto, ...resto } = metadata;
-    metadata = redactarDescripcion(resto);
+    metadata = redactarPosicion(resto);
   }
   return {
-    producto: item.producto,
+    producto: redactarEtiqueta(item.producto),
     ticker_isin: item.ticker_isin ?? null,
     moneda: item.moneda ?? null,
-    custodio: item.custodio ?? null,
+    custodio: item.custodio ? redactarEtiqueta(item.custodio) : null,
     metadata,
   };
 }
@@ -85,7 +86,7 @@ function versionInicial(items: PortfolioItem[]): Array<Record<string, unknown>> 
  * Replace the user's named portfolio with the given items, keeping every earlier
  * one in portfolio_versions. History is written BEFORE the delete, so a failure
  * halfway never loses a portfolio. `completo` = whether the person said it is
- * their whole portfolio (null = not said).
+ * their whole portfolio (null = not said now: an earlier answer is kept).
  * NOTE: this issues several statements and is NOT wrapped in a transaction yet;
  * atomicity (BEGIN/COMMIT around delete + inserts) is a known follow-up.
  */
@@ -109,19 +110,19 @@ export async function savePortfolio(
     await exec(INSERT_BASELINE_SQL, [userId, name, JSON.stringify(versionInicial(previos.rows as PortfolioItem[]))]);
   }
   const version = JSON.stringify(items.map(sinMontos));
-  await withVersionRetry(() => exec(INSERT_VERSION_SQL, [userId, name, version, completo]));
+  await withVersionRetry(() => exec(INSERT_VERSION_SQL, [userId, name, version, up.rows[0].completo ?? null]));
 
   await exec('DELETE FROM portfolio_items WHERE portfolio_id = $1', [portfolioId]);
 
   for (const item of items) {
     await exec(INSERT_ITEM_SQL, [
       portfolioId,
-      item.producto,
+      redactarEtiqueta(item.producto),
       item.ticker_isin ?? null,
       item.monto ?? null,
       item.moneda ?? null,
-      item.custodio ?? null,
-      item.metadata === undefined || item.metadata === null ? null : JSON.stringify(redactarDescripcion(item.metadata)),
+      item.custodio ? redactarEtiqueta(item.custodio) : null,
+      item.metadata === undefined || item.metadata === null ? null : JSON.stringify(redactarPosicion(item.metadata)),
     ]);
   }
 

@@ -83,7 +83,7 @@ describe('savePortfolio', () => {
         clash = false;
         throw Object.assign(new Error('dup'), { code: '23505' });
       }
-      return { rows: [{ id: 'p-1' }] };
+      return { rows: sql.includes('INTO portfolios') ? [{ id: 'p-1' }] : [] };
     });
     await savePortfolio(exec, 'u-1', [{ producto: 'A' }]);
     expect(exec.mock.calls.filter(([s]) => s.includes('IS DISTINCT FROM'))).toHaveLength(2);
@@ -91,13 +91,29 @@ describe('savePortfolio', () => {
   });
 
   it('records whether the portfolio is complete, in the current one and in its version', async () => {
-    const exec = queueExec([{ id: 'p-1' }]);
+    const exec = queueExec([{ id: 'p-1', completo: false }]);
     exec.mockResolvedValue({ rows: [] });
     await savePortfolio(exec, 'u-1', [{ producto: 'A' }], false);
     expect(exec.mock.calls[0][0]).toContain('completo');
     expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default', false]);
     expect(exec.mock.calls[2][0]).toMatch(/completo/);
     expect(exec.mock.calls[2][1][3]).toBe(false);
+  });
+
+  it('cleans amounts from the name and custodian columns too', async () => {
+    const exec = vi.fn(async (sql: string, _p: unknown[]) => ({ rows: sql.includes('INTO portfolios') ? [{ id: 'p-1', completo: null }] : [] }));
+    await savePortfolio(exec, 'u-1', [{ producto: 'Depto USD 350,000', custodio: 'Banco S/ 50 mil', metadata: { n: 'Depto USD 350,000', peso: 1 } }]);
+    const escrito = JSON.stringify(exec.mock.calls.map((c) => c[1]));
+    expect(escrito).toContain('Depto [monto]');
+    expect(escrito).not.toMatch(/350|50 mil/);
+  });
+
+  it('keeps an earlier "complete" answer when it is not said again, also in the version', async () => {
+    const exec = vi.fn(async (sql: string, _p: unknown[]) => ({ rows: sql.includes('INTO portfolios') ? [{ id: 'p-1', completo: true }] : [] }));
+    await savePortfolio(exec, 'u-1', [{ producto: 'A' }]);
+    expect(exec.mock.calls[0][0]).toContain('COALESCE(EXCLUDED.completo, portfolios.completo)');
+    const version = exec.mock.calls.find((c) => c[0].includes('IS DISTINCT FROM'))!;
+    expect(version[1][3]).toBe(true);
   });
 
   it('uses a custom portfolio name', async () => {

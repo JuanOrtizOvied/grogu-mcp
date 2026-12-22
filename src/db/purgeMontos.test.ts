@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { purgePortfolioMontos, purgeInteractionMontos, purgeVersionMontos, purgeAllMontos, soloContar } from './purgeMontos.js';
+import { describe, it, expect, vi } from 'vitest';
+import { purgePortfolioMontos, purgeInteractionMontos, purgeEtiquetaMontos, purgeVersionMontos, purgeAllMontos, soloContar } from './purgeMontos.js';
 import type { QueryExecutor } from './pool.js';
 
 type Row = Record<string, unknown>;
@@ -91,7 +91,7 @@ describe('purge of amounts written in descriptions', () => {
 
   it('counting mode reports the same numbers and writes nothing', async () => {
     const { exec, updates } = fakeExec({ interactions: [{ id: 1, args: { posiciones: [{ n: 'A', d: D }] } }] });
-    expect(await purgeAllMontos(soloContar(exec))).toEqual({ portfolioItems: 0, portfolioVersions: 0, interactions: 1 });
+    expect(await purgeAllMontos(soloContar(exec))).toEqual({ portfolioItems: 0, portfolioLabels: 0, portfolioVersions: 0, interactions: 1 });
     expect(updates).toHaveLength(0);
   });
 });
@@ -117,10 +117,22 @@ describe('purgeInteractionMontos', () => {
 describe('purgeAllMontos', () => {
   it('runs both purges and returns counts', async () => {
     const { exec } = fakeExec({
-      portfolio_items: [{ id: 1, portfolio_id: 'p', monto: 10, metadata: { n: 'A', c: 'RV', g: 'EEUU', liq: 'Alta', a: 10 } }],
+      portfolio_items: [{ id: 1, portfolio_id: 'p', producto: 'A', monto: 10, metadata: { n: 'A', c: 'RV', g: 'EEUU', liq: 'Alta', a: 10 } }],
       interactions: [{ id: 2, args: { posiciones: [{ n: 'A', a: 1 }] } }],
     });
     const r = await purgeAllMontos(exec);
-    expect(r).toEqual({ portfolioItems: 1, portfolioVersions: 0, interactions: 1 });
+    expect(r).toEqual({ portfolioItems: 1, portfolioLabels: 0, portfolioVersions: 0, interactions: 1 });
+  });
+});
+
+describe('purgeEtiquetaMontos', () => {
+  it('cleans amounts from name and custodian, leaving real product names alone', async () => {
+    const exec = vi.fn(async (sql: string, _p: unknown[]) => ({
+      rows: sql.startsWith('SELECT')
+        ? [{ id: 1, producto: 'Depto USD 350,000', custodio: null }, { id: 2, producto: 'Bono 6.909% 27', custodio: 'BCP' }]
+        : [],
+    }));
+    expect(await purgeEtiquetaMontos(exec)).toBe(1);
+    expect(exec.mock.calls[1][1]).toEqual([1, 'Depto [monto]', null]);
   });
 });

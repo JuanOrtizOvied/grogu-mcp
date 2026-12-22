@@ -49,6 +49,8 @@ import {
   GUARDA,
 } from './conversacionTools.js';
 import {
+  authSub,
+  avisoSinUsuario,
   recordToolCall,
   mapPositionsToItems,
   mergeClasificacion,
@@ -359,6 +361,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       try {
         const { posiciones, proporciones } = resolverPonderacion(input.posiciones);
         const { resumen, structuredContent } = await armarPanel(posiciones, proporciones, input.titulo);
+        if (!user && authSub(extra)) return avisoSinUsuario(extra);
         if (!user) {
           return {
             content: [{ type: 'text' as const, text: `${resumen} No se guardó: no hay sesión iniciada. ${SIGUIENTE_PASO}` }],
@@ -422,6 +425,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
             structuredContent,
           };
         }
+        if (!user && authSub(extra)) return avisoSinUsuario(extra);
         const guardado = user ? await persistence.getPortfolio(user.id) : null;
         const posiciones = itemsToPosiciones(guardado?.items ?? []);
         if (posiciones.length === 0) {
@@ -649,11 +653,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'mi_portafolio', input ?? {});
-      if (!user) {
-        return {
-          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
-        };
-      }
+      if (!user) return avisoSinUsuario(extra);
       try {
         const saved = await persistence.getPortfolio(user.id);
         const posiciones = itemsToPosiciones(saved?.items ?? []).map(
@@ -698,11 +698,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'guardar_manifiesto', input);
-      if (!user) {
-        return {
-          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
-        };
-      }
+      if (!user) return avisoSinUsuario(extra);
       try {
         const previo = await persistence.getManifesto(user.id);
         const r = await persistence.saveManifesto(user.id, {
@@ -734,11 +730,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'mi_manifiesto', input ?? {});
-      if (!user) {
-        return {
-          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
-        };
-      }
+      if (!user) return avisoSinUsuario(extra);
       try {
         const m = await persistence.getManifesto(user.id);
         const text = m
@@ -764,11 +756,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'historial_manifiesto', input ?? {});
-      if (!user) {
-        return {
-          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
-        };
-      }
+      if (!user) return avisoSinUsuario(extra);
       try {
         const versiones = await persistence.listManifestoVersions(user.id);
         const text = versiones.length
@@ -796,11 +784,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'restaurar_manifiesto', input);
-      if (!user) {
-        return {
-          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
-        };
-      }
+      if (!user) return avisoSinUsuario(extra);
       try {
         const r = await persistence.restoreManifesto(user.id, input.version);
         return {
@@ -875,11 +859,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
           structuredContent: { manifiesto, versiones },
         };
       }
-      if (!user) {
-        return {
-          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
-        };
-      }
+      if (!user) return avisoSinUsuario(extra);
       try {
         const [manifiesto, versiones] = await Promise.all([
           persistence.getManifesto(user.id),
@@ -910,11 +890,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'ver_version_manifiesto', input);
-      if (!user) {
-        return {
-          content: [{ type: 'text' as const, text: 'No hay identidad disponible: el usuario no está autenticado.' }],
-        };
-      }
+      if (!user) return avisoSinUsuario(extra);
       try {
         const manifiesto = await persistence.getManifestoVersion(user.id, input.version);
         const text = manifiesto

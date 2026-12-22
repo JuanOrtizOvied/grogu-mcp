@@ -1,6 +1,6 @@
 import type { QueryExecutor } from './pool.js';
-import { relativeWeight } from '../mcp/userContext.js';
-import { redactarDescripcion } from '../domain/montos.js';
+import { relativeWeight } from '../domain/portfolio.js';
+import { redactarEtiqueta, redactarPosicion } from '../domain/montos.js';
 import { sanitizeArgs } from './interactions.js';
 import { montoLegado } from './portfolios.js';
 
@@ -21,7 +21,7 @@ export const soloContar =
 
 /** True when a position (or item metadata) has an amount written in its description. */
 function descripcionConMonto(p: unknown): boolean {
-  return redactarDescripcion(p as { d?: unknown } | null)?.d !== (p as { d?: unknown } | null)?.d;
+  return JSON.stringify(redactarPosicion(p)) !== JSON.stringify(p);
 }
 
 /**
@@ -45,7 +45,7 @@ export async function purgePortfolioMontos(exec: QueryExecutor): Promise<number>
     const soloDescripcion = !hasA && !hasMonto;
     if (soloDescripcion && !descripcionConMonto(m)) continue; // already purged
     if (soloDescripcion) {
-      await exec('UPDATE portfolio_items SET metadata = $2 WHERE id = $1', [r.id, JSON.stringify(redactarDescripcion(m))]);
+      await exec('UPDATE portfolio_items SET metadata = $2 WHERE id = $1', [r.id, JSON.stringify(redactarPosicion(m))]);
       count++;
       continue;
     }
@@ -54,12 +54,26 @@ export async function purgePortfolioMontos(exec: QueryExecutor): Promise<number>
     let newMeta: unknown = m;
     if (m) {
       const { a: _a, ...rest } = m;
-      newMeta = redactarDescripcion({ ...rest, peso });
+      newMeta = redactarPosicion({ ...rest, peso });
     }
     await exec('UPDATE portfolio_items SET monto = NULL, metadata = $2 WHERE id = $1', [
       r.id,
       newMeta == null ? null : JSON.stringify(newMeta),
     ]);
+    count++;
+  }
+  return count;
+}
+
+/** portfolio_items: clean amounts written in the name or custodian columns. Returns rows updated. */
+export async function purgeEtiquetaMontos(exec: QueryExecutor): Promise<number> {
+  const { rows } = await exec('SELECT id, producto, custodio FROM portfolio_items', []);
+  let count = 0;
+  for (const r of rows) {
+    const producto = redactarEtiqueta(String(r.producto ?? ''));
+    const custodio = r.custodio == null ? null : redactarEtiqueta(String(r.custodio));
+    if (producto === r.producto && custodio === (r.custodio ?? null)) continue;
+    await exec('UPDATE portfolio_items SET producto = $2, custodio = $3 WHERE id = $1', [r.id, producto, custodio]);
     count++;
   }
   return count;
@@ -72,7 +86,7 @@ export async function purgeVersionMontos(exec: QueryExecutor): Promise<number> {
   for (const r of rows) {
     const items = Array.isArray(r.items) ? (r.items as Array<{ metadata?: unknown }>) : [];
     if (!items.some((it) => descripcionConMonto(it?.metadata))) continue;
-    const limpios = items.map((it) => ({ ...it, metadata: redactarDescripcion(it.metadata) }));
+    const limpios = items.map((it) => (it ? { ...it, metadata: redactarPosicion(it.metadata) } : it));
     await exec('UPDATE portfolio_versions SET items = $2::jsonb WHERE id = $1', [r.id, JSON.stringify(limpios)]);
     count++;
   }
@@ -105,9 +119,10 @@ export async function purgeInteractionMontos(exec: QueryExecutor): Promise<numbe
 /** Run every purge. Counts are rows with something to clean. */
 export async function purgeAllMontos(
   exec: QueryExecutor,
-): Promise<{ portfolioItems: number; portfolioVersions: number; interactions: number }> {
+): Promise<{ portfolioItems: number; portfolioLabels: number; portfolioVersions: number; interactions: number }> {
   const portfolioItems = await purgePortfolioMontos(exec);
+  const portfolioLabels = await purgeEtiquetaMontos(exec);
   const portfolioVersions = await purgeVersionMontos(exec);
   const interactions = await purgeInteractionMontos(exec);
-  return { portfolioItems, portfolioVersions, interactions };
+  return { portfolioItems, portfolioLabels, portfolioVersions, interactions };
 }

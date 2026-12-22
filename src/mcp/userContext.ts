@@ -1,6 +1,6 @@
 import type { PortfolioItem } from '../db/portfolios.js';
-import { LIQUIDEZ_VALIDA, type Posicion } from '../domain/portfolio.js';
-import { redactarDescripcion } from '../domain/montos.js';
+import { LIQUIDEZ_VALIDA, relativeWeight, type Posicion } from '../domain/portfolio.js';
+import { redactarPosicion } from '../domain/montos.js';
 import type { PositionClassification } from '../domain/lookThrough.js';
 import type {
   ManifestoSections,
@@ -30,16 +30,6 @@ export interface PersistenceDeps {
 /** Minimal view of an MCP tool handler's `extra` argument that we rely on. */
 export interface AuthExtra {
   authInfo?: { clientId: string; extra?: Record<string, unknown> };
-}
-
-/**
- * A position's relative weight (%) within its portfolio. Single source of truth
- * for the `peso` we persist instead of the confidential amount. Returns 0 when
- * the total is 0 or the amount is not a positive finite number.
- */
-export function relativeWeight(a: unknown, total: number): number {
-  if (!(total > 0) || !(typeof a === 'number' && Number.isFinite(a) && a > 0)) return 0;
-  return Math.round((a / total) * 100 * 10000) / 10000;
 }
 
 /**
@@ -124,7 +114,7 @@ export function itemsToPosiciones(items: PortfolioItem[]): Posicion[] {
     ) {
       // Reconstruct `a` from the weight; never read a legacy absolute `a`.
       const { peso, a: _legacy, ...rest } = m as Record<string, unknown> & { peso: number };
-      out.push(redactarDescripcion({ ...rest, a: peso } as unknown as Posicion));
+      out.push(redactarPosicion({ ...rest, a: peso } as unknown as Posicion));
     }
   }
   return out;
@@ -139,8 +129,9 @@ export function authSub(extra: unknown): { sub: string; email?: string } | null 
 }
 
 /**
- * Best-effort: upsert the caller and log the tool call. Never throws; returns
- * null when anonymous or when persistence fails, so tools keep working.
+ * Upsert the caller and log the tool call. Never throws; returns null when anonymous
+ * or when the account cannot be read (see avisoSinUsuario). A failed log entry is
+ * ignored: it must not stop the person from saving their work.
  */
 export async function recordToolCall(
   deps: PersistenceDeps,
@@ -150,12 +141,29 @@ export async function recordToolCall(
 ): Promise<{ id: string } | null> {
   const who = authSub(extra);
   if (!who) return null;
+  let user: { id: string };
   try {
-    const user = await deps.upsertUser({ oauth_sub: who.sub, email: who.email });
-    await deps.logInteraction({ userId: user.id, tool, args });
-    return user;
+    user = await deps.upsertUser({ oauth_sub: who.sub, email: who.email });
   } catch (e) {
-    console.error('persistence error (ignored):', e instanceof Error ? e.message : e);
+    console.error('upsertUser error:', e instanceof Error ? e.message : e);
     return null;
   }
+  try {
+    await deps.logInteraction({ userId: user.id, tool, args });
+  } catch (e) {
+    console.error('logInteraction error (ignored):', e instanceof Error ? e.message : e);
+  }
+  return user;
+}
+
+/** Tool result when recordToolCall gave no user: not signed in, or a temporary failure. */
+export function avisoSinUsuario(
+  extra: unknown,
+  anonimo = 'No hay identidad disponible: el usuario no está autenticado.',
+): { content: Array<{ type: 'text'; text: string }>; isError?: boolean } {
+  if (!authSub(extra)) return { content: [{ type: 'text', text: anonimo }] };
+  return {
+    content: [{ type: 'text', text: 'No se pudo acceder a la cuenta en este momento, así que no se hizo nada. Vuelve a intentarlo en unos segundos.' }],
+    isError: true,
+  };
 }

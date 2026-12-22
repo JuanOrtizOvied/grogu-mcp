@@ -1,5 +1,5 @@
 import type { QueryExecutor } from './pool.js';
-import { redactarDescripcion, redactarMontos } from '../domain/montos.js';
+import { redactarPosicion, redactarMontos } from '../domain/montos.js';
 
 const SECRET_KEY = /password|contraseña|token|secret|api[_-]?key|authorization/i;
 const REDACTED = '[redacted]';
@@ -19,12 +19,12 @@ function stripAmounts(posiciones: unknown[]): unknown[] {
     for (const [k, v] of Object.entries(p)) {
       if (!AMOUNT_KEY.test(k)) out[k] = v;
     }
-    return redactarDescripcion(out);
+    return redactarPosicion(out);
   });
 }
 
 // Free text written by (or about) the person: amounts can appear inside the prose.
-const FREE_TEXT_KEY = /^(respuesta|siguiente_pregunta|temas|secciones)$/;
+const FREE_TEXT_KEY = /^(titulo|respuesta|siguiente_pregunta|temas|secciones)$/;
 
 function redactFreeText(v: unknown): unknown {
   if (typeof v === 'string') return redactarMontos(v);

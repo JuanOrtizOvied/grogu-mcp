@@ -122,3 +122,25 @@ describe('descargar_excel', () => {
     expect(r.isError).toBeFalsy();
   });
 });
+
+describe('when the account cannot be read', () => {
+  it('reports a temporary failure, not a missing session', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const c = await connect(deps({ upsertUser: async () => { throw new Error('db down'); } }));
+    for (const [name, args] of [
+      ['guardar_portafolio', { posiciones: PESOS }],
+      ['mi_portafolio', {}],
+      ['mostrar_dashboard', {}],
+      ['contexto_manifiesto', {}],
+      ['registrar_conversacion', { respuesta: 'x' }],
+      ['mostrar_manifiesto', {}],
+      ['mi_manifiesto', {}],
+    ] as const) {
+      const r = await c.callTool({ name, arguments: args as Record<string, unknown> });
+      expect([name, r.isError]).toEqual([name, true]);
+      expect(texto(r)).toMatch(/vuelve a intentarlo/i);
+      expect(texto(r)).not.toMatch(/sesión|autenticado/i);
+    }
+    err.mockRestore();
+  });
+});

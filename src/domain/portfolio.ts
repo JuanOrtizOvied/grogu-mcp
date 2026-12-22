@@ -128,6 +128,16 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/**
+ * A position's relative weight (%) within its portfolio. Single source of truth
+ * for the `peso` we persist instead of the confidential amount. Returns 0 when
+ * the total is 0 or the amount is not a positive finite number.
+ */
+export function relativeWeight(a: unknown, total: number): number {
+  if (!(total > 0) || !(typeof a === 'number' && Number.isFinite(a) && a > 0)) return 0;
+  return Math.round((a / total) * 100 * 10000) / 10000;
+}
+
 function normalizar(p: Posicion, i: number): PosicionNormalizada {
   const donde = `posiciones[${i}]`;
   if (typeof p !== 'object' || p === null) throw new Error(`${donde}: debe ser un objeto`);

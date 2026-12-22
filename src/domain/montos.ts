@@ -28,15 +28,14 @@ const WORDS_NUM = `${WORD_NUM}{1,8}`;
 const MILLION = `mill[oó]n(?:es)?${END}`;
 const AND_HALF = `\\s+y\\s+medi[oa]${END}`;
 
-const PATTERNS: RegExp[] = [
+/** Amounts with an explicit currency or magnitude word. */
+const EXPLICITOS: RegExp[] = [
   // US$ 1,500,000 · S/ 50 mil · USD 2M
   new RegExp(`${START}${RANGE}${PRE}\\s*${NUM}(?:${MAGNITUDE}|\\s?(?:k|mm?)${END})?${POST}?`, 'giu'),
   // 200 mil dólares · 2 millones
   new RegExp(`${START}${RANGE}${NUM}${MAGNITUDE}${POST}?`, 'giu'),
   // 300 euros
   new RegExp(`${START}${RANGE}${NUM}${POST}`, 'giu'),
-  // 50k · 2.5 MM (case-sensitive: "2 m" is meters; 401k is a pension plan)
-  new RegExp(`${START}(?!401\\s?k)${RANGE}${NUM}\\s?(?:[kK]|MM?)${END}`, 'gu'),
   // dos millones de dólares · medio millón · millón y medio
   new RegExp(
     `${START}(?:${WORDS_NUM}${MILLION}(?:${AND_HALF})?${POST}?|${MILLION}(?:${AND_HALF}${POST}?|${POST}))`,
@@ -46,20 +45,39 @@ const PATTERNS: RegExp[] = [
   new RegExp(`${START}${WORDS_NUM}(?:de\\s+)?(?:d[oó]lares|soles|euros)${END}`, 'giu'),
   // doscientos mil (not "dos mil veinte", a year)
   new RegExp(`${START}${WORDS_NUM}mil${END}(?!\\s+(?:${UNITS})${END})`, 'giu'),
-  // 1.200.000 · 350000
-  new RegExp(`${START}(?:\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d+)?|\\d{5,}(?:[.,]\\d+)?)${END}`, 'gu'),
 ];
+
+/** Bare figures: amounts in prose, but terms or rates in a product name ("24M", "5.526"). */
+const CIFRAS_SUELTAS: RegExp[] = [
+  // 50k · 2.5 MM (case-sensitive: "2 m" is meters; 401k is a pension plan)
+  new RegExp(`${START}(?!401\\s?k)${RANGE}${NUM}\\s?(?:[kK]|MM?)${END}`, 'gu'),
+  // 1.200.000 · 350000
+  new RegExp(`${START}(?:\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d+)?|\\d{5,}(?:[.,]\\d+)?)${END}(?!\\s*%)`, 'gu'),
+];
+
+const reemplazar = (texto: string, patrones: RegExp[]): string =>
+  patrones.reduce((t, re) => t.replace(re, MONTO_REDACTADO), texto);
 
 /** Replace absolute amounts in free text with `[monto]`; everything else is untouched. */
 export function redactarMontos(texto: string): string {
-  return PATTERNS.reduce((t, re) => t.replace(re, MONTO_REDACTADO), texto);
+  return reemplazar(texto, [...EXPLICITOS, ...CIFRAS_SUELTAS]);
 }
 
+/** Same for a short label (product name, theme, custodian), keeping terms, rates and years. */
+export function redactarEtiqueta(texto: string): string {
+  return reemplazar(texto, EXPLICITOS);
+}
+
+const ETIQUETAS = ['n', 't', 'mk', 'cust'] as const;
+
 /**
- * Clean the free-text description (`d`) of a position. Only `d`: names, codes and
- * minimum tickets are public product data and must stay exact.
+ * Clean every free-text field of a position. Codes and minimum tickets are public
+ * product data and stay exact.
  */
-export function redactarDescripcion<T>(posicion: T): T {
-  const d = (posicion as { d?: unknown } | null)?.d;
-  return typeof d === 'string' ? { ...posicion, d: redactarMontos(d) } : posicion;
+export function redactarPosicion<T>(posicion: T): T {
+  if (!posicion || typeof posicion !== 'object') return posicion;
+  const out = { ...posicion } as Record<string, unknown>;
+  if (typeof out.d === 'string') out.d = redactarMontos(out.d);
+  for (const k of ETIQUETAS) if (typeof out[k] === 'string') out[k] = redactarEtiqueta(out[k] as string);
+  return out as T;
 }

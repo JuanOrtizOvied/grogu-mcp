@@ -21,7 +21,7 @@ const pool = getGroguPool();
     await client.query('COMMIT');
     console.log(
       `${apply ? 'montos purgados' : 'filas con montos (dry-run, no se cambió nada)'} — ` +
-        `portfolio_items: ${r.portfolioItems}, portfolio_versions: ${r.portfolioVersions}, interactions: ${r.interactions}`,
+        `portfolio_items: ${r.portfolioItems}, nombres o custodios: ${r.portfolioLabels}, portfolio_versions: ${r.portfolioVersions}, interactions: ${r.interactions}`,
     );
     if (!apply) console.log('Usa --apply para limpiarlas.');
   } catch (e) {

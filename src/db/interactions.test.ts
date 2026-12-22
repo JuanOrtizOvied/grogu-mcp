@@ -122,3 +122,12 @@ describe('listInteractionsByUser', () => {
     await expect(listInteractionsByUser(exec, '')).rejects.toThrow();
   });
 });
+
+describe('sanitizeArgs: other free text of a portfolio', () => {
+  it('redacts amounts in the title and in position labels', () => {
+    expect(sanitizeArgs({ titulo: 'Mi plata US$ 2,000,000', posiciones: [{ n: 'Fondo con USD 500000', cod: '350000' }] })).toEqual({
+      titulo: 'Mi plata [monto]',
+      posiciones: [{ n: 'Fondo con [monto]', cod: '350000' }],
+    });
+  });
+});

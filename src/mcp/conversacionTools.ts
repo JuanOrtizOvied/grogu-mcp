@@ -13,7 +13,7 @@ import {
   type PortafolioGuardado,
   type VistaConversacion,
 } from '../domain/manifiestoConversacion.js';
-import { itemsToPosiciones, recordToolCall, type PersistenceDeps } from './userContext.js';
+import { avisoSinUsuario, itemsToPosiciones, recordToolCall, type PersistenceDeps } from './userContext.js';
 
 // ---------------------------------------------------------------------------
 // Open manifesto conversation: one tool to remember, one tool to record.
@@ -35,8 +35,6 @@ const NOTA_PORTAFOLIO: Record<EstadoPortafolio, string> = {
   completo: 'la persona dijo que es todo su portafolio.',
   sin_confirmar: 'no se sabe si está completo. Antes de sacar conclusiones de lo que no aparece, pregúntaselo.',
 };
-
-export const SIN_IDENTIDAD = 'No hay identidad disponible: el usuario no está autenticado.';
 
 /** How to lead the conversation. Shared by the prompt and contexto_manifiesto. */
 export const REGLAS_CONVERSACION = `Cómo conversar:
@@ -147,7 +145,7 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
     },
     async (_input, extra) => {
       const user = await recordToolCall(persistence, extra, 'contexto_manifiesto', {});
-      if (!user) return text(SIN_IDENTIDAD);
+      if (!user) return avisoSinUsuario(extra);
       try {
         const [conversacion, manifiesto, guardado] = await Promise.all([
           persistence.getConversation(user.id),
@@ -217,7 +215,7 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
     },
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'registrar_conversacion', input);
-      if (!user) return text(SIN_IDENTIDAD);
+      if (!user) return avisoSinUsuario(extra);
       const hayAlgo =
         input.respuesta?.trim() || input.omitir || input.temas?.length || input.siguiente_pregunta?.trim() || input.portafolio;
       if (!hayAlgo) {

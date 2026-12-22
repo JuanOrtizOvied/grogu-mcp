@@ -85,3 +85,14 @@ Route: one delegated writer (2+ non-trivial files). Forecast: over 400 lines. De
   as 0; the panel was exercised by script tests, not looked at in a browser or a real client.
 - 2026-12-22: parent review. The Excel no longer scales a partial portfolio given in weights (60/30 stays 60/30),
   in the tool and in the admin download; README updated. RED -> GREEN; 489 tests + tsc main/worker.
+- 2026-12-22: native review APPROVED and acknowledged for main..a79a098 and fe24441..d20750f. a79a098..fe24441 exceeds the
+  reviewer budget (generated panel asset), so an independent verifier checked it instead and reproduced real defects.
+  Fixed, RED 12 -> GREEN, 506 tests + tsc main/worker:
+  - account read failure reported as such in every tool; a failed log entry no longer blocks saving;
+  - amounts in title, name, theme, market and custodian are redacted (0 of 527 catalog names altered);
+  - rates such as 6.909% are no longer taken for amounts, also in the conversation;
+  - an earlier "complete" answer survives a save that does not repeat it;
+  - panel: no short-term cover claim without data, consistent partial costs, unknown minimum shown as "Sin dato".
+- Refuted by code: legacy amounts in the admin Excel (`itemsToPosiciones` ignores them) and a portfolio always flagged as
+  newer (`TRACE_EXPR` stores the version on every save).
+- Known limit: codes and the numeric product minimum are kept as sent. Browser and live client checks pending.
