@@ -109,3 +109,7 @@ Forecast: over 400 authored lines. Delivery: ask-on-risk; ask when the user want
   new SQL verified on local Postgres (rolled back).
 - Known limit (pre-existing): replacing `portfolio_items` is still delete + inserts without a transaction, so two
   simultaneous saves can leave duplicated current rows. History is not affected.
+- 2026-12-22: native review of d9e0c6f..a630e8c APPROVED and acknowledged, no blocking findings. Left as is:
+  with no pending question, an answer identical to one of the last 3 turns is taken as a retry; two SQL behaviours are
+  proven on Postgres by hand, not by the automated suite. The reported `undefined` section cannot happen
+  (`parseSections` fills every key). Pending: merge, deploy, live test, production recovery.
