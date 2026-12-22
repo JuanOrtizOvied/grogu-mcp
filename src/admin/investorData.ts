@@ -2,7 +2,7 @@ import type { InvestorSummary } from '../db/investors.js';
 import type { InteractionRow } from '../db/interactions.js';
 import type { PortfolioItem } from '../db/portfolios.js';
 import type { ManifestoSnapshot, ManifestoVersionSummary } from '../db/manifestos.js';
-import type { InterviewState } from '../db/manifestoInterview.js';
+import type { Conversacion } from '../domain/manifiestoConversacion.js';
 import type { Posicion } from '../domain/portfolio.js';
 import type { PositionClassification } from '../domain/lookThrough.js';
 import { itemsToPosiciones } from '../mcp/userContext.js';
@@ -19,7 +19,8 @@ export interface InvestorDetail {
   interactions: InteractionRow[];
   manifesto: ManifestoSnapshot | null;
   manifestoVersions: ManifestoVersionSummary[];
-  interview: InterviewState | null;
+  /** The whole manifesto conversation, including superseded answers. */
+  conversacion: Conversacion;
   /** How each product was homologated into the Excel template (empty when not computed). */
   clasificacion?: PositionClassification[];
   /**
@@ -36,7 +37,7 @@ export interface InvestorDataDeps {
   listInteractions: (userId: string) => Promise<InteractionRow[]>;
   getManifesto: (userId: string) => Promise<ManifestoSnapshot | null>;
   listManifestoVersions: (userId: string) => Promise<ManifestoVersionSummary[]>;
-  getInterview: (userId: string) => Promise<InterviewState | null>;
+  getConversation: (userId: string) => Promise<Conversacion>;
   /** Optional: homologate the reconstructed positions into template leaves (LLM-backed). */
   classifyPositions?: (posiciones: Posicion[]) => Promise<PositionClassification[]>;
 }
@@ -48,12 +49,12 @@ export async function loadInvestorDetail(
   const investor = await deps.getInvestor(userId);
   if (!investor) return null;
 
-  const [portfolio, interactions, manifesto, manifestoVersions, interview] = await Promise.all([
+  const [portfolio, interactions, manifesto, manifestoVersions, conversacion] = await Promise.all([
     deps.getPortfolio(userId),
     deps.listInteractions(userId),
     deps.getManifesto(userId),
     deps.listManifestoVersions(userId),
-    deps.getInterview(userId),
+    deps.getConversation(userId),
   ]);
 
   // peso (%) -> Posicion.a; legacy montos are ignored by itemsToPosiciones.
@@ -75,7 +76,7 @@ export async function loadInvestorDetail(
     interactions,
     manifesto,
     manifestoVersions,
-    interview,
+    conversacion,
     clasificacion,
     // Visibility reflects the STORED state (not the on-the-fly recompute above).
     clasificacionPendiente: hayClasificacionPendiente(posiciones),

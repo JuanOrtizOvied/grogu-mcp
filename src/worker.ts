@@ -28,7 +28,6 @@ import {
   getManifestoVersion,
   restoreManifestoVersion,
 } from './db/manifestos.js';
-import { getInterview } from './db/manifestoInterview.js';
 import { getConversation, applyTurnPlan } from './db/manifestoConversation.js';
 import { isValidToken, tokenToSub } from './auth/tokenAuth.js';
 import { handleAdmin, type AdminDeps } from './admin/adminRoutes.js';
@@ -299,7 +298,7 @@ export default {
                 listInteractions: (id) => listInteractionsByUser(grogu.executor, id),
                 getManifesto: (id) => getLatestManifesto(grogu.executor, id),
                 listManifestoVersions: (id) => listManifestoVersions(grogu.executor, id),
-                getInterview: (id) => getInterview(grogu.executor, id),
+                getConversation: (id) => getConversation(grogu.executor, id),
                 // Prefer the classification persisted at save time; recompute (catalog → LLM) only when absent.
                 classifyPositions: (posiciones) =>
                   classifyPositionsToTemplate(posiciones, adminClassifier, CROSSWALK, { preferStored: true }),

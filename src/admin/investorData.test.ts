@@ -30,7 +30,7 @@ function deps(over: Partial<InvestorDataDeps> = {}): InvestorDataDeps {
     ],
     getManifesto: async () => null,
     listManifestoVersions: async () => [],
-    getInterview: async () => null,
+    getConversation: async () => ({ turnos: [], temas: [] }),
     ...over,
   };
 }

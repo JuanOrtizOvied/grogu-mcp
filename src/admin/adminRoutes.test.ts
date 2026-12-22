@@ -311,7 +311,7 @@ describe('handleAdmin', () => {
         interactions: [{ id: '1', tool: 'consultar_canon', args: { q: 'x' }, created_at: '2026-03-02' }],
         manifesto: null,
         manifestoVersions: [],
-        interview: null,
+        conversacion: { turnos: [], temas: [] },
       }),
     });
     const cookie = await login(deps);
@@ -325,6 +325,38 @@ describe('handleAdmin', () => {
     expect(body).toContain('consultar_canon');
     expect(body).toMatch(/Montos no disponibles/i);
     expect(body).not.toContain('monto');
+  });
+
+  it('shows the manifesto conversation: topics, answers and superseded answers, escaped', async () => {
+    const turno = { temas: [], estado: 'respondida' as const, reemplazaA: null, createdAt: '2026-12-22' };
+    const { deps } = fakeDeps({
+      getInvestor: async () => ({
+        investor: investorOne,
+        posiciones: [],
+        interactions: [],
+        manifesto: null,
+        manifestoVersions: [],
+        conversacion: {
+          turnos: [
+            { ...turno, id: '1', pregunta: '¿Qué hiciste en 2020?', respuesta: 'Vendí todo' },
+            { ...turno, id: '2', pregunta: '¿Qué hiciste en 2020?', respuesta: '<b>Vendí la mitad</b>', reemplazaA: '1' },
+            { ...turno, id: '3', pregunta: null, respuesta: 'Nunca uso deuda' },
+            { ...turno, id: '4', pregunta: '¿Y tu horizonte?', respuesta: null, estado: 'pendiente' as const },
+          ],
+          temas: [{ tema: 'riesgo', estado: 'parcial', resumen: 'Vendió la mitad', falta: 'si recompró', version: 2 }],
+        },
+      }),
+    });
+    const cookie = await login(deps);
+    const res = await handleAdmin(new Request('https://x/admin/investors/u1', { headers: { Cookie: cookie } }), deps);
+    const body = await res.text();
+    expect(body).toContain('Vendí todo');
+    expect(body).toMatch(/Vendí todo[\s\S]*?corregida después/);
+    expect(body).toContain('&lt;b&gt;Vendí la mitad&lt;/b&gt;');
+    expect(body).toContain('Nunca uso deuda');
+    expect(body).toContain('Relación con el riesgo');
+    expect(body).toContain('si recompró');
+    expect(body).toContain('sin responder');
   });
 
   it('404s an unknown investor', async () => {
@@ -425,7 +457,7 @@ describe('handleAdmin', () => {
         interactions: [],
         manifesto: null,
         manifestoVersions: [],
-        interview: null,
+        conversacion: { turnos: [], temas: [] },
         clasificacion: [
           {
             nombre: 'Fondo Mixto',
@@ -473,7 +505,7 @@ describe('handleAdmin', () => {
         interactions: [],
         manifesto: null,
         manifestoVersions: [],
-        interview: null,
+        conversacion: { turnos: [], temas: [] },
       }),
     });
     const cookie = await login(deps);
@@ -525,7 +557,7 @@ describe('investor classification button + persist route', () => {
     interactions: [],
     manifesto: null,
     manifestoVersions: [],
-    interview: null,
+    conversacion: { turnos: [], temas: [] },
     clasificacion: [],
     ...over,
   });

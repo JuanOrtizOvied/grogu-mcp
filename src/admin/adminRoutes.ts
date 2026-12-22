@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import type { AccessTokenIdentity, AccessTokenRow } from '../db/accessTokens.js';
 import type { InvestorSummary } from '../db/investors.js';
+import { TEMAS } from '../domain/manifiestoConversacion.js';
 import type { InvestorDetail } from './investorData.js';
 import { parseRoster } from './roster.js';
 
@@ -450,16 +451,25 @@ function manifestoBlock(d: InvestorDetail): string {
 ${versions ? `<p>Versiones:</p><ul>${versions}</ul>` : ''}`;
 }
 
-function interviewBlock(d: InvestorDetail): string {
-  const iv = d.interview;
-  if (!iv || (iv.answers.length === 0 && !iv.pending)) return '<p>Sin entrevista en curso.</p>';
-  const answers = iv.answers
-    .map((a) => `<li><strong>${esc(a.seccion)}</strong>: ${esc(a.pregunta)} → ${esc(a.respuesta)}</li>`)
+const ESTADO_TURNO = { pendiente: 'sin responder', omitida: 'prefirió no contestar', respondida: '' } as const;
+
+/** Topics understood so far, then every exchange. Superseded answers stay visible as history. */
+function conversationBlock(d: InvestorDetail): string {
+  const { turnos, temas } = d.conversacion;
+  if (turnos.length === 0 && temas.length === 0) return '<p>Sin conversación registrada.</p>';
+  const corregidas = new Set(turnos.map((t) => t.reemplazaA).filter(Boolean));
+  const filasTemas = TEMAS.map((def) => {
+    const t = temas.find((x) => x.tema === def.id);
+    return `<tr><td>${esc(def.titulo)}</td><td>${esc(t?.estado.replaceAll('_', ' ') ?? 'sin tocar')}</td><td>${esc(t?.resumen ?? '')}</td><td>${esc(t?.falta ?? '')}</td></tr>`;
+  }).join('');
+  const filasTurnos = turnos
+    .map((t) => {
+      const nota = corregidas.has(t.id) ? 'corregida después' : t.reemplazaA ? 'corrección' : ESTADO_TURNO[t.estado];
+      return `<tr><td>${esc(t.createdAt)}</td><td>${esc(t.pregunta ?? '(por iniciativa propia)')}</td><td>${esc(t.respuesta ?? '')}</td><td>${esc(nota)}</td></tr>`;
+    })
     .join('');
-  const pending = iv.pending
-    ? `<p>Pregunta pendiente (${esc(iv.pending.seccion)}): ${esc(iv.pending.pregunta)}</p>`
-    : '';
-  return `${answers ? `<ul>${answers}</ul>` : ''}${pending}`;
+  return `<table><thead><tr><th>Tema</th><th>Estado</th><th>Lo que se sabe</th><th>Falta</th></tr></thead><tbody>${filasTemas}</tbody></table>
+<table><thead><tr><th>Fecha</th><th>Pregunta</th><th>Respuesta</th><th>Nota</th></tr></thead><tbody>${filasTurnos}</tbody></table>`;
 }
 
 /** "Clasificar y guardar" — shown only when something is still unsaved or unresolved. */
@@ -490,7 +500,7 @@ ${section(
 ${(d.clasificacion ?? []).length > 0 ? section('Clasificación según el template', classificationTable(d)) : ''}
 ${section('Interacciones', interactionsTable(d))}
 ${section('Manifiesto', manifestoBlock(d))}
-${section('Entrevista del manifiesto', interviewBlock(d))}`;
+${section('Conversación del manifiesto', conversationBlock(d))}`;
 }
 
 const redirect = (location: string, extra: Record<string, string> = {}): Response =>
