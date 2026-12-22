@@ -45,6 +45,70 @@ const GOOD_TOKEN = 'k'.repeat(30);
 const tokenDeps = (over: Partial<FetchDeps> = {}): FetchDeps =>
   baseDeps({ authMode: 'token', verifyToken: undefined, ...over });
 
+describe('REST API (/api)', () => {
+  const apiDeps = (over = {}) =>
+    baseDeps({
+      apiLogin: async (id, pw) => (id === 'ana' && pw === 'ok' ? { token: 'TKN', expiresAt: '2027-01-01T00:00:00.000Z' } : null),
+      apiPortafolio: async (raw) =>
+        raw === 'TKN' ? { status: 200, body: { portafolio: { posiciones: [] } } } : { status: 401, body: { error: 'invalid_token' } },
+      ...over,
+    });
+  const req = (path, init) => handleFetch(new Request(`${PUBLIC_URL}${path}`, init), apiDeps());
+  const loginReq = (body, over = {}) =>
+    handleFetch(
+      new Request(`${PUBLIC_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      }),
+      apiDeps(over),
+    );
+
+  it('POST /api/auth/login returns a token for good credentials', async () => {
+    const res = await loginReq({ usuario: 'ana', password: 'ok' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ token: 'TKN', token_type: 'Bearer', expira_en: '2027-01-01T00:00:00.000Z' });
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+  });
+
+  it('accepts username/email and password/contrasena aliases', async () => {
+    expect((await loginReq({ username: 'ana', contrasena: 'ok' })).status).toBe(200);
+    expect((await loginReq({ email: 'ana', password: 'ok' })).status).toBe(200);
+  });
+
+  it('401 on bad credentials, 400 on missing fields or bad JSON', async () => {
+    expect((await loginReq({ usuario: 'ana', password: 'no' })).status).toBe(401);
+    expect((await loginReq({ usuario: 'ana' })).status).toBe(400);
+    expect((await loginReq('{not json')).status).toBe(400);
+  });
+
+  it('login rejects the wrong method and 404s when not wired', async () => {
+    expect((await req('/api/auth/login', { method: 'GET' })).status).toBe(405);
+    const off = await handleFetch(new Request(`${PUBLIC_URL}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), baseDeps());
+    expect(off.status).toBe(404);
+  });
+
+  it('GET /api/portafolio passes the bearer token through and returns its status/body', async () => {
+    const ok = await req('/api/portafolio', { headers: { Authorization: 'Bearer TKN' } });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ portafolio: { posiciones: [] } });
+    const no = await req('/api/portafolio', {});
+    expect(no.status).toBe(401);
+  });
+
+  it('portafolio rejects the wrong method and 404s when not wired', async () => {
+    expect((await req('/api/portafolio', { method: 'POST' })).status).toBe(405);
+    const off = await handleFetch(new Request(`${PUBLIC_URL}/api/portafolio`), baseDeps());
+    expect(off.status).toBe(404);
+  });
+
+  it('answers CORS preflight', async () => {
+    const res = await req('/api/portafolio', { method: 'OPTIONS' });
+    expect(res.status).toBe(204);
+    expect(res.headers.get('Access-Control-Allow-Methods')).toContain('GET');
+  });
+});
+
 describe('handleFetch', () => {
   it('GET /health -> 200 ok', async () => {
     const res = await handleFetch(new Request(`${PUBLIC_URL}/health`), baseDeps());

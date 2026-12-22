@@ -35,6 +35,10 @@ import {
 } from './db/manifestos.js';
 import { archivar, listarArchivos } from './db/archivos.js';
 import { getConversation, applyTurnPlan } from './db/manifestoConversation.js';
+import { getCuentaPorLogin } from './db/cuentas.js';
+import { issueApiToken, verifyApiToken } from './db/apiTokens.js';
+import { verifyPassword } from './auth/password.js';
+import { loginService, portafolioService } from './api/service.js';
 import { isValidToken, tokenToSub } from './auth/tokenAuth.js';
 import { handleAdmin, type AdminDeps } from './admin/adminRoutes.js';
 import {
@@ -67,6 +71,10 @@ export interface FetchDeps {
   /** Token mode only: reject tokens not pre-registered/active in access_tokens. */
   requireRegistered?: boolean;
   getAccessToken?: (subject: string) => Promise<{ activo: boolean; email: string } | null>;
+  /** Auth service: username/email + password -> opaque token. Absent → /api/auth/login is 404. */
+  apiLogin?: (identificador: string, password: string) => Promise<{ token: string; expiresAt: string | null } | null>;
+  /** Portfolio service: a bearer token -> { status, body }. Absent → /api/portafolio is 404. */
+  apiPortafolio?: (rawToken: string) => Promise<{ status: number; body: unknown }>;
 }
 
 const METADATA_PATH = '/.well-known/oauth-protected-resource';
@@ -99,6 +107,46 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     if (!deps.admin) return json({ error: 'not_found' }, 404);
     return handleAdmin(request, deps.admin);
+  }
+
+  // REST API for other systems: authenticate with username/password, then read the
+  // authenticated investor's portfolio with the returned bearer token. Server-to-server;
+  // permissive CORS is harmless because auth is a bearer token, not a cookie.
+  if (pathname === '/api/auth/login' || pathname === '/api/portafolio') {
+    const cors = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    };
+    const apiJson = (body: unknown, status = 200) => json(body, status, cors);
+    if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+
+    if (pathname === '/api/auth/login') {
+      if (method !== 'POST') return apiJson({ error: 'method_not_allowed' }, 405);
+      if (!deps.apiLogin) return apiJson({ error: 'not_found' }, 404);
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return apiJson({ error: 'invalid_request', error_description: 'Cuerpo JSON inválido.' }, 400);
+      }
+      const str = (v: unknown) => (typeof v === 'string' ? v : '');
+      const identificador = str(body.usuario) || str(body.username) || str(body.email);
+      const password = str(body.password) || str(body.contrasena) || str(body['contraseña']);
+      if (!identificador || !password) {
+        return apiJson({ error: 'invalid_request', error_description: 'Faltan usuario y/o contraseña.' }, 400);
+      }
+      const r = await deps.apiLogin(identificador, password);
+      if (!r) return apiJson({ error: 'invalid_credentials', error_description: 'Usuario o contraseña incorrectos.' }, 401);
+      return apiJson({ token: r.token, token_type: 'Bearer', expira_en: r.expiresAt });
+    }
+
+    // GET /api/portafolio
+    if (method !== 'GET') return apiJson({ error: 'method_not_allowed' }, 405);
+    if (!deps.apiPortafolio) return apiJson({ error: 'not_found' }, 404);
+    const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.get('Authorization') ?? '');
+    const { status, body } = await deps.apiPortafolio(bearer?.[1] ?? '');
+    return apiJson(body, status);
   }
 
   // Accept the MCP endpoint as /mcp or /mcp/<token>. The path form carries the account
@@ -353,6 +401,24 @@ export default {
         requireRegistered:
           env.TOKEN_REQUIRE_REGISTERED === '1' || env.TOKEN_REQUIRE_REGISTERED === 'true',
         getAccessToken: (s) => getAccessToken(grogu.executor, s),
+        apiLogin: (identificador, password) =>
+          loginService(
+            {
+              getCuentaPorLogin: (id) => getCuentaPorLogin(grogu.executor, id),
+              verifyPassword,
+              issueApiToken: (cuentaId) => issueApiToken(grogu.executor, cuentaId, { proposito: 'api' }),
+            },
+            identificador,
+            password,
+          ),
+        apiPortafolio: (raw) =>
+          portafolioService(
+            {
+              verifyApiToken: (t) => verifyApiToken(grogu.executor, t),
+              getPortfolio: (u) => getPortfolio(grogu.executor, u),
+            },
+            raw,
+          ),
       });
     } finally {
       ctx.waitUntil(

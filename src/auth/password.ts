@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 // ---------------------------------------------------------------------------
 // Password hashing for account credentials.
@@ -40,8 +40,7 @@ export async function hashPassword(password: string): Promise<string> {
   if (typeof password !== 'string' || password.length === 0) {
     throw new Error('La contraseña es obligatoria');
   }
-  const salt = new Uint8Array(SALT_BYTES);
-  (globalThis.crypto as Crypto).getRandomValues(salt);
+  const salt = new Uint8Array(randomBytes(SALT_BYTES));
   const hash = await derive(password, salt, ITERATIONS);
   return `pbkdf2$${ITERATIONS}$${Buffer.from(salt).toString('base64')}$${hash.toString('base64')}`;
 }
