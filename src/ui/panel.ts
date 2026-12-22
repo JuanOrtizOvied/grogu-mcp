@@ -51,10 +51,24 @@ function splitPanel(html: string): AppParts {
 }
 
 /**
+ * Arguments for descargar_excel. In weights mode `a` holds a %, so it travels as
+ * peso_pct; sent as an amount, a partial 60/30 would be scaled to 67/33. Plain JS
+ * text because it runs inside the panel iframe.
+ */
+export const EXCEL_ARGS_JS = `function sabbiExcelArgs(posiciones, proporciones) {
+    if (!proporciones) return { posiciones: posiciones };
+    return { posiciones: posiciones.map(function (p) {
+      var q = Object.assign({}, p, { peso_pct: p.a });
+      delete q.a;
+      return q;
+    }) };
+  }`;
+
+/**
  * MCP App document: the panel served to Claude. The app script is held inert
  * (type="text/plain") and only executed once the MCP host delivers the tool
- * result (structuredContent.posiciones). A timeout falls back to the demo data
- * so the panel is never blank.
+ * result (structuredContent.posiciones). Until then, or when there is no portfolio, it shows
+ * a message: the demo data must never be mistaken for the person's portfolio.
  */
 export function buildMcpAppHtml(): string {
   const { before, appCode, after } = splitPanel(loadPanelHtml());
@@ -63,13 +77,34 @@ export function buildMcpAppHtml(): string {
 <script>window.__SABBI_DASHBOARD_VERSION__ = ${JSON.stringify(dashboardVersion())};</script>
 <script type="module">
   import { App } from "https://unpkg.com/@modelcontextprotocol/ext-apps@1.7.5/dist/src/app-with-deps.js";
+  ${EXCEL_ARGS_JS}
   let booted = false;
+  function estado(texto) {
+    let el = document.getElementById("sabbi-estado");
+    if (!texto) { if (el) el.remove(); document.body.classList.remove("sabbi-espera"); return; }
+    if (!el) {
+      el = document.createElement("p");
+      el.id = "sabbi-estado";
+      el.className = "s-body";
+      el.setAttribute("role", "status");
+      el.style.cssText = "padding:32px;text-align:center";
+      document.body.appendChild(el);
+      const css = document.createElement("style");
+      css.textContent = "body.sabbi-espera > *:not(#sabbi-estado) { display: none !important; }";
+      document.head.appendChild(css);
+      document.body.classList.add("sabbi-espera");
+    }
+    el.textContent = texto;
+  }
+  estado("Cargando el portafolio…");
   function runApp(sc) {
     if (booted) return;
-    booted = true;
     const posiciones = sc && sc.posiciones;
+    if (!posiciones || !posiciones.length) { estado("No hay un portafolio para mostrar."); return; }
+    booted = true;
+    estado("");
     if (sc && sc.proporciones) window.__SABBI_PROPORCIONES__ = true;
-    if (posiciones && posiciones.length) window.__SABBI_POSICIONES__ = posiciones;
+    window.__SABBI_POSICIONES__ = posiciones;
     (function start() {
       if (!window.Chart) { setTimeout(start, 50); return; } // wait for Chart.js (CDN)
       const code = document.getElementById("__sabbi-app").textContent;
@@ -89,7 +124,7 @@ export function buildMcpAppHtml(): string {
       const posiciones = (window.__SABBI_POSICIONES__ && window.__SABBI_POSICIONES__.length) ? window.__SABBI_POSICIONES__ : [];
       if (!posiciones.length) { setStatus("No hay posiciones para exportar."); return; }
       setStatus("Generando Excel…");
-      const res = await app.callServerTool({ name: "descargar_excel", arguments: { posiciones } });
+      const res = await app.callServerTool({ name: "descargar_excel", arguments: sabbiExcelArgs(posiciones, window.__SABBI_PROPORCIONES__) });
       if (res && res.isError) {
         const msg = (res.content || []).map((c) => c.text).filter(Boolean).join(" ");
         setStatus("No se pudo generar: " + (msg || "error")); return;
@@ -118,7 +153,6 @@ export function buildMcpAppHtml(): string {
       setStatus("Error al descargar: " + (e && e.message ? e.message : e));
     }
   };
-  setTimeout(() => runApp(null), 4000); // fallback to the inline demo
 </script>`;
   return `${before}${bridge}${after}`;
 }

@@ -96,3 +96,15 @@ Route: one delegated writer (2+ non-trivial files). Forecast: over 400 lines. De
 - Refuted by code: legacy amounts in the admin Excel (`itemsToPosiciones` ignores them) and a portfolio always flagged as
   newer (`TRACE_EXPR` stores the version on every save).
 - Known limit: codes and the numeric product minimum are kept as sent. Browser and live client checks pending.
+- 2026-12-22: native review of d20750f..e9bda0f APPROVED and acknowledged, no blocking findings. Residual: a bare figure
+  without currency in a short label ("Depto 350000") is kept, because product names contain terms and rates. The purge does
+  not clean name/custodian inside `portfolio_versions`; no row needs it, since every version is written already redacted.
+  b3bac11 (panel) exceeds the reviewer budget: covered by its behavior tests only. Pending: merge, live check, purge decision.
+- 2026-12-22: panel checked in headless Chrome (4 portfolios, 5 views, no script errors) and in the client wrapper with a
+  stubbed host (loading, empty, real). Older defects found and fixed, RED 9 -> GREEN, 515 tests + tsc:
+  - the demo portfolio appeared when a result took over 4 s or had no positions, and then blocked the real one;
+  - detail views opened on demo content (a theme and a custodian the person does not have, with an invented reason);
+  - the Excel button sent weights as amounts; a missing expected return showed as 0.00%;
+  - clipped total, unreadable notes and selected row, empty cost charts, demo badge and footer on real data.
+  Simulated base-100 series are now labelled as not real. Whether to show them at all is a pending user decision.
+- The generated panel copy is committed apart (it exceeds the reviewer budget); `bundledAssets.test.ts` proves it equals the source.

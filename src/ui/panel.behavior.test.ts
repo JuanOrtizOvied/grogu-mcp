@@ -11,7 +11,7 @@ function abrirPanel(posiciones: Array<Record<string, unknown>>, proporciones = f
   const elemento = (): any => {
     const hijos: any[] = [];
     const propio: Record<string, any> = {
-      textContent: '', value: '', style: {}, dataset: {}, hijos, options: {},
+      textContent: '', value: '', hidden: false, style: {}, dataset: {}, hijos, options: {},
       classList: { add() {}, remove() {}, contains: () => false },
       appendChild: (h: any) => (hijos.push(h), h),
       insertBefore: (h: any) => h,
@@ -49,6 +49,7 @@ function abrirPanel(posiciones: Array<Record<string, unknown>>, proporciones = f
   const textos = (el: any): string => [el.textContent, ...el.hijos.map(textos)].filter(Boolean).join(' | ');
   return {
     texto: (id: string) => textos(document.getElementById(id)),
+    oculto: (id: string) => document.getElementById(id).hidden === true,
     ver: (view: string) => vistas.find((v) => v.dataset.view === view)!.click(),
   };
 }
@@ -116,5 +117,76 @@ describe('panel source', () => {
     expect(html).toContain('p.lock == null ? "Sin dato"');
     expect(html).not.toMatch(/fp\(p\.(ter|cus), 2\)/);
     expect(html).not.toContain('" · USD " + fma(');
+  });
+});
+
+describe('no conclusions from missing data', () => {
+  it('says nothing about short-term cover without liquidity data', () => {
+    expect(abrirPanel([pos({ liq: 'Sin dato' })]).texto('insight')).not.toMatch(/corto plazo/i);
+  });
+
+  it('calls it a minimum when only part of the liquidity is known', () => {
+    const t = abrirPanel([pos({ a: 1 }), pos({ id: 'p02', n: 'B', a: 1, liq: 'Sin dato' })]).texto('insight');
+    expect(t).toMatch(/corto plazo cubre al menos 50[.,]0%/i);
+  });
+
+  it('agrees on partial costs across views', () => {
+    const p = abrirPanel([pos({ cus: null }), pos({ id: 'p02', n: 'B', ter: null, cus: 0.002 })]);
+    p.ver('comisiones');
+    expect(p.texto('insight')).toMatch(/costo anual conocido es de USD 12/i);
+    expect(p.texto('cm-tot')).toMatch(/^12[.,]000/);
+    expect(p.texto('cm-top-v')).toBe('Sin dato'); // no position has its full cost
+    expect(p.texto('cm-top-n')).toBe('');
+  });
+
+  it('does not claim that an unknown minimum ticket does not apply', () => {
+    expect(loadPanelHtml()).not.toContain('"No aplica"');
+  });
+});
+
+describe('a real portfolio never shows demo content', () => {
+  it('opens the detail of its own largest theme and custodian', () => {
+    const p = abrirPanel([pos({ a: 1, t: 'Chico', cust: 'Banco 1' }), pos({ id: 'p02', n: 'B', a: 5, t: 'Grande', cust: 'Banco 2' })]);
+    p.ver('temas');
+    expect(p.texto('tema-title')).toContain('Grande');
+    p.ver('custodios');
+    expect(p.texto('cust-title')).toBe('Banco 2');
+  });
+
+  it('hides the detail when there is no theme or custodian', () => {
+    const p = abrirPanel([pos({ cust: '' })]);
+    p.ver('temas');
+    p.ver('custodios');
+    expect([p.oculto('tema-detalle'), p.oculto('cust-detalle')]).toEqual([true, true]);
+    expect(p.texto('cust-warn')).toMatch(/ninguna posición tiene custodio/i);
+    expect(p.texto('cust-title') + p.texto('tema-title')).not.toMatch(/Credicorp|Private credit/);
+  });
+
+  it('drops the demo badge, the invented custody reason and the demo footer', () => {
+    const p = abrirPanel([pos({ cust: 'Sura' })]);
+    p.ver('custodios');
+    expect([p.oculto('demo-badge'), p.oculto('cust-motivo-card')]).toEqual([true, true]);
+    expect(p.texto('panel-pie')).not.toMatch(/demostración/i);
+  });
+
+  it('labels the simulated series as not real', () => {
+    expect(loadPanelHtml().match(/Simulación ilustrativa, no es rendimiento real/g)).toHaveLength(4);
+  });
+});
+
+describe('headline figures', () => {
+  it('does not show a missing expected return as 0', () => {
+    expect(abrirPanel([pos({ ret: null })]).texto('k-ret')).toBe('Sin dato');
+    expect(abrirPanel([pos({ ret: [0.05, 0.07] })]).texto('k-ret')).toMatch(/^6[.,]00%$/);
+  });
+
+  it('shows the total without decimals so it fits its card', () => {
+    expect(abrirPanel([pos({ a: 12.5 })]).texto('k-total')).toMatch(/^12[.,]500[.,]000$/);
+  });
+
+  it('hides the cost charts in weights mode, where they would be empty', () => {
+    const p = abrirPanel([pos({ a: 40 })], true);
+    p.ver('comisiones');
+    expect(p.oculto('cm-charts')).toBe(true);
   });
 });

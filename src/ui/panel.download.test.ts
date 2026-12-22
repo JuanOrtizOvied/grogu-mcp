@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildMcpAppHtml, buildPreviewHtml, loadPanelHtml } from './panel.js';
+import vm from 'node:vm';
+import { EXCEL_ARGS_JS, buildMcpAppHtml, buildPreviewHtml, loadPanelHtml } from './panel.js';
 
 describe('panel Excel download button', () => {
   it('MCP App bridge wires the download', () => {
@@ -21,5 +22,24 @@ describe('panel Excel download button', () => {
 
   it('markers intact: buildMcpAppHtml does not throw', () => {
     expect(() => buildMcpAppHtml()).not.toThrow();
+  });
+});
+
+describe('panel bridge', () => {
+  it('sends weights as weights, so a partial 60/30 keeps its figures in the Excel', () => {
+    const args = vm.runInNewContext(`${EXCEL_ARGS_JS}; JSON.stringify([
+      sabbiExcelArgs([{ n: 'A', a: 60 }], true), sabbiExcelArgs([{ n: 'A', a: 0.2 }], false)])`);
+    expect(JSON.parse(args)).toEqual([
+      { posiciones: [{ n: 'A', peso_pct: 60 }] },
+      { posiciones: [{ n: 'A', a: 0.2 }] },
+    ]);
+    expect(buildMcpAppHtml()).toContain(EXCEL_ARGS_JS);
+  });
+
+  it('never falls back to the demo portfolio inside a client', () => {
+    const html = buildMcpAppHtml();
+    expect(html).not.toContain('runApp(null)');
+    expect(html).toContain('Cargando el portafolio');
+    expect(html).toContain('No hay un portafolio para mostrar');
   });
 });
