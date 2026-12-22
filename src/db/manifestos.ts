@@ -45,8 +45,15 @@ export interface ManifestoVersionSummary {
 const NEXT_VERSION_EXPR =
   'COALESCE((SELECT MAX(version) FROM manifesto_versions WHERE user_id = $1 AND name = $2), 0) + 1';
 
-const INSERT_VERSION_SQL = `INSERT INTO manifesto_versions (user_id, name, titulo, secciones, version)
-VALUES ($1, $2, $3, $4, ${NEXT_VERSION_EXPR})
+// Traceability: which answers were in force, and which portfolio version, when this was saved.
+const TRACE_EXPR = `jsonb_build_object(
+  'turn_ids', COALESCE((SELECT jsonb_agg(t.id ORDER BY t.id) FROM manifesto_turns t
+    WHERE t.user_id = $1 AND t.name = $2 AND t.estado = 'respondida'
+      AND NOT EXISTS (SELECT 1 FROM manifesto_turns c WHERE c.reemplaza_a = t.id)), '[]'::jsonb),
+  'portfolio_version', (SELECT MAX(version) FROM portfolio_versions WHERE user_id = $1 AND name = $2))`;
+
+const INSERT_VERSION_SQL = `INSERT INTO manifesto_versions (user_id, name, titulo, secciones, version, metadata)
+VALUES ($1, $2, $3, $4, ${NEXT_VERSION_EXPR}, ${TRACE_EXPR})
 RETURNING id, version`;
 
 const SELECT_LATEST_SQL = `SELECT titulo, secciones, version, created_at FROM manifesto_versions
@@ -61,8 +68,9 @@ ORDER BY version DESC`;
 const SELECT_VERSION_SQL = `SELECT titulo, secciones, version, created_at FROM manifesto_versions
 WHERE user_id = $1 AND name = $2 AND version = $3`;
 
-const RESTORE_VERSION_SQL = `INSERT INTO manifesto_versions (user_id, name, titulo, secciones, version)
-SELECT user_id, name, titulo, secciones, ${NEXT_VERSION_EXPR}
+const RESTORE_VERSION_SQL = `INSERT INTO manifesto_versions (user_id, name, titulo, secciones, version, metadata)
+SELECT user_id, name, titulo, secciones, ${NEXT_VERSION_EXPR},
+  COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('restored_from', version)
 FROM manifesto_versions
 WHERE user_id = $1 AND name = $2 AND version = $3
 RETURNING version`;
@@ -79,6 +87,25 @@ function assertCompleteSections(s: ManifestoSections | undefined): void {
   for (const k of MANIFESTO_SECTION_KEYS) {
     if (typeof s?.[k] !== 'string') throw new Error(`secciones: falta la sección "${k}"`);
   }
+}
+
+/**
+ * Build the full 5 sections from a partial update: sections not sent keep the
+ * exact text of the previous version. The first version needs all of them.
+ */
+export function completarSecciones(
+  cambios: Partial<ManifestoSections>,
+  previo: ManifestoSnapshot | null,
+): ManifestoSections {
+  const enviadas = MANIFESTO_SECTION_KEYS.filter((k) => typeof cambios[k] === 'string');
+  if (enviadas.length === 0) throw new Error('Envía al menos una sección.');
+  const faltantes = MANIFESTO_SECTION_KEYS.filter((k) => !enviadas.includes(k));
+  if (!previo && faltantes.length > 0) {
+    throw new Error(`La primera versión necesita las 5 secciones. Faltan: ${faltantes.join(', ')}.`);
+  }
+  const out = {} as ManifestoSections;
+  for (const k of MANIFESTO_SECTION_KEYS) out[k] = cambios[k] ?? previo!.secciones[k];
+  return out;
 }
 
 function mapSnapshot(row: Record<string, unknown>): ManifestoSnapshot {

@@ -5,6 +5,7 @@ import {
   listManifestoVersions,
   getManifestoVersion,
   restoreManifestoVersion,
+  completarSecciones,
 } from './manifestos.js';
 
 const SECC = {
@@ -126,5 +127,34 @@ describe('restoreManifestoVersion (append copy)', () => {
 
   it('throws when the source version does not exist', async () => {
     await expect(restoreManifestoVersion(queueExec([]), 'u-1', 'default', 9)).rejects.toThrow('no existe');
+  });
+});
+
+describe('completarSecciones (refine one section)', () => {
+  const previo = { titulo: 'T', secciones: SECC, version: 2, createdAt: 'x' };
+
+  it('changes only the sections sent and keeps the rest identical', () => {
+    expect(completarSecciones({ principios: 'nuevos' }, previo)).toEqual({ ...SECC, principios: 'nuevos' });
+  });
+
+  it('needs the 5 sections for the first version', () => {
+    expect(completarSecciones(SECC, null)).toEqual(SECC);
+    expect(() => completarSecciones({ principios: 'x' }, null)).toThrow('filosofia');
+  });
+
+  it('rejects an empty update', () => {
+    expect(() => completarSecciones({}, previo)).toThrow('al menos una');
+  });
+});
+
+describe('traceability metadata', () => {
+  it('records the answers in force and the portfolio version on save, and the source on restore', async () => {
+    const save = queueExec([{ id: 'v1', version: 1 }]);
+    await saveManifestoVersion(save, 'u-1', { secciones: SECC });
+    expect(save.mock.calls[0][0]).toContain("'turn_ids'");
+    expect(save.mock.calls[0][0]).toContain("'portfolio_version'");
+    const restore = queueExec([{ version: 4 }]);
+    await restoreManifestoVersion(restore, 'u-1', 'default', 2);
+    expect(restore.mock.calls[0][0]).toContain("'restored_from'");
   });
 });

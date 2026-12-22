@@ -18,8 +18,43 @@ RETURNING id`;
 const INSERT_ITEM_SQL = `INSERT INTO portfolio_items (portfolio_id, producto, ticker_isin, monto, moneda, custodio, metadata)
 VALUES ($1, $2, $3, $4, $5, $6, $7)`;
 
+const NEXT_VERSION =
+  'COALESCE((SELECT MAX(version) FROM portfolio_versions WHERE user_id = $1 AND name = $2), 0) + 1';
+
+// Portfolios saved before versioning existed have no version yet: capture what is
+// stored now, so replacing it does not lose it. No-op once any version exists.
+const SNAPSHOT_BASELINE_SQL = `INSERT INTO portfolio_versions (user_id, name, items, version)
+SELECT $1::uuid, $2::text, jsonb_agg(jsonb_build_object(
+    'producto', producto, 'ticker_isin', ticker_isin, 'moneda', moneda, 'custodio', custodio,
+    'metadata', metadata - 'a' - 'monto') ORDER BY id), 1
+FROM portfolio_items
+WHERE portfolio_id = $3
+  AND NOT EXISTS (SELECT 1 FROM portfolio_versions WHERE user_id = $1 AND name = $2)
+HAVING count(*) > 0`;
+
+const INSERT_VERSION_SQL = `INSERT INTO portfolio_versions (user_id, name, items, version)
+VALUES ($1, $2, $3::jsonb, ${NEXT_VERSION})`;
+
+/** An item as kept in history: same data, without any absolute amount. */
+function sinMontos(item: PortfolioItem): Record<string, unknown> {
+  let metadata = item.metadata ?? null;
+  if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) {
+    const { a: _a, monto: _monto, ...resto } = metadata as Record<string, unknown>;
+    metadata = resto;
+  }
+  return {
+    producto: item.producto,
+    ticker_isin: item.ticker_isin ?? null,
+    moneda: item.moneda ?? null,
+    custodio: item.custodio ?? null,
+    metadata,
+  };
+}
+
 /**
- * Replace the user's named portfolio with the given items.
+ * Replace the user's named portfolio with the given items, keeping every earlier
+ * one in portfolio_versions. History is written BEFORE the delete, so a failure
+ * halfway never loses a portfolio.
  * NOTE: this issues several statements and is NOT wrapped in a transaction yet;
  * atomicity (BEGIN/COMMIT around delete + inserts) is a known follow-up.
  */
@@ -36,6 +71,9 @@ export async function savePortfolio(
 
   const up = await exec(UPSERT_PORTFOLIO_SQL, [userId, name]);
   const portfolioId = up.rows[0].id as string;
+
+  await exec(SNAPSHOT_BASELINE_SQL, [userId, name, portfolioId]);
+  await exec(INSERT_VERSION_SQL, [userId, name, JSON.stringify(items.map(sinMontos))]);
 
   await exec('DELETE FROM portfolio_items WHERE portfolio_id = $1', [portfolioId]);
 
