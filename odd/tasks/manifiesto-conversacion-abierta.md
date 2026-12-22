@@ -72,12 +72,12 @@ Out: internal score, rubric, consent text, portfolio history UI, scrubbing amoun
 - Writes only to the LOCAL database, and only additive.
 
 ## Tasks
-- [ ] T1 — Amount redaction + interaction log sanitizing
-- [ ] T2 — Schema + conversation domain and data layer
-- [ ] T3 — Portfolio versions + manifesto save metadata
-- [ ] T4 — Tools, prompt, instructions, annotations, wiring; remove the old interview modules
-- [ ] T5 — Admin view
-- [ ] T6 — Legacy import in migrate + recovery script; verify against the local database
+- [x] T1  — Amount redaction + interaction log sanitizing (a11c1d1; RED→GREEN, tests + tsc main/worker green)
+- [x] T2  — Schema + conversation domain and data layer (e9a199b; RED→GREEN, tests + tsc main/worker green)
+- [x] T3  — Portfolio versions + manifesto save metadata (73d3331; RED→GREEN, tests + tsc main/worker green)
+- [x] T4  — Tools, prompt, instructions, annotations, wiring; remove the old interview modules (29ea489; RED→GREEN, tests + tsc main/worker green)
+- [x] T5  — Admin view (d124d3c; RED→GREEN, tests + tsc main/worker green)
+- [x] T6  — Legacy import in migrate + recovery script; verify against the local database (7dcefff; RED→GREEN, tests + tsc main/worker green)
 
 Route: one delegated writer (writer trigger: 2+ non-trivial files).
 Forecast: over 400 authored lines. Delivery: ask-on-risk; ask when the user wants to deliver.
@@ -90,3 +90,11 @@ Forecast: over 400 authored lines. Delivery: ask-on-risk; ask when the user want
 
 ## Progress log
 - 2026-12-22: baseline 379 tests + tsc green on `main` (2f6e804). Branch created.
+- 2026-12-22: T1–T6 done. 427 tests + tsc main/worker green; `npm run build` and `wrangler deploy --dry-run` OK.
+  Local DB: schema applied twice, 11 legacy turns imported then 0. End-to-end check in a rolled-back transaction OK.
+  `recover:entrevistas` dry run (local): 19 answers from 3 people; NOT applied.
+- Deviations: `mostrar_manifiesto` previews a partial draft over the saved text (it used to blank the other sections);
+  `contexto_manifiesto` also returns portfolio weights and `guardar_manifiesto` keeps the previous title.
+- Known limits: baseline snapshots of pre-`peso` portfolios lose their proportions, because only amounts existed;
+  the manifesto text itself is not redacted (the guidance asks for percentages); writes in one turn are sequential,
+  not transactional (the answer is stored first). Rendering and confirmations in ChatGPT/Claude not tested live.
