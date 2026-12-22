@@ -87,3 +87,13 @@ describe('guardarRecuperados', () => {
     expect(exec.mock.calls[0][0]).toMatch(/NOT EXISTS[\s\S]*entrevista_previa/);
   });
 });
+
+describe('after a philosophy reset', () => {
+  it('older interviews are not imported again, and recovered turns go to the archive', async () => {
+    const exec = vi.fn(async (_sql: string, _params: unknown[]) => ({ rows: [] }));
+    await importLegacyInterviews(exec);
+    expect(exec.mock.calls[0][0]).toMatch(/NOT EXISTS[\s\S]*archivos[\s\S]*'filosofia'[\s\S]*created_at > i\.updated_at/);
+    await guardarRecuperados(exec, [{ userId: 'u1', pregunta: '¿?', respuesta: 'a', ref: 'log:1', createdAt: 't' }]);
+    expect(exec.mock.calls[1][0]).toMatch(/COALESCE\(\(SELECT a\.name FROM archivos[\s\S]*'default'\)/);
+  });
+});

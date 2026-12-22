@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { loadInvestorDetail, loadInteractionsPage, type InvestorDataDeps } from './investorData.js';
+import { loadInvestorDetail, loadArchivo, loadInteractionsPage, type InvestorDataDeps } from './investorData.js';
 import type { InvestorSummary } from '../db/investors.js';
 
 const investor: InvestorSummary = {
@@ -32,6 +32,7 @@ function deps(over: Partial<InvestorDataDeps> = {}): InvestorDataDeps {
     getManifesto: async () => null,
     listManifestoVersions: async () => [],
     getConversation: async () => ({ turnos: [], temas: [] }),
+    listArchivos: async () => [],
     ...over,
   };
 }
@@ -128,5 +129,32 @@ describe('loadInteractionsPage', () => {
     expect((await run({ pagina: 99 })).page).toMatchObject({ pagina: 3, paginas: 3 });
     expect((await run({ pagina: 0 })).page).toMatchObject({ pagina: 1 });
     expect((await run({ tema: 'manifiesto', pagina: 1 })).page).toMatchObject({ pagina: 1, paginas: 1 });
+  });
+});
+
+describe('loadArchivo', () => {
+  const archivos = [
+    { id: '2', tipo: 'filosofia' as const, name: 'archivo-f', createdAt: 'x' },
+    { id: '1', tipo: 'portafolio' as const, name: 'archivo-p', createdAt: 'x' },
+  ];
+
+  it('reads the archived name, only for what was archived', async () => {
+    const leidos: string[] = [];
+    const d = deps({
+      listArchivos: async () => archivos,
+      getPortfolio: async (_u, name) => { leidos.push(`p:${name}`); return null; },
+      getManifesto: async (_u, name) => { leidos.push(`m:${name}`); return null; },
+      listManifestoVersions: async (_u, name) => { leidos.push(`v:${name}`); return []; },
+      getConversation: async (_u, name) => { leidos.push(`c:${name}`); return { turnos: [], temas: [] }; },
+    });
+    expect((await loadArchivo(d, 'u1', '1'))?.archivo.tipo).toBe('portafolio');
+    expect(leidos).toEqual(['p:archivo-p']);
+    leidos.length = 0;
+    await loadArchivo(d, 'u1', '2');
+    expect(leidos.sort()).toEqual(['c:archivo-f', 'm:archivo-f', 'v:archivo-f']);
+  });
+
+  it('is null for an archive that is not of this person', async () => {
+    expect(await loadArchivo(deps({ listArchivos: async () => archivos }), 'u1', '99')).toBeNull();
   });
 });

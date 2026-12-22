@@ -22,8 +22,9 @@ RETURNING id, completo`;
 const INSERT_ITEM_SQL = `INSERT INTO portfolio_items (portfolio_id, producto, ticker_isin, monto, moneda, custodio, metadata)
 VALUES ($1, $2, $3, $4, $5, $6, $7)`;
 
-const NEXT_VERSION =
-  'COALESCE((SELECT MAX(version) FROM portfolio_versions WHERE user_id = $1 AND name = $2), 0) + 1';
+// Counts archived portfolios too: after a reset the numbers keep growing, so a manifesto
+// written with version 5 still notices that version 6 is newer.
+const NEXT_VERSION = 'COALESCE((SELECT MAX(version) FROM portfolio_versions WHERE user_id = $1), 0) + 1';
 
 // Portfolios saved before versioning existed have no version yet: capture what is
 // stored now, so replacing it does not lose it. No rows once any version exists.

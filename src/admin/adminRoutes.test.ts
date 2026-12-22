@@ -309,6 +309,7 @@ describe('handleAdmin', () => {
           { n: 'B', c: 'Renta fija', a: 40, g: 'Perú', liq: 'Media' },
         ],
         interactions: [{ id: '1', tool: 'consultar_canon', args: { q: 'x' }, resultado: null, created_at: '2026-03-02' }],
+        archivos: [],
         conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
         manifesto: null,
         manifestoVersions: [],
@@ -335,6 +336,7 @@ describe('handleAdmin', () => {
         investor: investorOne,
         posiciones: [],
         interactions: [],
+        archivos: [],
         conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
         manifesto: null,
         manifestoVersions: [],
@@ -457,6 +459,7 @@ describe('handleAdmin', () => {
         investor: investorOne,
         posiciones: [{ n: 'Fondo Mixto', c: 'Mixto', a: 10, g: 'EEUU', liq: 'Media' }],
         interactions: [],
+        archivos: [],
         conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
         manifesto: null,
         manifestoVersions: [],
@@ -506,6 +509,7 @@ describe('handleAdmin', () => {
         investor: investorOne,
         posiciones: [{ n: 'A', c: 'Renta variable', a: 100, g: 'EEUU', liq: 'Alta' }],
         interactions: [],
+        archivos: [],
         conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
         manifesto: null,
         manifestoVersions: [],
@@ -559,7 +563,8 @@ describe('investor classification button + persist route', () => {
     investor,
     posiciones: [{ n: 'Apple', c: 'RV', g: 'EEUU', liq: 'Alta', a: 100 }],
     interactions: [],
-    conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
+    archivos: [],
+        conteoInteracciones: { portafolio: 0, canon: 1, manifiesto: 0, otros: 0 },
     manifesto: null,
     manifestoVersions: [],
     conversacion: { turnos: [], temas: [] },
@@ -668,5 +673,77 @@ describe('interactions by topic', () => {
     expect(getInteractions).not.toHaveBeenCalled();
     getInteractions.mockResolvedValueOnce(null as never);
     expect((await ver(deps, url)).status).toBe(404);
+  });
+});
+
+describe('reset portfolio / philosophy', () => {
+  const investor = {
+    userId: 'u1', oauth_sub: 'tok_a', email: null, display_name: null, created_at: '2026-02-01',
+    nombre: 'Ana', apellidos: 'Paz', tokenEmail: null, empresa: null, activo: true,
+  };
+  const detalle = (over = {}) => ({
+    investor,
+    posiciones: [{ n: 'A', c: 'Renta variable', a: 100, g: 'EEUU', liq: 'Alta' as const }],
+    interactions: [],
+    conteoInteracciones: { portafolio: 0, canon: 0, manifiesto: 0, otros: 0 },
+    manifesto: { titulo: 'T', version: 1, createdAt: 'x', secciones: { filosofia: 'f', digo_vs_tengo: '', me_formo: '', principios: '', puntos_ciegos: '' } },
+    manifestoVersions: [],
+    conversacion: { turnos: [], temas: [] },
+    archivos: [{ id: '4', tipo: 'filosofia' as const, name: 'archivo-x', createdAt: '2026-12-22T15:00:00Z' }],
+    ...over,
+  });
+  const ver = async (deps: AdminDeps, url: string, method = 'GET') =>
+    handleAdmin(new Request(url, { method, headers: { Cookie: await login(deps) } }), deps);
+
+  it('offers both resets, each with a confirmation, and lists what is inactive', async () => {
+    const { deps } = fakeDeps({ getInvestor: async () => detalle() });
+    const body = await (await ver(deps, 'https://x/admin/investors/u1')).text();
+    expect(body).toContain('action="/admin/investors/u1/resetear/portafolio"');
+    expect(body).toContain('action="/admin/investors/u1/resetear/filosofia"');
+    expect(body.match(/return confirm\(/g)).toHaveLength(2);
+    expect(body).toContain('Información inactiva');
+    expect(body).toContain('/admin/investors/u1/inactivo/4');
+  });
+
+  it('hides each button when there is nothing to reset', async () => {
+    const { deps } = fakeDeps({ getInvestor: async () => detalle({ posiciones: [], manifesto: null, archivos: [] }) });
+    const body = await (await ver(deps, 'https://x/admin/investors/u1')).text();
+    expect(body).not.toContain('/resetear/');
+    expect(body).not.toContain('Información inactiva');
+  });
+
+  it('POST archives the chosen part and goes back to the person', async () => {
+    const resetear = vi.fn(async () => true);
+    const { deps } = fakeDeps({ resetear });
+    const res = await ver(deps, 'https://x/admin/investors/u1/resetear/filosofia', 'POST');
+    expect(res.status).toBe(303);
+    expect(res.headers.get('Location')).toBe('/admin/investors/u1');
+    expect(resetear).toHaveBeenCalledWith('u1', 'filosofia');
+  });
+
+  it('never resets without a session, on GET, or for an unknown part', async () => {
+    const resetear = vi.fn(async () => true);
+    const { deps } = fakeDeps({ resetear });
+    const url = 'https://x/admin/investors/u1/resetear/portafolio';
+    expect((await handleAdmin(new Request(url, { method: 'POST' }), deps)).status).toBe(401);
+    await ver(deps, url);
+    await ver(deps, 'https://x/admin/investors/u1/resetear/todo', 'POST');
+    expect(resetear).not.toHaveBeenCalled();
+  });
+
+  it('shows an inactive philosophy read-only', async () => {
+    const d = detalle();
+    const getArchivo = vi.fn(async () => ({
+      investor, archivo: d.archivos[0], posiciones: [], manifesto: d.manifesto, manifestoVersions: [], conversacion: d.conversacion,
+    }));
+    const { deps } = fakeDeps({ getArchivo });
+    const res = await ver(deps, 'https://x/admin/investors/u1/inactivo/4');
+    expect(getArchivo).toHaveBeenCalledWith('u1', '4');
+    const body = await res.text();
+    expect(body).toMatch(/inactiva/i);
+    expect(body).toContain('<dd>f</dd>');
+    expect(body).not.toContain('/resetear/');
+    getArchivo.mockResolvedValueOnce(null as never);
+    expect((await ver(deps, 'https://x/admin/investors/u1/inactivo/9')).status).toBe(404);
   });
 });

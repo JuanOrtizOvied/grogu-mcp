@@ -64,6 +64,7 @@ Con `AUTH_ENABLED=true`, grogu actúa como **OAuth Resource Server**: valida el 
 Qué se persiste (en `GROGU_DATABASE_URL`, tres partes separadas):
 - `users`: perfil ligado al `sub` de Auth0 (sin contraseña).
 - `portfolios` / `portfolio_items`: `guardar_portafolio` guarda las posiciones del usuario (pesos, sin montos).
+- `archivos`: cada reseteo hecho desde `/admin` (portafolio o filosofía). No borra nada: lo que la persona tenía queda inactivo y se puede consultar en su ficha, en "Información inactiva".
 - `interactions`: cada llamada a un tool (nombre + args **saneados**: sin secretos ni montos). Las consultas al canon guardan además un extracto de las fichas devueltas (`resultado`). En `/admin`, el historial de cada persona se filtra por tema: Portafolio, Canon o Manifiesto.
 
 Setup de Auth0:

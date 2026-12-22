@@ -27,7 +27,7 @@ const groguExec: QueryExecutor = (sql, params) => pool.query(sql, params);
 const classify = composeLeafClassifier((n) => getLeafByName(poolExecutor, n), makeLlmLeafClassifier({}));
 
 async function main() {
-  const { rows: ports } = await pool.query(`SELECT id, user_id FROM portfolios ORDER BY id`);
+  const { rows: ports } = await pool.query(`SELECT id, user_id FROM portfolios WHERE name = 'default' ORDER BY id`);
   let candidatos = 0;
   let updated = 0;
   let sinResolver = 0;

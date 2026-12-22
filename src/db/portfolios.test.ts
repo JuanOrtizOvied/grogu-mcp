@@ -151,3 +151,16 @@ describe('getPortfolio', () => {
     await expect(getPortfolio(queueExec(), '')).rejects.toThrow('userId es obligatorio');
   });
 });
+
+describe('version numbers after a reset', () => {
+  it('count archived portfolios too, so a newer portfolio always has a higher number', async () => {
+    const sqls: string[] = [];
+    const exec = async (sql: string) => {
+      sqls.push(sql);
+      return { rows: sql.includes('RETURNING id, completo') ? [{ id: 'pf', completo: null }] : [] };
+    };
+    await savePortfolio(exec, 'u1', []);
+    const insert = sqls.find((q) => q.startsWith('INSERT INTO portfolio_versions (user_id, name, items, completo'));
+    expect(insert).toContain('(SELECT MAX(version) FROM portfolio_versions WHERE user_id = $1)');
+  });
+});

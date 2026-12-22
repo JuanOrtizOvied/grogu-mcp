@@ -33,6 +33,7 @@ import {
   getManifestoVersion,
   restoreManifestoVersion,
 } from './db/manifestos.js';
+import { archivar, listarArchivos } from './db/archivos.js';
 import { getConversation, applyTurnPlan } from './db/manifestoConversation.js';
 import { isValidToken, tokenToSub } from './auth/tokenAuth.js';
 import { handleAdmin, type AdminDeps } from './admin/adminRoutes.js';
@@ -43,7 +44,7 @@ import {
   getAccessToken,
 } from './db/accessTokens.js';
 import { listInvestors, getInvestor } from './db/investors.js';
-import { loadInteractionsPage, loadInvestorDetail } from './admin/investorData.js';
+import { loadArchivo, loadInteractionsPage, loadInvestorDetail, type InvestorDataDeps } from './admin/investorData.js';
 import { encryptToken, decryptToken } from './admin/tokenCrypto.js';
 import { itemsToPosiciones } from './mcp/userContext.js';
 import { lookThroughAllocation, classifyPositionsToTemplate } from './domain/lookThrough.js';
@@ -286,6 +287,19 @@ export default {
       (n) => getLeafByName(boba.executor, n),
       makeLlmLeafClassifier({ apiKey }),
     );
+    const investorReads: InvestorDataDeps = {
+      getInvestor: (id) => getInvestor(grogu.executor, id),
+      getPortfolio: (id, name) => getPortfolio(grogu.executor, id, name),
+      listInteractions: (id, o) => listInteractionsByUser(grogu.executor, id, o),
+      countInteractions: (id) => countInteractionsByTema(grogu.executor, id),
+      getManifesto: (id, name) => getLatestManifesto(grogu.executor, id, name),
+      listManifestoVersions: (id, name) => listManifestoVersions(grogu.executor, id, name),
+      getConversation: (id, name) => getConversation(grogu.executor, id, name),
+      listArchivos: (id) => listarArchivos(grogu.executor, id),
+      // Prefer the classification persisted at save time; recompute (catalog → LLM) only when absent.
+      classifyPositions: (posiciones) =>
+        classifyPositionsToTemplate(posiciones, adminClassifier, CROSSWALK, { preferStored: true }),
+    };
     const admin: AdminDeps | undefined = env.ADMIN_SECRET
       ? {
           adminSecret: env.ADMIN_SECRET,
@@ -296,32 +310,10 @@ export default {
           listAccessTokens: () => listAccessTokens(grogu.executor),
           deactivateAccessToken: (s) => deactivateAccessToken(grogu.executor, s),
           listInvestors: () => listInvestors(grogu.executor),
-          getInvestor: (userId) =>
-            loadInvestorDetail(
-              {
-                getInvestor: (id) => getInvestor(grogu.executor, id),
-                getPortfolio: (id) => getPortfolio(grogu.executor, id),
-                listInteractions: (id, o) => listInteractionsByUser(grogu.executor, id, o),
-                countInteractions: (id) => countInteractionsByTema(grogu.executor, id),
-                getManifesto: (id) => getLatestManifesto(grogu.executor, id),
-                listManifestoVersions: (id) => listManifestoVersions(grogu.executor, id),
-                getConversation: (id) => getConversation(grogu.executor, id),
-                // Prefer the classification persisted at save time; recompute (catalog → LLM) only when absent.
-                classifyPositions: (posiciones) =>
-                  classifyPositionsToTemplate(posiciones, adminClassifier, CROSSWALK, { preferStored: true }),
-              },
-              userId,
-            ),
-          getInteractions: (userId, opts) =>
-            loadInteractionsPage(
-              {
-                getInvestor: (id) => getInvestor(grogu.executor, id),
-                listInteractions: (id, o) => listInteractionsByUser(grogu.executor, id, o),
-                countInteractions: (id) => countInteractionsByTema(grogu.executor, id),
-              },
-              userId,
-              opts,
-            ),
+          getInvestor: (userId) => loadInvestorDetail(investorReads, userId),
+          getInteractions: (userId, opts) => loadInteractionsPage(investorReads, userId, opts),
+          getArchivo: (userId, archivoId) => loadArchivo(investorReads, userId, archivoId),
+          resetear: (userId, tipo) => archivar(grogu.executor, userId, tipo),
           descargarExcelInversionista: async (userId) => {
             const portfolio = await getPortfolio(grogu.executor, userId);
             if (!portfolio) return null;

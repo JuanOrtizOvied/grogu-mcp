@@ -9,7 +9,8 @@ import {
   type TemaInteraccion,
 } from '../domain/interacciones.js';
 import type { ConteoInteracciones, InteractionRow } from '../db/interactions.js';
-import type { InteractionsPage, InvestorDetail } from './investorData.js';
+import { TIPOS_ARCHIVO, type Archivo, type TipoArchivo } from '../db/archivos.js';
+import type { ArchivoDetail, InteractionsPage, InvestorDetail } from './investorData.js';
 import { parseRoster } from './roster.js';
 
 /**
@@ -31,6 +32,10 @@ export interface AdminDeps {
   /** Investor console (read-only). Absent → the console links/pages are hidden/404. */
   listInvestors?: () => Promise<InvestorSummary[]>;
   getInvestor?: (userId: string) => Promise<InvestorDetail | null>;
+  /** Make the active portfolio or philosophy inactive, deleting nothing. Absent → 404. */
+  resetear?: (userId: string, tipo: TipoArchivo) => Promise<boolean>;
+  /** Read one inactive portfolio or philosophy. Absent → 404. */
+  getArchivo?: (userId: string, archivoId: string) => Promise<ArchivoDetail | null>;
   /** One page of a person's tool calls, optionally for one topic. Absent → 404. */
   getInteractions?: (
     userId: string,
@@ -379,7 +384,7 @@ function section(title: string, inner: string): string {
   return `<h2>${esc(title)}</h2>${inner}`;
 }
 
-function portfolioTable(d: InvestorDetail): string {
+function portfolioTable(d: Pick<InvestorDetail, 'posiciones'>): string {
   if (d.posiciones.length === 0) return '<p>Sin portafolio guardado.</p>';
   const rows = d.posiciones
     .map(
@@ -523,7 +528,7 @@ ${interactionsTable(d.interactions)}
 ${paginas}`;
 }
 
-function manifestoBlock(d: InvestorDetail): string {
+function manifestoBlock(d: Pick<InvestorDetail, 'manifesto' | 'manifestoVersions'>): string {
   if (!d.manifesto) return '<p>Sin manifiesto.</p>';
   const secs = Object.entries(d.manifesto.secciones)
     .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v) || '<span class="off">(vacío)</span>'}</dd>`)
@@ -539,7 +544,7 @@ ${versions ? `<p>Versiones:</p><ul>${versions}</ul>` : ''}`;
 const ESTADO_TURNO = { pendiente: 'sin responder', omitida: 'prefirió no contestar', respondida: '' } as const;
 
 /** Topics understood so far, then every exchange. Superseded answers stay visible as history. */
-function conversationBlock(d: InvestorDetail): string {
+function conversationBlock(d: Pick<InvestorDetail, 'conversacion'>): string {
   const { turnos, temas } = d.conversacion;
   if (turnos.length === 0 && temas.length === 0) return '<p>Sin conversación registrada.</p>';
   const corregidas = new Set(turnos.map((t) => t.reemplazaA).filter(Boolean));
@@ -567,8 +572,52 @@ function clasificarButton(d: InvestorDetail): string {
 </form>`;
 }
 
+const RESET: Record<TipoArchivo, { boton: string; confirmar: string; inactivo: string }> = {
+  portafolio: {
+    boton: 'Resetear portafolio',
+    confirmar: 'El portafolio actual quedará inactivo y la persona tendrá que compartirlo de nuevo. No se borra nada. ¿Continuar?',
+    inactivo: 'Portafolio inactivo',
+  },
+  filosofia: {
+    boton: 'Resetear filosofía',
+    confirmar:
+      'El manifiesto, sus versiones y toda la conversación quedarán inactivos, y las preguntas empezarán de nuevo. No se borra nada. ¿Continuar?',
+    inactivo: 'Filosofía inactiva',
+  },
+};
+
+function resetButton(userId: string, tipo: TipoArchivo): string {
+  const { boton, confirmar } = RESET[tipo];
+  return `<form method="post" action="/admin/investors/${encodeURIComponent(userId)}/resetear/${tipo}" onsubmit="return confirm('${esc(confirmar)}')" style="margin:.6rem 0">
+  <button type="submit">${boton}</button>
+</form>`;
+}
+
+function archivosList(userId: string, archivos: Archivo[]): string {
+  const filas = archivos
+    .map(
+      (a) =>
+        `<li><a href="/admin/investors/${encodeURIComponent(userId)}/inactivo/${encodeURIComponent(a.id)}">${RESET[a.tipo].inactivo}</a> — reseteado el ${esc(fechaPeru(a.createdAt))} (Perú)</li>`,
+    )
+    .join('');
+  return `<p>Lo que esta persona tenía antes de cada reseteo. Se conserva completo, pero el asistente ya no lo usa.</p><ul>${filas}</ul>`;
+}
+
+function archivoPage(d: ArchivoDetail): string {
+  const { archivo, investor } = d;
+  const contenido =
+    archivo.tipo === 'portafolio'
+      ? section('Portafolio', portfolioTable(d))
+      : section('Manifiesto', manifestoBlock(d)) + section('Conversación del manifiesto', conversationBlock(d));
+  return `<h1>${RESET[archivo.tipo].inactivo} de ${esc(personName(investor))}</h1>
+<p><a href="/admin/investors/${encodeURIComponent(investor.userId)}">← Volver a la ficha</a></p>
+<p>Reseteado el ${esc(fechaPeru(archivo.createdAt))} (Perú). Solo lectura: el asistente ya no lo usa.</p>
+${contenido}`;
+}
+
 function investorDetailPage(d: InvestorDetail): string {
   const i = d.investor;
+  const hayFilosofia = !!d.manifesto || d.conversacion.turnos.length > 0 || d.conversacion.temas.length > 0;
   return `<h1>${esc(personName(i))}</h1>
 <p><a href="/admin/investors">← Volver a inversionistas</a></p>
 ${section('Identidad', `<dl>
@@ -580,7 +629,7 @@ ${section('Identidad', `<dl>
 </dl>`)}
 ${section(
   'Portafolio',
-  `${d.posiciones.length > 0 ? `<p><a href="/admin/investors/${encodeURIComponent(i.userId)}/excel">Descargar Excel ↓</a></p>${clasificarButton(d)}` : ''}${portfolioTable(d)}`,
+  `${d.posiciones.length > 0 ? `<p><a href="/admin/investors/${encodeURIComponent(i.userId)}/excel">Descargar Excel ↓</a></p>${clasificarButton(d)}` : ''}${portfolioTable(d)}${d.posiciones.length > 0 ? resetButton(i.userId, 'portafolio') : ''}`,
 )}
 ${(d.clasificacion ?? []).length > 0 ? section('Clasificación según el template', classificationTable(d)) : ''}
 ${section(
@@ -588,7 +637,9 @@ ${section(
   temasNav(i.userId, d.conteoInteracciones, null) + interactionsTable(d.interactions),
 )}
 ${section('Manifiesto', manifestoBlock(d))}
-${section('Conversación del manifiesto', conversationBlock(d))}`;
+${section('Conversación del manifiesto', conversationBlock(d))}
+${hayFilosofia ? resetButton(i.userId, 'filosofia') : ''}
+${d.archivos.length > 0 ? section('Información inactiva', archivosList(i.userId, d.archivos)) : ''}`;
 }
 
 const redirect = (location: string, extra: Record<string, string> = {}): Response =>
@@ -662,6 +713,31 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     if (deps.clasificarInversionista) await deps.clasificarInversionista(userId);
     // Back to the detail page; its button vanishes once everything is saved and resolved.
     return redirect(`/admin/investors/${encodeURIComponent(userId)}`);
+  }
+
+  const resetMatch = /^\/admin\/investors\/([^/]+)\/resetear\/([^/]+)$/.exec(pathname);
+  if (resetMatch && method === 'POST') {
+    const tipo = TIPOS_ARCHIVO.find((t) => t === resetMatch[2]);
+    if (tipo && deps.resetear) {
+      const userId = decodeURIComponent(resetMatch[1]);
+      await deps.resetear(userId, tipo);
+      return redirect(`/admin/investors/${encodeURIComponent(userId)}`);
+    }
+  }
+
+  const archivoMatch = /^\/admin\/investors\/([^/]+)\/inactivo\/([^/]+)$/.exec(pathname);
+  if (archivoMatch && method === 'GET') {
+    const archivo = deps.getArchivo
+      ? await deps.getArchivo(decodeURIComponent(archivoMatch[1]), decodeURIComponent(archivoMatch[2]))
+      : null;
+    if (!archivo) {
+      return page(
+        'Información inactiva',
+        '<h1>Información inactiva</h1><p>No encontrada.</p><p><a href="/admin/investors">← Volver</a></p>',
+        404,
+      );
+    }
+    return page('Información inactiva', archivoPage(archivo));
   }
 
   const interMatch = /^\/admin\/investors\/([^/]+)\/interacciones$/.exec(pathname);

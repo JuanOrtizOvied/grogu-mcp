@@ -20,7 +20,13 @@ const json = (v: unknown): any => (typeof v === 'string' ? JSON.parse(v) : v);
 
 /** Copy interviews in progress. Returns how many turns were added. */
 export async function importLegacyInterviews(exec: QueryExecutor): Promise<number> {
-  const { rows } = await exec('SELECT user_id, name, answers, pending, updated_at FROM manifesto_interview', []);
+  // An interview older than a philosophy reset must not come back to life.
+  const { rows } = await exec(
+    `SELECT user_id, name, answers, pending, updated_at FROM manifesto_interview i
+     WHERE NOT EXISTS (SELECT 1 FROM archivos a
+       WHERE a.user_id = i.user_id AND a.tipo = 'filosofia' AND a.created_at > i.updated_at)`,
+    [],
+  );
   let added = 0;
   for (const r of rows) {
     const ref = `interview:${r.user_id}:${r.name}`;
@@ -128,10 +134,15 @@ export async function leerEntrevistasBorradas(exec: QueryExecutor): Promise<Turn
 }
 
 // A logged save may have failed, leaving that interview in manifesto_interview: migrate-grogu
-// already imported it, so the same exchange is not added twice.
+// already imported it, so the same exchange is not added twice. A turn older than a
+// philosophy reset belongs to what was archived then, not to the active conversation.
 const INSERT_RECOVERED_SQL = `INSERT INTO manifesto_turns
   (user_id, name, pregunta, respuesta, estado, origen, origen_ref, created_at, answered_at)
-SELECT $1::uuid, 'default', $2::text, $3::text, 'respondida', 'log', $4::text, $5::timestamptz, $5::timestamptz
+SELECT $1::uuid,
+  COALESCE((SELECT a.name FROM archivos a
+    WHERE a.user_id = $1::uuid AND a.tipo = 'filosofia' AND a.created_at > $5::timestamptz
+    ORDER BY a.id LIMIT 1), 'default'),
+  $2::text, $3::text, 'respondida', 'log', $4::text, $5::timestamptz, $5::timestamptz
 WHERE NOT EXISTS (SELECT 1 FROM manifesto_turns
   WHERE user_id = $1::uuid AND origen = 'entrevista_previa'
     AND respuesta = $3::text AND (pregunta IS NULL OR pregunta = $2::text))

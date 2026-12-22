@@ -1,6 +1,7 @@
 import type { InvestorSummary } from '../db/investors.js';
 import type { ConteoInteracciones, InteractionRow, ListInteractionsOpts } from '../db/interactions.js';
 import { TEMAS_INTERACCION, type TemaInteraccion } from '../domain/interacciones.js';
+import type { Archivo } from '../db/archivos.js';
 import type { PortfolioItem } from '../db/portfolios.js';
 import type { ManifestoSnapshot, ManifestoVersionSummary } from '../db/manifestos.js';
 import type { Conversacion } from '../domain/manifiestoConversacion.js';
@@ -24,6 +25,8 @@ export interface InvestorDetail {
   manifestoVersions: ManifestoVersionSummary[];
   /** The whole manifesto conversation, including superseded answers. */
   conversacion: Conversacion;
+  /** Earlier portfolios and philosophies made inactive by a reset, newest first. */
+  archivos: Archivo[];
   /** How each product was homologated into the Excel template (empty when not computed). */
   clasificacion?: PositionClassification[];
   /**
@@ -36,12 +39,14 @@ export interface InvestorDetail {
 /** Per-user read operations the detail view composes (injectable for tests). */
 export interface InvestorDataDeps {
   getInvestor: (userId: string) => Promise<InvestorSummary | null>;
-  getPortfolio: (userId: string) => Promise<{ items: PortfolioItem[] } | null>;
+  /** `name` selects an archive; without it, what is active. */
+  getPortfolio: (userId: string, name?: string) => Promise<{ items: PortfolioItem[] } | null>;
   listInteractions: (userId: string, opts?: ListInteractionsOpts) => Promise<InteractionRow[]>;
   countInteractions: (userId: string) => Promise<ConteoInteracciones>;
-  getManifesto: (userId: string) => Promise<ManifestoSnapshot | null>;
-  listManifestoVersions: (userId: string) => Promise<ManifestoVersionSummary[]>;
-  getConversation: (userId: string) => Promise<Conversacion>;
+  getManifesto: (userId: string, name?: string) => Promise<ManifestoSnapshot | null>;
+  listManifestoVersions: (userId: string, name?: string) => Promise<ManifestoVersionSummary[]>;
+  getConversation: (userId: string, name?: string) => Promise<Conversacion>;
+  listArchivos: (userId: string) => Promise<Archivo[]>;
   /** Optional: homologate the reconstructed positions into template leaves (LLM-backed). */
   classifyPositions?: (posiciones: Posicion[]) => Promise<PositionClassification[]>;
 }
@@ -83,13 +88,14 @@ export async function loadInvestorDetail(
   const investor = await deps.getInvestor(userId);
   if (!investor) return null;
 
-  const [portfolio, interactions, conteoInteracciones, manifesto, manifestoVersions, conversacion] = await Promise.all([
+  const [portfolio, interactions, conteoInteracciones, manifesto, manifestoVersions, conversacion, archivos] = await Promise.all([
     deps.getPortfolio(userId),
     deps.listInteractions(userId, { limit: RECIENTES }),
     deps.countInteractions(userId),
     deps.getManifesto(userId),
     deps.listManifestoVersions(userId),
     deps.getConversation(userId),
+    deps.listArchivos(userId),
   ]);
 
   // peso (%) -> Posicion.a; legacy montos are ignored by itemsToPosiciones.
@@ -113,8 +119,37 @@ export async function loadInvestorDetail(
     manifesto,
     manifestoVersions,
     conversacion,
+    archivos,
     clasificacion,
     // Visibility reflects the STORED state (not the on-the-fly recompute above).
     clasificacionPendiente: hayClasificacionPendiente(posiciones),
   };
+}
+
+/** One inactive portfolio or philosophy, as it was when it was reset. */
+export type ArchivoDetail = Pick<
+  InvestorDetail,
+  'investor' | 'posiciones' | 'manifesto' | 'manifestoVersions' | 'conversacion'
+> & { archivo: Archivo };
+
+export async function loadArchivo(
+  deps: InvestorDataDeps,
+  userId: string,
+  archivoId: string,
+): Promise<ArchivoDetail | null> {
+  const [investor, archivos] = await Promise.all([deps.getInvestor(userId), deps.listArchivos(userId)]);
+  const archivo = archivos.find((a) => a.id === archivoId);
+  if (!investor || !archivo) return null;
+  const { name } = archivo;
+  const vacio = { investor, archivo, posiciones: [], manifesto: null, manifestoVersions: [], conversacion: { turnos: [], temas: [] } };
+  if (archivo.tipo === 'portafolio') {
+    const portfolio = await deps.getPortfolio(userId, name);
+    return { ...vacio, posiciones: itemsToPosiciones(portfolio?.items ?? []) };
+  }
+  const [manifesto, manifestoVersions, conversacion] = await Promise.all([
+    deps.getManifesto(userId, name),
+    deps.listManifestoVersions(userId, name),
+    deps.getConversation(userId, name),
+  ]);
+  return { ...vacio, manifesto, manifestoVersions, conversacion };
 }
