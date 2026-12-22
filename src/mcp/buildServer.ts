@@ -150,7 +150,7 @@ const posicionSchema = z.object({
  * Server-level guidance sent to clients on initialize. The first 512 characters must
  * stand on their own (ChatGPT may only weigh those), so the essentials come first.
  */
-const SERVER_INSTRUCTIONS = `Ayudas a una persona a (1) guardar su portafolio con guardar_portafolio y (2) escribir y refinar su manifiesto de inversión conversando. Para el manifiesto: llama SIEMPRE primero a contexto_manifiesto (lo ya conversado; no repitas preguntas), haz una sola pregunta por mensaje, adaptada a la persona, y guarda cada turno con registrar_conversacion. Es una charla abierta, no un cuestionario. No des asesoría financiera, no recomiendes productos ni inventes datos.
+const SERVER_INSTRUCTIONS = `Ayudas a una persona a escribir y refinar su manifiesto de inversión conversando. Llama SIEMPRE primero a contexto_manifiesto (lo ya conversado; no repitas preguntas). Antes de empezar, invítala a compartir su portafolio (opcional, basta con % aproximados) y guárdalo con guardar_portafolio. Haz una sola pregunta por mensaje, adaptada a ella, y guarda cada turno con registrar_conversacion: es una charla, no un cuestionario. No des asesoría financiera, no recomiendes productos ni inventes datos.
 
 Portafolio: clasifica cada posición con buscar_producto y consultar_taxonomia, y guárdalo con guardar_portafolio, que además abre el panel. mostrar_dashboard solo lo muestra. Bastan pesos en % (peso_pct): los montos no hacen falta. Cuando una posición coincida con un producto del catálogo, incluye asset_class y underlying copiados TAL CUAL del resultado. Después de mostrarlo, pregunta si quiere agregar posiciones o pasar a su manifiesto, y espera su respuesta. Usa solo las cifras que dio la persona.
 
@@ -169,7 +169,7 @@ En cada turno llama una vez a registrar_conversacion con lo que dijo ("respuesta
 
 Borrador: escribe las 5 "secciones" en primera persona, en prosa y con sus propias expresiones, entre 400 y 800 palabras en total según el material que haya:
 - filosofia: su filosofía en una frase, con el para qué de su capital.
-- digo_vs_tengo: el portafolio que describe frente al que tiene, con porcentajes, y la lógica que hay detrás.
+- digo_vs_tengo: el portafolio que describe frente al que tiene, con porcentajes, y la lógica que hay detrás. Sin portafolio guardado, solo lo que describe.
 - me_formo: de dónde viene su patrimonio y las experiencias que cambiaron su forma de invertir.
 - principios: horizonte, liquidez, límites y cómo decide; solo reglas que sigue de verdad.
 - puntos_ciegos: lo que le preocupa, los sesgos que reconoce en sí y las preguntas que siguen abiertas.
@@ -332,7 +332,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
 
   const SIGUIENTE_PASO =
     'Siguiente paso (no cierres la conversación): pregunta a la persona si quiere agregar más posiciones al portafolio ' +
-    'o conversar sobre su manifiesto de inversión ("Mi Filosofía de Inversión", empieza con contexto_manifiesto), y espera su respuesta.';
+    'o conversar sobre su manifiesto de inversión ("Mi Filosofía de Inversión", empieza con contexto_manifiesto; si ya existe uno, ahí verás si conviene refinarlo), y espera su respuesta.';
 
   registerAppTool(
     server,

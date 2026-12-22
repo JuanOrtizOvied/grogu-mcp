@@ -153,6 +153,18 @@ CREATE TABLE IF NOT EXISTS manifesto_topics (
   UNIQUE (user_id, name, tema, version)
 );
 
+-- 4f) Answers to the invitation to share the portfolio (optional). Append-only; the
+-- latest one applies, so a new chat does not invite again.
+CREATE TABLE IF NOT EXISTS manifesto_portfolio_choices (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name       text NOT NULL DEFAULT 'default',
+  eleccion   text NOT NULL CHECK (eleccion IN ('mas_adelante', 'prefiere_no_compartir')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_manifesto_portfolio_choices_user
+  ON manifesto_portfolio_choices(user_id, name, id DESC);
+
 -- 5) Access tokens (admin allowlist). A token is minted in the admin UI and tied
 -- to a real person. Only the DERIVED subject (tok_<sha256>) is stored — the raw
 -- token is NEVER persisted. At /mcp the subject is looked up to accept/reject the

@@ -124,9 +124,9 @@ describe('getPortfolio', () => {
 
   it('returns the items when present', async () => {
     const items = [{ producto: 'Fondo A', ticker_isin: null, monto: 1, moneda: 'USD', custodio: null, metadata: null }];
-    const exec = queueExec([{ id: 'p-1', completo: false }], items);
+    const exec = queueExec([{ id: 'p-1', completo: false, version: 4 }], items);
     const r = await getPortfolio(exec, 'u-1');
-    expect(r).toEqual({ portfolioId: 'p-1', items, completo: false });
+    expect(r).toEqual({ portfolioId: 'p-1', items, completo: false, version: 4 });
     expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default']);
     expect(exec.mock.calls[1][1]).toEqual(['p-1']);
   });

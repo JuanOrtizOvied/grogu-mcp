@@ -34,6 +34,8 @@ export interface ManifestoSnapshot {
   secciones: ManifestoSections;
   version: number;
   createdAt: string;
+  /** Portfolio version in force when it was saved; absent when there was none. */
+  portfolioVersion?: number;
 }
 
 export interface ManifestoVersionSummary {
@@ -56,7 +58,9 @@ const INSERT_VERSION_SQL = `INSERT INTO manifesto_versions (user_id, name, titul
 VALUES ($1, $2, $3, $4, ${NEXT_VERSION_EXPR}, ${TRACE_EXPR})
 RETURNING id, version`;
 
-const SELECT_LATEST_SQL = `SELECT titulo, secciones, version, created_at FROM manifesto_versions
+const SELECT_LATEST_SQL = `SELECT titulo, secciones, version, created_at,
+  (metadata->>'portfolio_version')::int AS portfolio_version
+FROM manifesto_versions
 WHERE user_id = $1 AND name = $2
 ORDER BY version DESC
 LIMIT 1`;
@@ -114,6 +118,7 @@ function mapSnapshot(row: Record<string, unknown>): ManifestoSnapshot {
     secciones: parseSections(row.secciones),
     version: row.version as number,
     createdAt: row.created_at as string,
+    ...(typeof row.portfolio_version === 'number' ? { portfolioVersion: row.portfolio_version } : {}),
   };
 }
 

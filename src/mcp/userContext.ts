@@ -14,7 +14,7 @@ export interface PersistenceDeps {
   upsertUser: (input: { oauth_sub: string; email?: string | null }) => Promise<{ id: string }>;
   logInteraction: (input: { userId: string | null; tool: string; args?: unknown }) => Promise<void>;
   savePortfolio: (userId: string, items: PortfolioItem[], completo: boolean | null) => Promise<unknown>;
-  getPortfolio: (userId: string) => Promise<{ items: PortfolioItem[]; completo?: boolean | null } | null>;
+  getPortfolio: (userId: string) => Promise<{ items: PortfolioItem[]; completo?: boolean | null; version?: number | null } | null>;
   saveManifesto: (
     userId: string,
     m: { titulo?: string | null; secciones: ManifestoSections },

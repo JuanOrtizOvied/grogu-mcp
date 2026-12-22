@@ -13,12 +13,18 @@ describe('getConversation', () => {
     const exec = queueExec(
       [{ id: 7, pregunta: '¿?', respuesta: 'r', temas: ['riesgo'], estado: 'respondida', reemplaza_a: 3, created_at: 't' }],
       [{ tema: 'riesgo', estado: 'parcial', resumen: 'x', falta: null, version: 2 }],
+      [{ eleccion: 'mas_adelante' }],
     );
     expect(await getConversation(exec, 'u-1')).toEqual({
       turnos: [{ id: '7', pregunta: '¿?', respuesta: 'r', temas: ['riesgo'], estado: 'respondida', reemplazaA: '3', createdAt: 't' }],
       temas: [{ tema: 'riesgo', estado: 'parcial', resumen: 'x', falta: null, version: 2 }],
+      eleccionPortafolio: 'mas_adelante',
     });
     expect(exec.mock.calls[1][0]).toContain('DISTINCT ON (tema)');
+  });
+
+  it('has no portfolio choice until the person answers the invitation', async () => {
+    expect((await getConversation(queueExec(), 'u-1')).eleccionPortafolio).toBeNull();
   });
 
   it('requires a userId', async () => {
@@ -74,6 +80,14 @@ describe('applyTurnPlan', () => {
     });
     await applyTurnPlan(exec, 'u-1', { temas: [{ tema: 'riesgo', estado: 'parcial', resumen: 'x', falta: null }] });
     expect(exec).toHaveBeenCalledTimes(2);
+  });
+
+  it('appends the answer to the portfolio invitation', async () => {
+    const exec = queueExec();
+    await applyTurnPlan(exec, 'u-1', { temas: [], portafolio: 'prefiere_no_compartir' });
+    expect(exec.mock.calls).toHaveLength(1);
+    expect(exec.mock.calls[0][0]).toContain('INSERT INTO manifesto_portfolio_choices');
+    expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default', 'prefiere_no_compartir']);
   });
 
   it('inserts corrections and never deletes', async () => {

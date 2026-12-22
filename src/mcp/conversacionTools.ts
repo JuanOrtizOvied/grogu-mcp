@@ -4,10 +4,13 @@ import { MANIFESTO_SECTION_KEYS, type ManifestoSnapshot } from '../db/manifestos
 import { GuardadoParcialError } from '../db/manifestoConversation.js';
 import type { PortfolioItem } from '../db/portfolios.js';
 import {
+  ELECCIONES_PORTAFOLIO,
   TEMA_ESTADOS,
   TEMA_IDS,
   planTurno,
   vistaConversacion,
+  type EstadoPortafolio,
+  type PortafolioGuardado,
   type VistaConversacion,
 } from '../domain/manifiestoConversacion.js';
 import { itemsToPosiciones, recordToolCall, type PersistenceDeps } from './userContext.js';
@@ -23,6 +26,16 @@ export const SOLO_LECTURA = { readOnlyHint: true, destructiveHint: false, openWo
 /** Tools that save something. Nothing here is destructive: every save adds a version. */
 export const GUARDA = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
 
+/** One line per portfolio state, for the host LLM. */
+const NOTA_PORTAFOLIO: Record<EstadoPortafolio, string> = {
+  sin_invitar: 'todavía no hay uno guardado y no se le ha invitado a compartirlo. Es opcional.',
+  mas_adelante: 'no hay uno guardado; prefirió dejarlo para más adelante. No repitas la invitación al empezar.',
+  prefiere_no_compartir: 'prefirió no compartirlo. No vuelvas a pedírselo; si lo ofrece, usa guardar_portafolio.',
+  parcial: 'es solo una parte de lo que tiene: no saques conclusiones sobre lo que falta.',
+  completo: 'la persona dijo que es todo su portafolio.',
+  sin_confirmar: 'no se sabe si está completo. Antes de sacar conclusiones de lo que no aparece, pregúntaselo.',
+};
+
 export const SIN_IDENTIDAD = 'No hay identidad disponible: el usuario no está autenticado.';
 
 /** How to lead the conversation. Shared by the prompt and contexto_manifiesto. */
@@ -33,6 +46,8 @@ export const REGLAS_CONVERSACION = `Cómo conversar:
 - Pregunta de forma abierta. No expliques el concepto ni sugieras la respuesta antes de que la persona hable.
 - Si algo quedó vago y es importante, profundiza una vez. Si prefiere no hablar de un tema, respétalo.
 - Guarda sus palabras textuales, sin resumirlas ni mejorarlas.
+- El portafolio es muy útil pero opcional: nunca condiciones a él la charla, el borrador ni el guardado. Invita una vez a compartirlo, explicando para qué sirve, y no insistas.
+- Sin portafolio guardado, en "digo_vs_tengo" escribe solo lo que la persona describe, dilo así, no inventes cifras y deja el contraste como pregunta abierta. Si lo comparte después, refina solo lo que confirme o contradiga.
 - Ofrece un borrador en cuanto haya material para un texto honesto, o cuando la persona lo pida. Lo que falte va como pregunta abierta; nunca lo inventes.
 - Un manifiesto nunca está terminado: se puede refinar una sección, corregir una respuesta o sumar un tema en cualquier momento, sin rehacer el resto.
 - Usa porcentajes, no montos. Señala las tensiones entre lo que dice y lo que tiene sin juzgar. No recomiendes productos ni des asesoría financiera.
@@ -41,6 +56,7 @@ export const REGLAS_CONVERSACION = `Cómo conversar:
 /** Asked after every saved version. */
 export const INVITACION_A_REFINAR =
   'Hazle una sola invitación a seguir, breve y concreta: nombra un vacío o una tensión real de lo que contó y qué ganaría su manifiesto al aclararlo. ' +
+  'Puede ser compartir su portafolio, si no lo hizo y no dijo que prefiere no hacerlo. ' +
   'Si prefiere dejarlo ahí, respétalo y recuérdale que puede volver cuando quiera a cambiar una sección, corregir una respuesta o sumar un tema.';
 
 type ToolText = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
@@ -93,16 +109,28 @@ function serializarContexto(
       v.respuestas.map((r) => `${r.id} · ${r.pregunta ?? '(lo contó por iniciativa propia)'} → ${r.respuesta}`),
     )}`,
     `Preguntas ya hechas (no las repitas):\n${lista(v.preguntas_hechas)}`,
-    portafolio.length
-      ? `Portafolio guardado (pesos en %):\n${lista(
-          portafolio.map((p) => `${p.producto}: ${p.peso}% · ${p.clase} · ${p.geografia} · liquidez ${p.liquidez}`),
-        )}`
-      : 'Portafolio: todavía no hay uno guardado. Invita a compartirlo y guárdalo con guardar_portafolio; si prefiere conversar primero, está bien.',
+    `Portafolio: ${NOTA_PORTAFOLIO[v.portafolio]}` +
+      (portafolio.length
+        ? `\nPesos en %:\n${lista(
+            portafolio.map((p) => `${p.producto}: ${p.peso}% · ${p.clase} · ${p.geografia} · liquidez ${p.liquidez}`),
+          )}`
+        : ''),
     manifiesto
       ? `Manifiesto actual (versión ${manifiesto.version}):\n${MANIFESTO_SECTION_KEYS.map((k) => `[${k}] ${manifiesto.secciones[k]}`).join('\n')}`
       : 'Manifiesto: todavía no existe.',
   ];
   return bloques.join('\n\n');
+}
+
+type PortafolioLeido = Awaited<ReturnType<PersistenceDeps['getPortfolio']>>;
+
+/** Whether there is a usable portfolio, and whether it changed after the current manifesto. */
+function portafolioGuardado(p: PortafolioLeido, manifiesto: ManifestoSnapshot | null): PortafolioGuardado {
+  return {
+    existe: itemsToPosiciones(p?.items ?? []).length > 0,
+    completo: p?.completo ?? null,
+    nuevo: manifiesto !== null && (p?.version ?? 0) > (manifiesto.portfolioVersion ?? 0),
+  };
 }
 
 export function registerConversacionTools(server: McpServer, persistence: PersistenceDeps): void {
@@ -126,11 +154,12 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
           persistence.getManifesto(user.id),
           persistence.getPortfolio(user.id),
         ]);
-        const vista = vistaConversacion(conversacion, manifiesto?.version ?? null);
+        const vista = vistaConversacion(conversacion, manifiesto?.version ?? null, portafolioGuardado(guardado, manifiesto));
+        const { portafolio: estado_portafolio, ...resto } = vista;
         const portafolio = resumirPortafolio(guardado?.items ?? []);
         return {
           ...text(serializarContexto(vista, portafolio, manifiesto)),
-          structuredContent: { ...vista, portafolio, manifiesto },
+          structuredContent: { ...resto, estado_portafolio, portafolio, manifiesto },
         };
       } catch (e) {
         return text(`No se pudo leer la conversación: ${e instanceof Error ? e.message : String(e)}`, true);
@@ -173,6 +202,12 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
           .string()
           .optional()
           .describe('La próxima pregunta, con las palabras exactas que vas a usar. Una sola. Omítela si vas a mostrar un borrador.'),
+        portafolio: z
+          .enum(ELECCIONES_PORTAFOLIO)
+          .optional()
+          .describe(
+            'Solo si la invitaste a compartir su portafolio y no lo hizo: mas_adelante, o prefiere_no_compartir. Se puede enviar sin "respuesta".',
+          ),
         repreguntar: z
           .boolean()
           .optional()
@@ -183,8 +218,10 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
     async (input, extra) => {
       const user = await recordToolCall(persistence, extra, 'registrar_conversacion', input);
       if (!user) return text(SIN_IDENTIDAD);
-      if (!input.respuesta?.trim() && !input.omitir && !input.temas?.length && !input.siguiente_pregunta?.trim()) {
-        return text('No hay nada que guardar: envía "respuesta", "omitir", "temas" o "siguiente_pregunta".', true);
+      const hayAlgo =
+        input.respuesta?.trim() || input.omitir || input.temas?.length || input.siguiente_pregunta?.trim() || input.portafolio;
+      if (!hayAlgo) {
+        return text('No hay nada que guardar: envía "respuesta", "omitir", "temas", "portafolio" o "siguiente_pregunta".', true);
       }
       let guardado = 'Guardado.';
       try {
@@ -195,6 +232,7 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
           corrigeRespuestaId: input.corrige_respuesta_id,
           siguientePregunta: input.siguiente_pregunta,
           repreguntar: input.repreguntar,
+          portafolio: input.portafolio,
         });
         if (!r.ok) return text(`No se guardó nada. ${r.error}`, true);
         if (r.plan.yaGuardada) guardado = 'Esa respuesta ya estaba guardada; no se duplicó.';
@@ -206,11 +244,12 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
 
       // From here on everything is stored: a failed read must not be reported as a failed save.
       try {
-        const [conversacion, manifiesto] = await Promise.all([
+        const [conversacion, manifiesto, portafolio] = await Promise.all([
           persistence.getConversation(user.id),
           persistence.getManifesto(user.id),
+          persistence.getPortfolio(user.id),
         ]);
-        const v = vistaConversacion(conversacion, manifiesto?.version ?? null);
+        const v = vistaConversacion(conversacion, manifiesto?.version ?? null, portafolioGuardado(portafolio, manifiesto));
         return {
           ...text(
             `${guardado} ${v.siguiente_paso}\n\nTemas:\n${serializarTemas(v, false)}\n\n` +
@@ -221,6 +260,7 @@ export function registerConversacionTools(server: McpServer, persistence: Persis
             pendiente: v.pendiente,
             preguntas_hechas: v.preguntas_hechas,
             listo_para_borrador: v.listo_para_borrador,
+            estado_portafolio: v.portafolio,
             siguiente_paso: v.siguiente_paso,
           },
         };

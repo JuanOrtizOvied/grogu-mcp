@@ -39,6 +39,7 @@ function memoria() {
       for (const t of p.temas) {
         conv.temas = [...conv.temas.filter((x) => x.tema !== t.tema), { ...t, version: 1 }];
       }
+      if (p.portafolio) conv.eleccionPortafolio = p.portafolio;
       if (p.nuevaPregunta) conv.turnos.push({ ...base, id: id(), pregunta: p.nuevaPregunta, estado: 'pendiente' });
     },
   };
@@ -163,6 +164,36 @@ describe('open manifesto conversation (tools)', () => {
     await m.deps.saveManifesto('u1', { secciones: { ...resto, filosofia } });
     const t = texto(await c.callTool({ name: 'contexto_manifiesto', arguments: {} }));
     expect(t.indexOf('[filosofia] f')).toBeLessThan(t.indexOf('[digo_vs_tengo] d'));
+  });
+
+  it('works from start to save without a portfolio, and a new chat does not invite again', async () => {
+    m.deps.getPortfolio = async () => null;
+    const inicio = await c.callTool({ name: 'contexto_manifiesto', arguments: {} });
+    expect(datos(inicio).estado_portafolio).toBe('sin_invitar');
+    expect(texto(inicio)).toMatch(/opcional/i);
+    expect((await registrar({ portafolio: 'mas_adelante', siguiente_pregunta: '¿Cómo empezaste a invertir?' })).isError).toBeFalsy();
+
+    const otro = await (await connect(m.deps)).callTool({ name: 'contexto_manifiesto', arguments: {} });
+    expect(datos(otro).estado_portafolio).toBe('mas_adelante');
+    expect(texto(otro)).toMatch(/no repitas la invitación/i);
+
+    expect((await registrar({ respuesta: 'Con mi primer sueldo' })).isError).toBeFalsy();
+    expect((await c.callTool({ name: 'guardar_manifiesto', arguments: { secciones: SECC } })).isError).toBeFalsy();
+  });
+
+  it('records the choice without an answer', async () => {
+    const r = await registrar({ portafolio: 'prefiere_no_compartir' });
+    expect(r.isError).toBeFalsy();
+    expect(m.conv.eleccionPortafolio).toBe('prefiere_no_compartir');
+  });
+
+  it('flags a portfolio that arrived after the manifesto', async () => {
+    await c.callTool({ name: 'guardar_manifiesto', arguments: { secciones: SECC } });
+    const previo = await m.deps.getPortfolio('u1');
+    m.deps.getPortfolio = async () => ({ ...previo!, completo: false, version: 1 });
+    const r = await c.callTool({ name: 'contexto_manifiesto', arguments: {} });
+    expect(datos(r).estado_portafolio).toBe('parcial');
+    expect(datos(r).siguiente_paso).toMatch(/confirma o contradice/i);
   });
 
   it('is anonymous-safe', async () => {

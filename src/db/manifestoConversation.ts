@@ -30,6 +30,11 @@ VALUES ($1, $2, $3, $4, $5, $6,
 const INSERT_QUESTION_SQL = `INSERT INTO manifesto_turns (user_id, name, pregunta, estado)
 VALUES ($1, $2, $3, 'pendiente')`;
 
+const SELECT_CHOICE_SQL = `SELECT eleccion FROM manifesto_portfolio_choices
+WHERE user_id = $1 AND name = $2 ORDER BY id DESC LIMIT 1`;
+
+const INSERT_CHOICE_SQL = `INSERT INTO manifesto_portfolio_choices (user_id, name, eleccion) VALUES ($1, $2, $3)`;
+
 /** Read the whole conversation: every turn plus the current state of each topic. */
 export async function getConversation(
   exec: QueryExecutor,
@@ -39,6 +44,7 @@ export async function getConversation(
   if (!userId?.trim()) throw new Error('userId es obligatorio');
   const turnos = await exec(SELECT_TURNS_SQL, [userId, name]);
   const temas = await exec(SELECT_TOPICS_SQL, [userId, name]);
+  const eleccion = await exec(SELECT_CHOICE_SQL, [userId, name]);
   return {
     turnos: turnos.rows.map((r) => ({
       id: String(r.id),
@@ -56,6 +62,7 @@ export async function getConversation(
       falta: r.falta ?? null,
       version: r.version,
     })),
+    eleccionPortafolio: eleccion.rows[0]?.eleccion ?? null,
   };
 }
 
@@ -94,6 +101,7 @@ export async function applyTurnPlan(
         exec(INSERT_TOPIC_SQL, [userId, name, t.tema, t.estado, t.resumen, t.falta]),
       );
     }
+    if (plan.portafolio) await exec(INSERT_CHOICE_SQL, [userId, name, plan.portafolio]);
     if (plan.nuevaPregunta) await exec(INSERT_QUESTION_SQL, [userId, name, plan.nuevaPregunta]);
   } catch (e) {
     if (!plan.insertar && !plan.responder) throw e;

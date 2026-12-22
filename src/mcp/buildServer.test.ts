@@ -634,6 +634,7 @@ describe('manifesto tools, prompt and instructions', () => {
     expect(content.text).toContain('contexto_manifiesto');
     expect(content.text).toContain('registrar_conversacion');
     expect(content.text).toContain('mostrar_manifiesto');
+    expect(content.text).toMatch(/sin portafolio/i);
   });
 
   it('exposes server instructions that order portfolio before manifesto', () => {
@@ -647,6 +648,8 @@ describe('manifesto tools, prompt and instructions', () => {
     expect(head).toContain('contexto_manifiesto');
     expect(head).toContain('registrar_conversacion');
     expect(head).toMatch(/una sola pregunta/i);
+    expect(head).toMatch(/portafolio[^.]*opcional/i);
+    expect(head).toMatch(/ni inventes datos/);
   });
 
   it('declares on every tool whether it only reads (clients ask to confirm the ones that do not)', async () => {

@@ -109,11 +109,17 @@ export interface TemaActual extends TemaCambio {
   version: number;
 }
 
+/** What the person said when invited to share their portfolio. It is optional. */
+export const ELECCIONES_PORTAFOLIO = ['mas_adelante', 'prefiere_no_compartir'] as const;
+export type EleccionPortafolio = (typeof ELECCIONES_PORTAFOLIO)[number];
+
 export interface Conversacion {
   /** Every turn, oldest first, including superseded ones. */
   turnos: Turno[];
   /** Current version of each touched topic. */
   temas: TemaActual[];
+  /** Latest answer to the portfolio invitation; null/absent = not invited yet. */
+  eleccionPortafolio?: EleccionPortafolio | null;
 }
 
 export interface TurnoInput {
@@ -123,6 +129,7 @@ export interface TurnoInput {
   corrigeRespuestaId?: string;
   siguientePregunta?: string;
   repreguntar?: boolean;
+  portafolio?: EleccionPortafolio;
 }
 
 /** Writes to perform for one turn, already validated and redacted. */
@@ -134,6 +141,7 @@ export interface TurnoPlan {
   nuevaPregunta?: string;
   /** The same answer was already stored (usually a client retry), so it is not added again. */
   yaGuardada?: boolean;
+  portafolio?: EleccionPortafolio;
 }
 
 export type PlanResult = { ok: true; plan: TurnoPlan } | { ok: false; error: string };
@@ -235,6 +243,8 @@ export function planTurno(actual: Conversacion, input: TurnoInput): PlanResult {
     if (!igual) plan.temas.push(cambio);
   }
 
+  if (input.portafolio && input.portafolio !== actual.eleccionPortafolio) plan.portafolio = input.portafolio;
+
   return { ok: true, plan };
 }
 
@@ -242,6 +252,25 @@ export function planTurno(actual: Conversacion, input: TurnoInput): PlanResult {
 const TEMAS_PARA_BORRADOR = 4;
 /** Older answers are represented by the topic summaries, to keep the payload bounded. */
 const RESPUESTAS_COMPLETAS = 40;
+
+/** The saved portfolio as the conversation needs it. */
+export interface PortafolioGuardado {
+  existe: boolean;
+  /** Whether the person said it is their whole portfolio; null = not said. */
+  completo: boolean | null;
+  /** True when it was saved or changed after the current manifesto. */
+  nuevo: boolean;
+}
+
+export type EstadoPortafolio = EleccionPortafolio | 'sin_invitar' | 'parcial' | 'completo' | 'sin_confirmar';
+
+const SIN_PORTAFOLIO: PortafolioGuardado = { existe: false, completo: null, nuevo: false };
+
+function estadoPortafolio(p: PortafolioGuardado, eleccion: EleccionPortafolio | null | undefined): EstadoPortafolio {
+  if (!p.existe) return eleccion ?? 'sin_invitar';
+  if (p.completo === null) return 'sin_confirmar';
+  return p.completo ? 'completo' : 'parcial';
+}
 
 export interface VistaConversacion {
   temas: Array<{
@@ -257,30 +286,67 @@ export interface VistaConversacion {
   preguntas_hechas: string[];
   respuestas: Array<{ id: string; pregunta: string | null; respuesta: string; temas: TemaId[] }>;
   listo_para_borrador: boolean;
+  portafolio: EstadoPortafolio;
   siguiente_paso: string;
 }
 
-function siguientePaso(pendiente: Turno | undefined, listo: boolean, version: number | null): string {
+const INVITAR_PORTAFOLIO =
+  'Todavía no la has invitado a compartir su portafolio. Hazlo una vez, antes de seguir con las preguntas (si pidió otra cosa, atiéndela primero): ' +
+  'cuéntale que así podrás preguntarle por sus decisiones reales, que es opcional y que bastan los bloques principales con % aproximados, sin montos. ' +
+  'Si lo comparte, usa guardar_portafolio. Si prefiere otro momento o no compartirlo, regístralo en "portafolio" y sigue conversando con normalidad.';
+
+function siguientePaso(
+  pendiente: Turno | undefined,
+  listo: boolean,
+  version: number | null,
+  estado: EstadoPortafolio,
+  portafolioNuevo: boolean,
+): string {
   if (pendiente) {
     return `Haz esta pregunta (o espera su respuesta si ya la hiciste) y detente: "${pendiente.pregunta}"`;
   }
   if (version !== null) {
+    const base = `Ya existe un manifiesto (versión ${version}). Si la persona quiere cambiar una sección o una respuesta, trabaja solo esa parte. `;
+    if (portafolioNuevo) {
+      return (
+        base +
+        'Su portafolio es más reciente que ese manifiesto: dile qué confirma o contradice de lo que contó y, si aporta algo, ' +
+        'propón refinar solo lo afectado (en general, digo_vs_tengo).'
+      );
+    }
+    const invitacion =
+      estado === 'sin_invitar' || estado === 'mas_adelante'
+        ? 'Esa invitación puede ser compartir su portafolio, si es lo que más le aportaría. '
+        : '';
     return (
-      `Ya existe un manifiesto (versión ${version}). Si la persona quiere cambiar una sección o una respuesta, trabaja solo esa parte. ` +
-      'Si no pidió nada concreto, ofrece una sola invitación basada en un vacío o una tensión real de lo que contó; si dice que no, respétalo.'
+      base +
+      'Si no pidió nada concreto, ofrece una sola invitación basada en un vacío o una tensión real de lo que contó. ' +
+      invitacion +
+      'Si dice que no, respétalo.'
     );
   }
+  if (estado === 'sin_invitar') return INVITAR_PORTAFOLIO;
   if (listo) {
     return 'Ya hay material para un primer borrador: ofrécelo. Lo que falte queda como pregunta abierta, sin inventarlo.';
   }
-  return 'Sigue el hilo de lo que contó la persona y elige tú el tema que mejor continúe. Puede pedir su borrador cuando quiera.';
+  return (
+    'Sigue el hilo de lo que contó la persona y elige tú el tema que mejor continúe. Puede pedir su borrador cuando quiera.' +
+    (estado === 'mas_adelante'
+      ? ' Solo si la charla llega a cómo invierte, puedes volver a proponer que comparta su portafolio.'
+      : '')
+  );
 }
 
 /** What the host LLM needs to continue without repeating itself. */
-export function vistaConversacion(c: Conversacion, versionManifiesto: number | null): VistaConversacion {
+export function vistaConversacion(
+  c: Conversacion,
+  versionManifiesto: number | null,
+  guardado: PortafolioGuardado = SIN_PORTAFOLIO,
+): VistaConversacion {
   const vigentes = turnosVigentes(c.turnos);
   const pendiente = c.turnos.find((t) => t.estado === 'pendiente');
   const listo = c.temas.filter((t) => t.estado !== 'prefiere_no_hablar').length >= TEMAS_PARA_BORRADOR;
+  const portafolio = estadoPortafolio(guardado, c.eleccionPortafolio);
   return {
     temas: TEMAS.map((d) => {
       const t = c.temas.find((x) => x.tema === d.id);
@@ -301,6 +367,7 @@ export function vistaConversacion(c: Conversacion, versionManifiesto: number | n
       .slice(-RESPUESTAS_COMPLETAS)
       .map((t) => ({ id: t.id, pregunta: t.pregunta, respuesta: t.respuesta!, temas: t.temas })),
     listo_para_borrador: listo,
-    siguiente_paso: siguientePaso(pendiente, listo, versionManifiesto),
+    portafolio,
+    siguiente_paso: siguientePaso(pendiente, listo, versionManifiesto, portafolio, guardado.nuevo),
   };
 }

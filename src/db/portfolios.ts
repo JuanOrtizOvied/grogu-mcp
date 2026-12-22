@@ -133,16 +133,21 @@ export async function getPortfolio(
   exec: QueryExecutor,
   userId: string,
   name = 'default',
-): Promise<{ portfolioId: string; items: PortfolioItem[]; completo: boolean | null } | null> {
+): Promise<{ portfolioId: string; items: PortfolioItem[]; completo: boolean | null; version: number | null } | null> {
   if (!userId?.trim()) throw new Error('userId es obligatorio');
-  const p = await exec('SELECT id, completo FROM portfolios WHERE user_id = $1 AND name = $2', [userId, name]);
+  const p = await exec(
+    `SELECT id, completo,
+       (SELECT MAX(version) FROM portfolio_versions WHERE user_id = $1 AND name = $2) AS version
+     FROM portfolios WHERE user_id = $1 AND name = $2`,
+    [userId, name],
+  );
   if (p.rows.length === 0) return null;
   const portfolioId = p.rows[0].id as string;
   const { rows } = await exec(
     'SELECT id, producto, ticker_isin, monto, moneda, custodio, metadata FROM portfolio_items WHERE portfolio_id = $1 ORDER BY id',
     [portfolioId],
   );
-  return { portfolioId, items: rows as PortfolioItem[], completo: p.rows[0].completo ?? null };
+  return { portfolioId, items: rows as PortfolioItem[], completo: p.rows[0].completo ?? null, version: p.rows[0].version ?? null };
 }
 
 /**

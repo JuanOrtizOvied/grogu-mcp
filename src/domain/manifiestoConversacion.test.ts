@@ -180,3 +180,53 @@ describe('vistaConversacion', () => {
     expect(vistaConversacion(vacia, null).siguiente_paso).not.toMatch(/versión/);
   });
 });
+
+describe('optional portfolio', () => {
+  const estado = (c: Conversacion, p?: { existe: boolean; completo: boolean | null; nuevo: boolean }, v: number | null = null) =>
+    vistaConversacion(c, v, p);
+  const dijo = (eleccionPortafolio: 'mas_adelante' | 'prefiere_no_compartir'): Conversacion => ({ ...vacia, eleccionPortafolio });
+  const guardado = { existe: true, completo: null, nuevo: false };
+
+  it('invites once before starting, saying it is optional', () => {
+    const v = estado(vacia);
+    expect(v.portafolio).toBe('sin_invitar');
+    expect(v.siguiente_paso).toMatch(/invita/i);
+    expect(v.siguiente_paso).toMatch(/opcional/i);
+  });
+
+  it('after "later" goes on, and only brings it up when the talk reaches how they invest', () => {
+    const v = estado(dijo('mas_adelante'));
+    expect(v.portafolio).toBe('mas_adelante');
+    expect(v.siguiente_paso).toMatch(/si la charla llega a cómo invierte/i);
+  });
+
+  it('after "prefer not to" never mentions it again, not even after a saved version', () => {
+    for (const version of [null, 2]) {
+      const v = estado(dijo('prefiere_no_compartir'), undefined, version);
+      expect(v.portafolio).toBe('prefiere_no_compartir');
+      expect(v.siguiente_paso).not.toMatch(/portafolio/i);
+    }
+  });
+
+  it('a saved portfolio wins over an earlier choice and reports its scope', () => {
+    expect(estado(dijo('mas_adelante'), guardado).portafolio).toBe('sin_confirmar');
+    expect(estado(vacia, { ...guardado, completo: true }).portafolio).toBe('completo');
+    expect(estado(vacia, { ...guardado, completo: false }).portafolio).toBe('parcial');
+    expect(estado(vacia, guardado).siguiente_paso).not.toMatch(/invita/i);
+  });
+
+  it('a portfolio newer than the manifesto leads to refining only what it confirms or contradicts', () => {
+    const v = estado(vacia, { ...guardado, nuevo: true }, 1);
+    expect(v.siguiente_paso).toMatch(/confirma o contradice/i);
+    expect(v.siguiente_paso).toContain('digo_vs_tengo');
+  });
+
+  it('still asks a pending question first', () => {
+    expect(estado({ turnos: [pendiente], temas: [] }).siguiente_paso).toContain(pendiente.pregunta!);
+  });
+
+  it('records a choice on its own and skips one that is already in force', () => {
+    expect(planTurno(vacia, { portafolio: 'mas_adelante' })).toEqual({ ok: true, plan: { temas: [], portafolio: 'mas_adelante' } });
+    expect(planTurno(dijo('mas_adelante'), { portafolio: 'mas_adelante' })).toEqual({ ok: true, plan: { temas: [] } });
+  });
+});

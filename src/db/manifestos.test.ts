@@ -158,3 +158,11 @@ describe('traceability metadata', () => {
     expect(restore.mock.calls[0][0]).toContain("'restored_from'");
   });
 });
+
+describe('portfolio behind a manifesto', () => {
+  it('exposes the portfolio version it was written with, when there was one', async () => {
+    const row = { titulo: 'T', secciones: SECC, version: 1, created_at: 'a' };
+    expect((await getLatestManifesto(async () => ({ rows: [{ ...row, portfolio_version: 3 }] }), 'u-1'))?.portfolioVersion).toBe(3);
+    expect(await getLatestManifesto(async () => ({ rows: [{ ...row, portfolio_version: null }] }), 'u-1')).not.toHaveProperty('portfolioVersion');
+  });
+});
