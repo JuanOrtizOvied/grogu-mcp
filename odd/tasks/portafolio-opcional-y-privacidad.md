@@ -108,3 +108,7 @@ Route: one delegated writer (2+ non-trivial files). Forecast: over 400 lines. De
   - clipped total, unreadable notes and selected row, empty cost charts, demo badge and footer on real data.
   Simulated base-100 series are now labelled as not real. Whether to show them at all is a pending user decision.
 - The generated panel copy is committed apart (it exceeds the reviewer budget); `bundledAssets.test.ts` proves it equals the source.
+- 2026-12-22: native review of e9bda0f..80d2084 (panel source) APPROVED and acknowledged. Its only warning (does the Excel tool
+  accept `peso_pct` from the panel?) is answered by a new end-to-end test: 60/30 reaches the template as 60% and 30%.
+- Open: the Excel button fails with a technical message when a position has no Sabbi subcategory, which is likely for broad
+  blocks ("Inmuebles 60%"). Pending decisions: base-100 series, merge, purge of stored amounts.

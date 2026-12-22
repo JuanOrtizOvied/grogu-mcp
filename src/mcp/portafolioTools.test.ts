@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
+import vm from 'node:vm';
+import XlsxPopulate from 'xlsx-populate';
+import { EXCEL_ARGS_JS } from '../ui/panel.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildServer, DASHBOARD_UI } from './buildServer.js';
@@ -142,5 +145,18 @@ describe('when the account cannot be read', () => {
       expect(texto(r)).not.toMatch(/sesión|autenticado/i);
     }
     err.mockRestore();
+  });
+});
+
+describe('panel to Excel', () => {
+  it('downloads a partial portfolio from what the panel received, keeping 60% and 30%', async () => {
+    const c = await connect(deps());
+    const conSub = PESOS.map((p, i) => ({ ...p, sub: ['re-peru-residencial', 'pub-rv-us-large'][i] }));
+    const panel = datos(await c.callTool({ name: 'guardar_portafolio', arguments: { posiciones: conSub, completo: false } }));
+    const args = vm.runInNewContext(`${EXCEL_ARGS_JS}; JSON.stringify(sabbiExcelArgs(${JSON.stringify(panel.posiciones)}, true))`);
+    const r = await c.callTool({ name: 'descargar_excel', arguments: JSON.parse(args) });
+    expect(r.isError).toBeFalsy();
+    const libro = await XlsxPopulate.fromDataAsync(Buffer.from(datos(r).base64, 'base64'));
+    expect([17, 59].map((fila) => libro.sheet('Sheet1').cell(`D${fila}`).value())).toEqual([0.6, 0.3]);
   });
 });
