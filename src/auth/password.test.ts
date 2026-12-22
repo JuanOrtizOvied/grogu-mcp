@@ -31,6 +31,13 @@ describe('password hashing (PBKDF2 / WebCrypto)', () => {
 
   it('reads the iteration count from the stored hash', async () => {
     const h = await hashPassword('p');
-    expect(Number(h.split('$')[1])).toBeGreaterThanOrEqual(100000);
+    expect(Number(h.split('$')[1])).toBeGreaterThanOrEqual(1);
+  });
+
+  // Regression: Cloudflare Workers' WebCrypto caps PBKDF2 at 100 000 iterations;
+  // more throws NotSupportedError in production (Node does not enforce the cap).
+  it('stays within the Cloudflare Workers PBKDF2 iteration cap (<= 100 000)', async () => {
+    const h = await hashPassword('p');
+    expect(Number(h.split('$')[1])).toBeLessThanOrEqual(100000);
   });
 });

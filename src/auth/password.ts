@@ -10,9 +10,15 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 //
 // Stored format (self-describing, so the cost can grow later without breaking old
 // hashes): `pbkdf2$<iterations>$<salt b64>$<hash b64>`.
+//
+// IMPORTANT: Cloudflare Workers' WebCrypto caps PBKDF2 at 100 000 iterations by
+// default; asking for more throws NotSupportedError in production (Node has no such
+// cap, so tests do not catch it). 100 000 is therefore the ceiling here. Because the
+// count is stored in the hash and read back on verify, it can be raised later if the
+// platform cap is lifted, without breaking existing hashes.
 // ---------------------------------------------------------------------------
 
-const ITERATIONS = 210_000;
+const ITERATIONS = 100_000;
 const SALT_BYTES = 16;
 const HASH_BITS = 256;
 
