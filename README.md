@@ -2,7 +2,9 @@
 
 Servidor MCP para armar y visualizar portafolios de inversión dentro de Claude. Expone:
 
-- **`mostrar_dashboard`**: recibe las posiciones y las muestra como un panel visual (MCP App) — vistas global, temas, activos, custodios y comisiones.
+- **`guardar_portafolio`**: guarda las posiciones (con montos o solo con pesos en %) y abre el panel. Los montos nunca se almacenan: se guarda el peso de cada posición, y cada guardado conserva la versión anterior.
+- **`mostrar_dashboard`**: abre el panel visual (MCP App) del portafolio guardado, o una vista previa de las posiciones que reciba, sin guardar nada.
+- **`contexto_manifiesto`** / **`registrar_conversacion`**: memoria de la conversación abierta para escribir y refinar el manifiesto de inversión. El portafolio es opcional.
 - **`descargar_excel`**: genera un `.xlsx` idéntico a la plantilla oficial de Sabbi con la columna *Actual %* llena desde las posiciones.
 - **`buscar_producto`**: recupera los productos más parecidos de `catalog_product` usando `word_similarity` (`pg_trgm`) como retriever léxico. Si hay una coincidencia ≥ 0.95 (o ticker/ISIN exacto) la devuelve directo; si no, Claude actúa como juez semántico sobre los candidatos y solo va a la web si ninguno encaja.
 - **`consultar_canon`**: búsqueda semántica sobre el canon de inversión (`canon_chunks` en `wan-kenobi-backend`). Embeddea la consulta con OpenAI `text-embedding-3-small` y rankea por distancia coseno (`pgvector`), devolviendo cada ficha con su `estado` epistémico (CONSENSO / TESIS_SABBI / ABIERTA), `conflicto_flag` y `contraargumento`.
@@ -61,7 +63,7 @@ Con `AUTH_ENABLED=true`, grogu actúa como **OAuth Resource Server**: valida el 
 
 Qué se persiste (en `GROGU_DATABASE_URL`, tres partes separadas):
 - `users`: perfil ligado al `sub` de Auth0 (sin contraseña).
-- `portfolios` / `portfolio_items`: `mostrar_dashboard` guarda las posiciones del usuario.
+- `portfolios` / `portfolio_items`: `guardar_portafolio` guarda las posiciones del usuario (pesos, sin montos).
 - `interactions`: cada llamada a un tool (nombre + args **saneados**, con secretos redactados).
 
 Setup de Auth0:

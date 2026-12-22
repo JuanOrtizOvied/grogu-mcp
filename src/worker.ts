@@ -313,6 +313,7 @@ export default {
             // Prefer the stored homologation; recompute (catalog → LLM) only for products without it.
             const { rows, unresolved } = await lookThroughAllocation(posiciones, adminClassifier, CROSSWALK, {
               preferStored: true,
+              proporciones: true, // stored positions carry weights (%), never amounts
             });
             const bytes = await generarExcelDesdeAsignacion(rows);
             return { bytes, filename: 'portafolio-sabbi.xlsx', unresolved };

@@ -387,3 +387,15 @@ describe('isStoredResolved / hayClasificacionPendiente (button visibility, by ST
     expect(hayClasificacionPendiente([])).toBe(false);
   });
 });
+
+describe('lookThroughAllocation with weights', () => {
+  it('does not scale a partial portfolio up to 100%', async () => {
+    const { rows } = await lookThroughAllocation(
+      [pos({ a: 60, underlying: [{ slugs: ['us-large-cap'], percentage: 100 }] })],
+      async () => null,
+      CW,
+      { proporciones: true },
+    );
+    expect(rows.map((r) => r.fraction)).toEqual([0.6]);
+  });
+});

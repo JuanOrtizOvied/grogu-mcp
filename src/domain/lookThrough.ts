@@ -1,5 +1,5 @@
 import type { Posicion } from './portfolio.js';
-import type { DRowFraction } from './actualAllocation.js';
+import { baseDeAsignacion, type DRowFraction } from './actualAllocation.js';
 import { leafById, isValidLeafId } from './taxonomy.js';
 
 /**
@@ -208,7 +208,7 @@ export async function lookThroughAllocation(
   posiciones: Posicion[],
   classify: LeafClassifier,
   crosswalk: Record<string, string>,
-  opts: { preferStored?: boolean } = {},
+  opts: { preferStored?: boolean; proporciones?: boolean } = {},
 ): Promise<LookThroughResult> {
   const perPos = await classifyPositionsToTemplate(posiciones, classify, crosswalk, opts);
 
@@ -231,11 +231,12 @@ export async function lookThroughAllocation(
     }
   }
 
+  const base = baseDeAsignacion(total, opts.proporciones);
   const rows: DRowFraction[] =
     total > 0
       ? [...byRow.entries()]
           .sort(([a], [b]) => a - b)
-          .map(([dRow, amount]) => ({ dRow, fraction: amount / total }))
+          .map(([dRow, amount]) => ({ dRow, fraction: amount / base }))
       : [];
 
   return { rows, unresolved };

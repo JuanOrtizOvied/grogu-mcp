@@ -83,3 +83,5 @@ Route: one delegated writer (2+ non-trivial files). Forecast: over 400 lines. De
   said "no disponible" (operator precedence) and the custody list printed "USD" before a percentage.
 - Known limits: the Excel still normalizes to 100%, so a partial 60/30 appears as 66.7/33.3; zeros stored earlier stay
   as 0; the panel was exercised by script tests, not looked at in a browser or a real client.
+- 2026-12-22: parent review. The Excel no longer scales a partial portfolio given in weights (60/30 stays 60/30),
+  in the tool and in the admin download; README updated. RED -> GREEN; 489 tests + tsc main/worker.

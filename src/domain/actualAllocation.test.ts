@@ -35,6 +35,12 @@ describe('actualAllocationByDRow', () => {
     expect(r.reduce((s, x) => s + x.fraction, 0)).toBeCloseTo(1, 12);
   });
 
+  it('keeps a partial portfolio given in weights as it is: 60/30 is not scaled to 67/33', () => {
+    const partial = [pos({ a: 60 }), pos({ a: 30, sub: 'cash-depositos-mm' })];
+    expect(actualAllocationByDRow(partial, { proporciones: true }).map((x) => x.fraction)).toEqual([0.6, 0.3]);
+    expect(actualAllocationByDRow([pos({ a: 60.3 }), pos({ a: 40.1 })], { proporciones: true })[0].fraction).toBe(1);
+  });
+
   it('throws when a position has no sub, naming the index', () => {
     expect(() => actualAllocationByDRow([pos(), pos({ sub: undefined })])).toThrow(/posiciones\[1\]/);
   });

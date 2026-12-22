@@ -491,7 +491,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     async (input, extra) => {
       await recordToolCall(persistence, extra, 'descargar_excel', input);
       try {
-        const base64 = await generarExcelBase64(resolverPonderacion(input.posiciones).posiciones);
+        const { posiciones, proporciones } = resolverPonderacion(input.posiciones);
+        const base64 = await generarExcelBase64(posiciones, { proporciones });
         const filename = 'portafolio-sabbi.xlsx';
         return {
           content: [

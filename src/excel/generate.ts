@@ -39,11 +39,14 @@ export async function generarExcelDesdeAsignacion(rows: DRowFraction[]): Promise
 }
 
 /** Fill the template's Actual% column (D) from positions (dominant-leaf, via `sub`). */
-export async function generarExcel(posiciones: Posicion[]): Promise<Buffer> {
-  return generarExcelDesdeAsignacion(actualAllocationByDRow(posiciones));
+export async function generarExcel(posiciones: Posicion[], opts: { proporciones?: boolean } = {}): Promise<Buffer> {
+  return generarExcelDesdeAsignacion(actualAllocationByDRow(posiciones, opts));
 }
 
 /** Same, base64-encoded (for returning through the MCP tool). */
-export async function generarExcelBase64(posiciones: Posicion[]): Promise<string> {
-  return (await generarExcel(posiciones)).toString('base64');
+export async function generarExcelBase64(
+  posiciones: Posicion[],
+  opts: { proporciones?: boolean } = {},
+): Promise<string> {
+  return (await generarExcel(posiciones, opts)).toString('base64');
 }
