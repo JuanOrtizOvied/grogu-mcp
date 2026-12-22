@@ -53,6 +53,27 @@ describe('sanitizeArgs', () => {
   });
 });
 
+describe('sanitizeArgs: free-text amounts', () => {
+  it('redacts amounts in conversation and manifesto text, at any depth', () => {
+    const out = sanitizeArgs({
+      respuesta: 'perdí 200 mil dólares',
+      siguiente_pregunta: '¿Y los 200 mil dólares?',
+      temas: [{ tema: 'riesgo', estado: 'parcial', resumen: 'perdió 200 mil dólares', falta: 'si repuso 50k' }],
+      secciones: { me_formo: 'Perdí 200 mil dólares.', principios: 'Tope de 8%.' },
+    });
+    expect(out).toEqual({
+      respuesta: 'perdí [monto]',
+      siguiente_pregunta: '¿Y los [monto]?',
+      temas: [{ tema: 'riesgo', estado: 'parcial', resumen: 'perdió [monto]', falta: 'si repuso [monto]' }],
+      secciones: { me_formo: 'Perdí [monto].', principios: 'Tope de 8%.' },
+    });
+  });
+
+  it('leaves unrelated text untouched', () => {
+    expect(sanitizeArgs({ consulta: 'Fondo 500000' })).toEqual({ consulta: 'Fondo 500000' });
+  });
+});
+
 describe('logInteraction', () => {
   it('inserts sanitized JSON with the right params', async () => {
     const exec = vi.fn().mockResolvedValue({ rows: [] });

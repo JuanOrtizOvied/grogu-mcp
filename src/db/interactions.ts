@@ -1,4 +1,5 @@
 import type { QueryExecutor } from './pool.js';
+import { redactarMontos } from '../domain/montos.js';
 
 const SECRET_KEY = /password|contraseña|token|secret|api[_-]?key|authorization/i;
 const REDACTED = '[redacted]';
@@ -22,11 +23,22 @@ function stripAmounts(posiciones: unknown[]): unknown[] {
   });
 }
 
+// Free text written by (or about) the person: amounts can appear inside the prose.
+const FREE_TEXT_KEY = /^(respuesta|siguiente_pregunta|temas|secciones)$/;
+
+function redactFreeText(v: unknown): unknown {
+  if (typeof v === 'string') return redactarMontos(v);
+  if (Array.isArray(v)) return v.map(redactFreeText);
+  if (isPlainObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactFreeText(x)]));
+  return v;
+}
+
 function redactLevel(obj: Record<string, unknown>, recurse: boolean): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
     if (SECRET_KEY.test(k)) out[k] = REDACTED;
     else if (k === 'posiciones' && Array.isArray(v)) out[k] = stripAmounts(v);
+    else if (FREE_TEXT_KEY.test(k)) out[k] = redactFreeText(v);
     else if (recurse && isPlainObject(v)) out[k] = redactLevel(v, false);
     else out[k] = v;
   }
@@ -35,7 +47,8 @@ function redactLevel(obj: Record<string, unknown>, recurse: boolean): Record<str
 
 /**
  * Redact secret-looking keys at the top level and one nested level; strip
- * confidential amounts from any `posiciones` array; other values pass through.
+ * confidential amounts from any `posiciones` array and from conversation/manifesto
+ * free text; other values pass through.
  */
 export function sanitizeArgs(args: unknown): unknown {
   return isPlainObject(args) ? redactLevel(args, true) : args;
