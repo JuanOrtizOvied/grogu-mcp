@@ -160,7 +160,7 @@ Portafolio: clasifica cada posición con buscar_producto y consultar_taxonomia, 
 
 Manifiesto: cuando haya material suficiente, o cuando la persona lo pida, muestra un borrador con mostrar_manifiesto y guárdalo con guardar_manifiesto solo si lo aprueba. Siempre se puede seguir refinando: una sección, una respuesta anterior o un tema nuevo. Cada guardado crea una versión y nada se borra.
 
-Canon: si quiere conocer el pensamiento curado de Sabbi, usa mostrar_canon (o consultar_canon en texto). Respeta el "estado" de cada ficha: CONSENSO es visión compartida; TESIS_SABBI es una tesis propia de Sabbi, NO consenso; ABIERTA es un tema sin cerrar. Señala contraargumentos y conflictos. Mientras conversan sobre su manifiesto no lo abras por iniciativa propia: importa lo que piensa la persona.`;
+Canon: si quiere conocer el pensamiento curado de Sabbi, usa mostrar_canon (o consultar_canon en texto). Respeta el "estado" de cada ficha: CONSENSO es visión compartida; TESIS_SABBI es una tesis propia de Sabbi, NO consenso; ABIERTA es un tema sin cerrar; CASA_PRODUCTO habla de productos de la propia casa y nunca es una recomendación. Señala contraargumentos y di siempre el "aviso" de conflicto de interés. Mientras conversan sobre su manifiesto no lo abras por iniciativa propia: importa lo que piensa la persona.`;
 
 /** Guided prompt for writing or refining the manifesto. Same rules the tools return. */
 const CREAR_MANIFIESTO_PROMPT = `Vas a ayudar a la persona a escribir o refinar su manifiesto de inversión ("Mi Filosofía de Inversión"): un texto que lea y diga "esto me representa".
@@ -250,6 +250,7 @@ function serializarCanon(r: CanonSearchResult): string {
         .filter(Boolean)
         .join(' | ');
       const lineas = [cab, c.content];
+      if (c.aviso) lineas.push(`Aviso: ${c.aviso}`);
       if (c.contraargumento) lineas.push(`Contraargumento: ${String(c.contraargumento)}`);
       if (c.contradice) lineas.push(`Contradice: ${String(c.contradice)}`);
       if (c.aplicabilidad_peru) lineas.push(`Aplicabilidad Perú: ${String(c.aplicabilidad_peru)}`);
@@ -584,13 +585,13 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       title: 'Consultar el canon de inversión',
       description:
         'Búsqueda semántica sobre el canon de inversión (pensamiento curado de Sabbi). ' +
-        'Devuelve las posiciones más cercanas a la consulta con su "estado" epistémico (CONSENSO, TESIS_SABBI, ABIERTA, CONSENSO_CONDICIONADO), ' +
-        '"conflicto_flag" y "contraargumento" cuando existan. Respetá el estado: una TESIS_SABBI no es consenso. ' +
-        'Pasá la pregunta o concepto en "consulta"; opcionalmente filtrá por "estado".',
+        'Devuelve las posiciones más cercanas a la consulta con su "estado" epistémico (CONSENSO, TESIS_SABBI, ABIERTA, CONSENSO_CONDICIONADO, CASA_PRODUCTO), ' +
+        '"aviso" de conflicto de interés y "contraargumento" cuando existan. Di siempre el aviso. Respeta el estado: una TESIS_SABBI no es consenso. ' +
+        'Pasa la pregunta o concepto en "consulta"; opcionalmente filtra por "estado".',
       inputSchema: {
         consulta: z.string().min(1).describe('Pregunta o concepto a buscar en el canon'),
         limite: z.number().int().positive().default(5).describe('Máximo de fichas, default 5'),
-        estado: z.string().optional().describe('Filtrar por estado (p. ej. CONSENSO, TESIS_SABBI, ABIERTA)'),
+        estado: z.string().optional().describe('Filtrar por estado (p. ej. CONSENSO, TESIS_SABBI, ABIERTA, CASA_PRODUCTO)'),
       },
     },
     async (input, extra) => {
@@ -616,12 +617,12 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       description:
         'Abre el PANEL visual del canon de inversión (pensamiento curado de Sabbi) para que la persona lo explore. ' +
         'Hace la misma búsqueda semántica que consultar_canon pero además renderiza las fichas con su ESTADO ' +
-        'epistémico visible (CONSENSO, TESIS_SABBI, CONSENSO_CONDICIONADO, ABIERTA), contraargumentos y conflictos. ' +
-        'Usala cuando la persona quiera conocer, indagar o investigar el canon. Respetá el estado: una TESIS_SABBI no es consenso.',
+        'epistémico visible (CONSENSO, TESIS_SABBI, CONSENSO_CONDICIONADO, ABIERTA, CASA_PRODUCTO), contraargumentos y avisos de conflicto de interés. ' +
+        'Úsala cuando la persona quiera conocer, indagar o investigar el canon. Respeta el estado: una TESIS_SABBI no es consenso.',
       inputSchema: {
         consulta: z.string().min(1).describe('Pregunta o concepto a explorar en el canon'),
         limite: z.number().int().positive().default(5).describe('Máximo de fichas, default 5'),
-        estado: z.string().optional().describe('Filtrar por estado (p. ej. CONSENSO, TESIS_SABBI, ABIERTA)'),
+        estado: z.string().optional().describe('Filtrar por estado (p. ej. CONSENSO, TESIS_SABBI, ABIERTA, CASA_PRODUCTO)'),
       },
       _meta: { ui: { resourceUri: CANON_UI }, 'openai/outputTemplate': CANON_UI },
     },
@@ -632,7 +633,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         await guardarResultado(persistence, user, resumenCanon(r));
         const text =
           `Canon: ${r.candidatos.length} ficha(s) para "${r.consulta}". ` +
-          `Respetá el "estado" de cada ficha (una TESIS_SABBI no es consenso) y señalá contraargumentos/conflictos.`;
+          `Respeta el "estado" de cada ficha (una TESIS_SABBI no es consenso), señala contraargumentos y di siempre el "aviso" de conflicto de interés.`;
         return { content: [{ type: 'text' as const, text }], structuredContent: r as unknown as Record<string, unknown> };
       } catch (e) {
         await guardarResultado(persistence, user, { error: true });

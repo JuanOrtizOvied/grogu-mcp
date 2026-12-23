@@ -19,12 +19,18 @@ describe('canon rendering', () => {
     expect(html).toContain('window.__SABBI_CANON__');
   });
 
-  it('shows the four epistemic states (the SABBI honesty layer) and a legend', () => {
+  it('shows every status (the SABBI honesty layer) and a legend', () => {
     const html = loadCanonHtml();
-    for (const estado of ['CONSENSO', 'TESIS_SABBI', 'CONSENSO_CONDICIONADO', 'ABIERTA']) {
+    for (const estado of ['CONSENSO', 'TESIS_SABBI', 'CONSENSO_CONDICIONADO', 'ABIERTA', 'CASA_PRODUCTO']) {
       expect(html).toContain(estado);
     }
     expect(html).toContain('Cómo leer cada ficha'); // the legend
     expect(html).toContain('badge-tesis');
+  });
+
+  it('presents the flag as a conflict of interest, not as a clash with another ficha', () => {
+    const html = loadCanonHtml();
+    expect(html).toContain('f.aviso');
+    expect(html).not.toContain('en conflicto con otra ficha');
   });
 });

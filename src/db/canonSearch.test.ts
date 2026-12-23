@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { consultarCanon } from './canonSearch.js';
+import { FICHAS_CASA } from '../domain/canonCasa.js';
 
 const fakeExec = (rows: unknown[]) => vi.fn().mockResolvedValue({ rows });
 const fakeEmbed = vi.fn().mockResolvedValue([0.1, 0.2, 0.3]);
@@ -28,13 +29,33 @@ describe('consultarCanon', () => {
     const [sql, params] = exec.mock.calls[0];
     expect(sql).toContain('canon_chunks');
     expect(sql).toContain('<=>');
-    expect(params).toEqual(['[0.1,0.2,0.3]', null, 5]);
+    expect(params).toEqual(['[0.1,0.2,0.3]', null, 5, [...FICHAS_CASA]]);
   });
 
   it('passes estado filter and custom limit', async () => {
     const exec = fakeExec([]);
     await consultarCanon(exec, fakeEmbed, { consulta: 'q', estado: 'TESIS_SABBI', limite: 2 });
-    expect(exec.mock.calls[0][1]).toEqual(['[0.1,0.2,0.3]', 'TESIS_SABBI', 2]);
+    expect(exec.mock.calls[0][1]).toEqual(['[0.1,0.2,0.3]', 'TESIS_SABBI', 2, [...FICHAS_CASA]]);
+  });
+
+  it('filters by the published status, so own-product fichas are not returned as TESIS_SABBI', async () => {
+    const exec = fakeExec([]);
+    await consultarCanon(exec, fakeEmbed, { consulta: 'q', estado: 'CASA_PRODUCTO' });
+    expect(exec.mock.calls[0][0]).toMatch(
+      /\$2 = CASE WHEN ficha_metadata->>'id' = ANY\(\$4::text\[\]\) THEN 'CASA_PRODUCTO' ELSE estado END/,
+    );
+  });
+
+  it('publishes an own-product ficha with its status, notice and safe wording', async () => {
+    const r = await consultarCanon(
+      fakeExec([row({ estado: 'TESIS_SABBI', content: '15-16.7% neto', ficha_metadata: { id: 'RE-007', contraargumento: '8-9.5%' } })]),
+      fakeEmbed,
+      { consulta: 'q' },
+    );
+    expect(r.candidatos[0].estado).toBe('CASA_PRODUCTO');
+    expect(r.candidatos[0].aviso).toContain('Conflicto de interés');
+    expect(JSON.stringify(r.candidatos[0])).not.toMatch(/16\.7|9\.5/);
+    expect(r.mensaje).toContain('CASA_PRODUCTO');
   });
 
   it('coerces score and extracts ficha_metadata fields', async () => {

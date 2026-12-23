@@ -300,6 +300,7 @@ describe('consultar_canon (injected search)', () => {
         contraargumento: 'ca',
         contradice: null,
         aplicabilidad_peru: null,
+        aviso: 'Conflicto de interés: prueba.',
       },
     ],
     mensaje: 'Se encontraron 1 fichas.',
@@ -326,6 +327,7 @@ describe('consultar_canon (injected search)', () => {
     expect(text).toContain('texto');
     expect(text).toContain('TESIS_SABBI');
     expect(text).toContain('ca');
+    expect(text).toContain('Aviso: Conflicto de interés: prueba.');
     await c.close();
   });
 

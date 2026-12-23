@@ -39,8 +39,9 @@
   .badge-tesis { background: var(--accent); color: var(--accent-ink); }
   .badge-abierta { background: var(--line); color: var(--muted); }
   .badge-cond { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .badge-casa { background: transparent; color: var(--warn); border: 1px solid var(--warn); }
   .badge-default { background: var(--line); color: var(--ink); }
-  /* Legend explaining the four states. */
+  /* Legend explaining each status. */
   .legend { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; box-shadow: var(--shadow); }
   .legend h2 { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
   .legend ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -76,6 +77,7 @@
         <li><span class="badge badge-tesis">Tesis SABBI</span> <span class="lmean">Lo que SABBI cree; NO es consenso.</span></li>
         <li><span class="badge badge-cond">Consenso condicionado</span> <span class="lmean">Consenso que depende del contexto.</span></li>
         <li><span class="badge badge-abierta">Abierta</span> <span class="lmean">Tema sin cerrar.</span></li>
+        <li><span class="badge badge-casa">Producto de la casa</span> <span class="lmean">Habla de productos propios; hay conflicto de interés.</span></li>
       </ul>
     </section>
 
@@ -92,6 +94,7 @@
     TESIS_SABBI: { label: "Tesis SABBI", cls: "badge-tesis" },
     CONSENSO_CONDICIONADO: { label: "Consenso condicionado", cls: "badge-cond" },
     ABIERTA: { label: "Abierta", cls: "badge-abierta" },
+    CASA_PRODUCTO: { label: "Producto de la casa", cls: "badge-casa" },
   };
 
   var DEMO = {
@@ -176,7 +179,7 @@
 
       if (f.conflicto_flag) {
         var flag = document.createElement("div"); flag.className = "flag";
-        flag.textContent = "⚠ Marcada en conflicto con otra ficha del canon.";
+        flag.textContent = "⚠ " + (txt(f.aviso) || "Conflicto de interés: Sabbi puede tener un interés comercial en este tema.");
         card.appendChild(flag);
       }
       var contra = txt(f.contraargumento);
