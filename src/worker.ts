@@ -46,7 +46,7 @@ import {
 } from './db/cuentas.js';
 import { issueApiToken, verifyApiToken, revokeApiToken } from './db/apiTokens.js';
 import { hashPassword, verifyPassword } from './auth/password.js';
-import { loginService, portafolioService } from './api/service.js';
+import { loginService, portafolioService, refreshService } from './api/service.js';
 import { loadApiDocsHtml } from './ui/apiDocs.js';
 import {
   adminLogin,
@@ -92,8 +92,13 @@ export interface FetchDeps {
   /** Token mode only: reject tokens not pre-registered/active in access_tokens. */
   requireRegistered?: boolean;
   getAccessToken?: (subject: string) => Promise<{ activo: boolean; email: string } | null>;
-  /** Auth service: username/email + password -> opaque token. Absent → /api/auth/login is 404. */
-  apiLogin?: (identificador: string, password: string) => Promise<{ token: string; expiresAt: string | null } | null>;
+  /** Auth service: username/email + password -> access + refresh tokens. Absent → /api/auth/login is 404. */
+  apiLogin?: (
+    identificador: string,
+    password: string,
+  ) => Promise<{ token: string; expiresAt: string | null; refreshToken: string; refreshExpiresAt: string | null } | null>;
+  /** Refresh service: a valid refresh token -> a fresh pair. Absent → /api/auth/refresh is 404. */
+  apiRefresh?: (rawRefresh: string) => Promise<{ status: number; body: unknown }>;
   /** Portfolio service: a bearer token -> { status, body }. Absent → /api/portafolio is 404. */
   apiPortafolio?: (rawToken: string) => Promise<{ status: number; body: unknown }>;
 }
@@ -141,7 +146,7 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
   // REST API for other systems: authenticate with username/password, then read the
   // authenticated investor's portfolio with the returned bearer token. Server-to-server;
   // permissive CORS is harmless because auth is a bearer token, not a cookie.
-  if (pathname === '/api/auth/login' || pathname === '/api/portafolio') {
+  if (pathname === '/api/auth/login' || pathname === '/api/auth/refresh' || pathname === '/api/portafolio') {
     const cors = {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
@@ -167,7 +172,30 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       }
       const r = await deps.apiLogin(identificador, password);
       if (!r) return apiJson({ error: 'invalid_credentials', error_description: 'Usuario o contraseña incorrectos.' }, 401);
-      return apiJson({ token: r.token, token_type: 'Bearer', expira_en: r.expiresAt });
+      return apiJson({
+        token: r.token,
+        token_type: 'Bearer',
+        expira_en: r.expiresAt,
+        refresh_token: r.refreshToken,
+        refresh_expira_en: r.refreshExpiresAt,
+      });
+    }
+
+    if (pathname === '/api/auth/refresh') {
+      if (method !== 'POST') return apiJson({ error: 'method_not_allowed' }, 405);
+      if (!deps.apiRefresh) return apiJson({ error: 'not_found' }, 404);
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return apiJson({ error: 'invalid_request', error_description: 'Cuerpo JSON inválido.' }, 400);
+      }
+      const refreshToken = typeof body.refresh_token === 'string' ? body.refresh_token : '';
+      if (!refreshToken) {
+        return apiJson({ error: 'invalid_request', error_description: 'Falta refresh_token.' }, 400);
+      }
+      const { status, body: out } = await deps.apiRefresh(refreshToken);
+      return apiJson(out, status);
     }
 
     // GET /api/portafolio
@@ -474,10 +502,19 @@ export default {
             {
               getCuentaPorLogin: (id) => getCuentaPorLogin(grogu.executor, id),
               verifyPassword,
-              issueApiToken: (cuentaId) => issueApiToken(grogu.executor, cuentaId, { proposito: 'api' }),
+              issueApiToken: (cuentaId, proposito) => issueApiToken(grogu.executor, cuentaId, { proposito }),
             },
             identificador,
             password,
+          ),
+        apiRefresh: (rawRefresh) =>
+          refreshService(
+            {
+              verifyApiToken: (t) => verifyApiToken(grogu.executor, t),
+              issueApiToken: (cuentaId, proposito) => issueApiToken(grogu.executor, cuentaId, { proposito }),
+              revokeApiToken: (t) => revokeApiToken(grogu.executor, t),
+            },
+            rawRefresh,
           ),
         apiPortafolio: (raw) =>
           portafolioService(

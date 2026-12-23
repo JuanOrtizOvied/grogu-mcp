@@ -66,8 +66,9 @@
 
 <p>Son dos servicios:</p>
 <ol>
-  <li><code>POST /api/auth/login</code> — valida usuario/contraseña y entrega un <strong>token</strong>.</li>
-  <li><code>GET /api/portafolio</code> — con ese token, devuelve el portafolio del inversionista.</li>
+  <li><code>POST /api/auth/login</code> — valida usuario/contraseña y entrega un <strong>token de acceso</strong> (corto) y un <strong>refresh token</strong> (largo).</li>
+  <li><code>POST /api/auth/refresh</code> — canjea el refresh token por un par nuevo, sin volver a pedir credenciales.</li>
+  <li><code>GET /api/portafolio</code> — con el token de acceso, devuelve el portafolio del inversionista.</li>
 </ol>
 
 <div class="note">
@@ -105,13 +106,18 @@ Usa <code>usuario</code> + <code>password</code>.</p>
 <pre><code>{
   "token": "u3Rr0f...Qk",
   "token_type": "Bearer",
-  "expira_en": "2027-01-21T18:30:00.000Z"
+  "expira_en": "2027-01-21T18:30:00.000Z",
+  "refresh_token": "a7Kp9x...Lm",
+  "refresh_expira_en": "2027-02-20T18:30:00.000Z"
 }</code></pre>
 <ul>
-  <li><code>token</code>: el token de acceso (cadena opaca). Guárdalo; se usa en el otro servicio.</li>
+  <li><code>token</code>: el token de acceso (cadena opaca). Úsalo en <code>/api/portafolio</code>.
+  Dura <strong>1 hora</strong>.</li>
   <li><code>token_type</code>: siempre <code>Bearer</code>.</li>
-  <li><code>expira_en</code>: fecha de expiración en ISO 8601 (UTC), o <code>null</code> si no expira.
-  Por defecto el token dura <strong>30 días</strong>.</li>
+  <li><code>expira_en</code>: expiración del token de acceso en ISO 8601 (UTC).</li>
+  <li><code>refresh_token</code>: token de larga duración (cadena opaca). Guárdalo de forma segura;
+  sirve para renovar el acceso sin pedir credenciales. Dura <strong>30 días</strong>.</li>
+  <li><code>refresh_expira_en</code>: expiración del refresh token en ISO 8601 (UTC).</li>
 </ul>
 
 <h3>Errores</h3>
@@ -129,8 +135,42 @@ Usa <code>usuario</code> + <code>password</code>.</p>
   -H 'Content-Type: application/json' \
   -d '{"usuario":"ana@ejemplo.com","password":"la-contraseña"}'</code></pre>
 
-<h2>2. Obtener el portafolio</h2>
-<p>Devuelve el portafolio del inversionista dueño del token.</p>
+<h2>2. Renovar el token (refresh)</h2>
+<p>Canjea un refresh token válido por un <strong>par nuevo</strong> (acceso + refresh), sin volver a
+pedir usuario/contraseña. Úsalo cuando el token de acceso esté por expirar o ya haya expirado.</p>
+<div class="endpoint"><span class="method post">POST</span> /api/auth/refresh</div>
+
+<h3>Cuerpo (JSON)</h3>
+<pre><code>{ "refresh_token": "a7Kp9x...Lm" }</code></pre>
+
+<h3>Respuesta <code>200 OK</code></h3>
+<pre><code>{
+  "token": "nuevo-acceso...",
+  "token_type": "Bearer",
+  "expira_en": "2027-01-21T19:30:00.000Z",
+  "refresh_token": "nuevo-refresh...",
+  "refresh_expira_en": "2027-02-20T19:30:00.000Z"
+}</code></pre>
+<p><strong>Rotación:</strong> cada refresh <strong>invalida</strong> el refresh token usado y entrega uno
+nuevo. Guarda siempre el último <code>refresh_token</code> recibido; el anterior deja de funcionar.</p>
+
+<h3>Errores</h3>
+<table>
+  <thead><tr><th>Código</th><th><code>error</code></th><th>Cuándo</th></tr></thead>
+  <tbody>
+    <tr><td><code>400</code></td><td><code>invalid_request</code></td><td>Falta <code>refresh_token</code>, o el cuerpo no es JSON válido.</td></tr>
+    <tr><td><code>401</code></td><td><code>invalid_token</code></td><td>Refresh token ausente, inválido, expirado, ya rotado o de una cuenta desactivada.</td></tr>
+    <tr><td><code>405</code></td><td><code>method_not_allowed</code></td><td>Se usó un método distinto de <code>POST</code>.</td></tr>
+  </tbody>
+</table>
+
+<h3>Ejemplo (curl)</h3>
+<pre><code>curl -s -X POST https://&lt;tu-worker&gt;.workers.dev/api/auth/refresh \
+  -H 'Content-Type: application/json' \
+  -d '{"refresh_token":"'"$REFRESH"'"}'</code></pre>
+
+<h2>3. Obtener el portafolio</h2>
+<p>Devuelve el portafolio del inversionista dueño del token de acceso.</p>
 <div class="endpoint"><span class="method get">GET</span> /api/portafolio</div>
 <p><code>Authorization: Bearer &lt;token&gt;</code></p>
 <p>El token va en la cabecera <code>Authorization</code> con el prefijo <code>Bearer&nbsp;</code>.</p>
@@ -183,7 +223,7 @@ Usa <code>usuario</code> + <code>password</code>.</p>
 <table>
   <thead><tr><th>Código</th><th><code>error</code></th><th>Cuándo</th></tr></thead>
   <tbody>
-    <tr><td><code>401</code></td><td><code>invalid_token</code></td><td>Token ausente, inválido o expirado.</td></tr>
+    <tr><td><code>401</code></td><td><code>invalid_token</code></td><td>Token ausente, inválido o expirado. También si se envía un <code>refresh_token</code> aquí: solo sirve el token de acceso.</td></tr>
     <tr><td><code>403</code></td><td><code>forbidden</code></td><td>El token es de una cuenta que no es de inversionista (p. ej. admin): no tiene portafolio.</td></tr>
     <tr><td><code>405</code></td><td><code>method_not_allowed</code></td><td>Se usó un método distinto de <code>GET</code>.</td></tr>
   </tbody>
@@ -197,21 +237,29 @@ Usa <code>usuario</code> + <code>password</code>.</p>
 <h2>Flujo completo (ejemplo)</h2>
 <pre><code>BASE="https://&lt;tu-worker&gt;.workers.dev"
 
-# 1) Login -> token
-TOKEN=$(curl -s -X POST "$BASE/api/auth/login" \
+# 1) Login -> token de acceso (1 h) + refresh (30 d)
+RESP=$(curl -s -X POST "$BASE/api/auth/login" \
   -H 'Content-Type: application/json' \
-  -d '{"usuario":"ana@ejemplo.com","password":"la-contraseña"}' \
-  | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
+  -d '{"usuario":"ana@ejemplo.com","password":"la-contraseña"}')
+TOKEN=$(echo "$RESP"   | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
+REFRESH=$(echo "$RESP" | python3 -c 'import sys,json; print(json.load(sys.stdin)["refresh_token"])')
 
-# 2) Portafolio con ese token
-curl -s "$BASE/api/portafolio" -H "Authorization: Bearer $TOKEN"</code></pre>
+# 2) Portafolio con el token de acceso
+curl -s "$BASE/api/portafolio" -H "Authorization: Bearer $TOKEN"
+
+# 3) Cuando el acceso expire, renueva con el refresh (y guarda el nuevo refresh)
+curl -s -X POST "$BASE/api/auth/refresh" \
+  -H 'Content-Type: application/json' \
+  -d '{"refresh_token":"'"$REFRESH"'"}'</code></pre>
 
 <h2>Notas</h2>
 <ul>
-  <li><strong>CORS / preflight:</strong> una petición <code>OPTIONS</code> a cualquiera de los dos
+  <li><strong>CORS / preflight:</strong> una petición <code>OPTIONS</code> a cualquiera de los
   endpoints responde <code>204</code> con <code>Access-Control-Allow-Methods: POST, GET, OPTIONS</code>
   y <code>Access-Control-Allow-Headers: Content-Type, Authorization</code>.</li>
-  <li><strong>Expiración y revocación:</strong> el token caduca en la fecha de <code>expira_en</code>.
+  <li><strong>Expiración y renovación:</strong> el token de acceso dura <strong>1 hora</strong>; cuando
+  caduca, usa <code>/api/auth/refresh</code> con el refresh token (dura <strong>30 días</strong>) para
+  obtener uno nuevo. Cada refresh <strong>rota</strong>: invalida el refresh usado y entrega otro.
   Si desde <code>/admin</code> se <strong>desactiva</strong> el acceso del inversionista, sus tokens
   dejan de funcionar de inmediato (la verificación exige que la cuenta esté activa).
   <strong>Resetear</strong> la contraseña, en cambio, solo cambia el login siguiente: los tokens ya

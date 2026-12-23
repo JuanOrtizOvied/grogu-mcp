@@ -48,7 +48,14 @@ const tokenDeps = (over: Partial<FetchDeps> = {}): FetchDeps =>
 describe('REST API (/api)', () => {
   const apiDeps = (over = {}) =>
     baseDeps({
-      apiLogin: async (id, pw) => (id === 'ana' && pw === 'ok' ? { token: 'TKN', expiresAt: '2027-01-01T00:00:00.000Z' } : null),
+      apiLogin: async (id, pw) =>
+        id === 'ana' && pw === 'ok'
+          ? { token: 'TKN', expiresAt: '2027-01-01T00:00:00.000Z', refreshToken: 'REF', refreshExpiresAt: '2027-02-01T00:00:00.000Z' }
+          : null,
+      apiRefresh: async (raw) =>
+        raw === 'REF'
+          ? { status: 200, body: { token: 'TKN2', token_type: 'Bearer', expira_en: 'A2', refresh_token: 'REF2', refresh_expira_en: 'R2' } }
+          : { status: 401, body: { error: 'invalid_token' } },
       apiPortafolio: async (raw) =>
         raw === 'TKN' ? { status: 200, body: { portafolio: { posiciones: [] } } } : { status: 401, body: { error: 'invalid_token' } },
       ...over,
@@ -67,8 +74,34 @@ describe('REST API (/api)', () => {
   it('POST /api/auth/login returns a token for good credentials', async () => {
     const res = await loginReq({ usuario: 'ana', password: 'ok' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ token: 'TKN', token_type: 'Bearer', expira_en: '2027-01-01T00:00:00.000Z' });
+    expect(await res.json()).toEqual({
+      token: 'TKN',
+      token_type: 'Bearer',
+      expira_en: '2027-01-01T00:00:00.000Z',
+      refresh_token: 'REF',
+      refresh_expira_en: '2027-02-01T00:00:00.000Z',
+    });
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+  });
+
+  it('POST /api/auth/refresh exchanges a refresh token for a fresh pair', async () => {
+    const res = await req('/api/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: 'REF' }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ token: 'TKN2', token_type: 'Bearer', expira_en: 'A2', refresh_token: 'REF2', refresh_expira_en: 'R2' });
+  });
+
+  it('refresh is 401 for a bad token, 400 for a missing one, 405/404 off-path', async () => {
+    const bad = await req('/api/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: 'nope' }) });
+    expect(bad.status).toBe(401);
+    const missing = await req('/api/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    expect(missing.status).toBe(400);
+    expect((await req('/api/auth/refresh', { method: 'GET' })).status).toBe(405);
+    const off = await handleFetch(new Request(`${PUBLIC_URL}/api/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), baseDeps());
+    expect(off.status).toBe(404);
   });
 
   it('accepts username/email and password/contrasena aliases', async () => {

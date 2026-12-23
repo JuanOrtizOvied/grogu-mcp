@@ -1,6 +1,6 @@
 import { itemsToPosiciones } from '../mcp/userContext.js';
 import type { PortfolioItem } from '../db/portfolios.js';
-import type { TokenEmitido } from '../db/apiTokens.js';
+import type { TokenEmitido, PropositoToken } from '../db/apiTokens.js';
 import type { TokenIdentidad } from '../db/apiTokens.js';
 import type { Cuenta } from '../db/cuentas.js';
 
@@ -16,21 +16,66 @@ import type { Cuenta } from '../db/cuentas.js';
 export interface LoginDeps {
   getCuentaPorLogin: (identificador: string) => Promise<Cuenta | null>;
   verifyPassword: (plain: string, stored: string) => Promise<boolean>;
-  issueApiToken: (cuentaId: string) => Promise<TokenEmitido>;
+  issueApiToken: (cuentaId: string, proposito: PropositoToken) => Promise<TokenEmitido>;
 }
 
-/** Validate credentials and issue a token, or null when they do not match. */
+export interface SesionTokens {
+  token: string;
+  expiresAt: string | null;
+  refreshToken: string;
+  refreshExpiresAt: string | null;
+}
+
+/** Validate credentials and issue an access + refresh pair, or null when they do not match. */
 export async function loginService(
   deps: LoginDeps,
   identificador: string,
   password: string,
-): Promise<{ token: string; expiresAt: string | null } | null> {
+): Promise<SesionTokens | null> {
   if (!identificador?.trim() || !password) return null;
   const cuenta = await deps.getCuentaPorLogin(identificador);
   if (!cuenta) return null;
   if (!(await deps.verifyPassword(password, cuenta.passwordHash))) return null;
-  const { raw, expiresAt } = await deps.issueApiToken(cuenta.id);
-  return { token: raw, expiresAt };
+  const access = await deps.issueApiToken(cuenta.id, 'api');
+  const refresh = await deps.issueApiToken(cuenta.id, 'refresh');
+  return {
+    token: access.raw,
+    expiresAt: access.expiresAt,
+    refreshToken: refresh.raw,
+    refreshExpiresAt: refresh.expiresAt,
+  };
+}
+
+export interface RefreshDeps {
+  verifyApiToken: (raw: string) => Promise<TokenIdentidad | null>;
+  issueApiToken: (cuentaId: string, proposito: PropositoToken) => Promise<TokenEmitido>;
+  revokeApiToken: (raw: string) => Promise<void>;
+}
+
+/**
+ * Exchange a valid refresh token for a fresh access + refresh pair.
+ * The presented refresh token is ROTATED: it is revoked and a new one is issued,
+ * so a stolen-and-reused refresh token fails on its second use. Only tokens whose
+ * purpose is 'refresh' are accepted here.
+ */
+export async function refreshService(deps: RefreshDeps, rawRefresh: string): Promise<RespuestaServicio> {
+  const ident = rawRefresh?.trim() ? await deps.verifyApiToken(rawRefresh) : null;
+  if (!ident || ident.proposito !== 'refresh') {
+    return { status: 401, body: { error: 'invalid_token', error_description: 'Refresh token ausente, inválido o expirado.' } };
+  }
+  await deps.revokeApiToken(rawRefresh);
+  const access = await deps.issueApiToken(ident.cuentaId, 'api');
+  const refresh = await deps.issueApiToken(ident.cuentaId, 'refresh');
+  return {
+    status: 200,
+    body: {
+      token: access.raw,
+      token_type: 'Bearer',
+      expira_en: access.expiresAt,
+      refresh_token: refresh.raw,
+      refresh_expira_en: refresh.expiresAt,
+    },
+  };
 }
 
 export interface PortafolioDeps {
@@ -57,6 +102,9 @@ export async function portafolioService(deps: PortafolioDeps, rawToken: string):
   const ident = rawToken?.trim() ? await deps.verifyApiToken(rawToken) : null;
   if (!ident) {
     return { status: 401, body: { error: 'invalid_token', error_description: 'Token ausente, inválida o expirada.' } };
+  }
+  if (ident.proposito !== 'api') {
+    return { status: 401, body: { error: 'invalid_token', error_description: 'Usa el token de acceso, no el de refresh.' } };
   }
   if (!ident.userId) {
     return {

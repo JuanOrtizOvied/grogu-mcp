@@ -7,11 +7,12 @@ import type { Rol } from './cuentas.js';
 // tied to a cuenta, so verifying it yields who is calling and their role.
 // ---------------------------------------------------------------------------
 
-export type PropositoToken = 'api' | 'sesion';
+export type PropositoToken = 'api' | 'sesion' | 'refresh';
 
 const TTL_POR_DEFECTO: Record<PropositoToken, number> = {
-  api: 30 * 24 * 60 * 60 * 1000, // 30 days
+  api: 60 * 60 * 1000, // 1 hour (short-lived access token; renew with a refresh token)
   sesion: 8 * 60 * 60 * 1000, // 8 hours
+  refresh: 30 * 24 * 60 * 60 * 1000, // 30 days
 };
 
 export interface TokenEmitido {
