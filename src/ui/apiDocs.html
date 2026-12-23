@@ -68,6 +68,7 @@
 <ol>
   <li><code>POST /api/auth/login</code> — valida usuario/contraseña y entrega un <strong>token de acceso</strong> (corto) y un <strong>refresh token</strong> (largo).</li>
   <li><code>POST /api/auth/refresh</code> — canjea el refresh token por un par nuevo, sin volver a pedir credenciales.</li>
+  <li><code>POST /api/auth/logout</code> — revoca los tokens para cerrar sesión.</li>
   <li><code>GET /api/portafolio</code> — con el token de acceso, devuelve el portafolio del inversionista.</li>
 </ol>
 
@@ -169,7 +170,28 @@ nuevo. Guarda siempre el último <code>refresh_token</code> recibido; el anterio
   -H 'Content-Type: application/json' \
   -d '{"refresh_token":"'"$REFRESH"'"}'</code></pre>
 
-<h2>3. Obtener el portafolio</h2>
+<h2>3. Cerrar sesión (logout)</h2>
+<p>Revoca los tokens presentados para que dejen de funcionar de inmediato (p. ej. al cerrar sesión
+o si sospechas que se filtraron). Es <strong>idempotente</strong>: responde <code>204</code> aunque el
+token ya no exista.</p>
+<div class="endpoint"><span class="method post">POST</span> /api/auth/logout</div>
+<p>Envía el <code>refresh_token</code> en el cuerpo y, si lo tienes a mano, el token de acceso en la
+cabecera <code>Authorization: Bearer &lt;token&gt;</code>. Se revoca lo que mandes.</p>
+
+<h3>Cuerpo (JSON, opcional)</h3>
+<pre><code>{ "refresh_token": "a7Kp9x...Lm" }</code></pre>
+
+<h3>Respuesta</h3>
+<p><code>204 No Content</code> (sin cuerpo), siempre que el método sea <code>POST</code>. Tras esto, el
+refresh revocado ya no sirve para renovar, y el access revocado deja de validar.</p>
+
+<h3>Ejemplo (curl)</h3>
+<pre><code>curl -s -X POST https://&lt;tu-worker&gt;.workers.dev/api/auth/logout \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"refresh_token":"'"$REFRESH"'"}'</code></pre>
+
+<h2>4. Obtener el portafolio</h2>
 <p>Devuelve el portafolio del inversionista dueño del token de acceso.</p>
 <div class="endpoint"><span class="method get">GET</span> /api/portafolio</div>
 <p><code>Authorization: Bearer &lt;token&gt;</code></p>
@@ -260,6 +282,7 @@ curl -s -X POST "$BASE/api/auth/refresh" \
   <li><strong>Expiración y renovación:</strong> el token de acceso dura <strong>1 hora</strong>; cuando
   caduca, usa <code>/api/auth/refresh</code> con el refresh token (dura <strong>30 días</strong>) para
   obtener uno nuevo. Cada refresh <strong>rota</strong>: invalida el refresh usado y entrega otro.
+  Para revocar explícitamente (cerrar sesión), usa <code>/api/auth/logout</code>.
   Si desde <code>/admin</code> se <strong>desactiva</strong> el acceso del inversionista, sus tokens
   dejan de funcionar de inmediato (la verificación exige que la cuenta esté activa).
   <strong>Resetear</strong> la contraseña, en cambio, solo cambia el login siguiente: los tokens ya

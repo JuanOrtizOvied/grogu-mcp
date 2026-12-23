@@ -78,6 +78,25 @@ export async function refreshService(deps: RefreshDeps, rawRefresh: string): Pro
   };
 }
 
+export interface LogoutDeps {
+  revokeApiToken: (raw: string) => Promise<void>;
+}
+
+/**
+ * Revoke the presented tokens so a client can log out. Idempotent and always
+ * 204: revoking an already-invalid or unknown token is a no-op, and we never
+ * reveal whether a token existed. Pass the refresh token (so it can no longer
+ * mint access tokens) and, when available, the current access token.
+ */
+export async function logoutService(
+  deps: LogoutDeps,
+  tokens: { refreshToken?: string; accessToken?: string },
+): Promise<RespuestaServicio> {
+  const toRevoke = [tokens.refreshToken, tokens.accessToken].filter((t): t is string => !!t?.trim());
+  await Promise.all(toRevoke.map((t) => deps.revokeApiToken(t)));
+  return { status: 204, body: null };
+}
+
 export interface PortafolioDeps {
   verifyApiToken: (raw: string) => Promise<TokenIdentidad | null>;
   getPortfolio: (userId: string) => Promise<{ items: PortfolioItem[]; completo?: boolean | null; version?: number | null } | null>;

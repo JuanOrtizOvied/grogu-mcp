@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { loginService, portafolioService, refreshService } from './service.js';
+import { loginService, portafolioService, refreshService, logoutService } from './service.js';
 
 const cuenta = { id: 'c1', userId: 'u1', username: 'ana', email: 'ana@x', passwordHash: 'H', rol: 'inversionista' as const, activo: true, createdAt: '' };
 
@@ -147,5 +147,31 @@ describe('refreshService', () => {
     expect(r.status).toBe(401);
     expect(asAccess.issueApiToken).not.toHaveBeenCalled();
     expect(asAccess.revokeApiToken).not.toHaveBeenCalled();
+  });
+});
+
+describe('logoutService', () => {
+  it('revokes both the refresh and the access token and returns 204', async () => {
+    const revokeApiToken = vi.fn(async () => {});
+    const r = await logoutService({ revokeApiToken }, { refreshToken: 'REF', accessToken: 'ACC' });
+    expect(r.status).toBe(204);
+    expect(r.body).toBeNull();
+    expect(revokeApiToken).toHaveBeenCalledWith('REF');
+    expect(revokeApiToken).toHaveBeenCalledWith('ACC');
+    expect(revokeApiToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('is a no-op 204 when no tokens are given (never reveals existence)', async () => {
+    const revokeApiToken = vi.fn(async () => {});
+    const r = await logoutService({ revokeApiToken }, { refreshToken: '', accessToken: '  ' });
+    expect(r.status).toBe(204);
+    expect(revokeApiToken).not.toHaveBeenCalled();
+  });
+
+  it('revokes only what is present', async () => {
+    const revokeApiToken = vi.fn(async () => {});
+    await logoutService({ revokeApiToken }, { refreshToken: 'REF' });
+    expect(revokeApiToken).toHaveBeenCalledTimes(1);
+    expect(revokeApiToken).toHaveBeenCalledWith('REF');
   });
 });

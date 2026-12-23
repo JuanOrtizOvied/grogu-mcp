@@ -46,7 +46,7 @@ import {
 } from './db/cuentas.js';
 import { issueApiToken, verifyApiToken, revokeApiToken } from './db/apiTokens.js';
 import { hashPassword, verifyPassword } from './auth/password.js';
-import { loginService, portafolioService, refreshService } from './api/service.js';
+import { loginService, portafolioService, refreshService, logoutService } from './api/service.js';
 import { loadApiDocsHtml } from './ui/apiDocs.js';
 import {
   adminLogin,
@@ -99,6 +99,8 @@ export interface FetchDeps {
   ) => Promise<{ token: string; expiresAt: string | null; refreshToken: string; refreshExpiresAt: string | null } | null>;
   /** Refresh service: a valid refresh token -> a fresh pair. Absent → /api/auth/refresh is 404. */
   apiRefresh?: (rawRefresh: string) => Promise<{ status: number; body: unknown }>;
+  /** Logout service: revoke the presented refresh/access tokens. Absent → /api/auth/logout is 404. */
+  apiLogout?: (rawRefresh: string, rawAccess: string) => Promise<{ status: number; body: unknown }>;
   /** Portfolio service: a bearer token -> { status, body }. Absent → /api/portafolio is 404. */
   apiPortafolio?: (rawToken: string) => Promise<{ status: number; body: unknown }>;
 }
@@ -146,7 +148,12 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
   // REST API for other systems: authenticate with username/password, then read the
   // authenticated investor's portfolio with the returned bearer token. Server-to-server;
   // permissive CORS is harmless because auth is a bearer token, not a cookie.
-  if (pathname === '/api/auth/login' || pathname === '/api/auth/refresh' || pathname === '/api/portafolio') {
+  if (
+    pathname === '/api/auth/login' ||
+    pathname === '/api/auth/refresh' ||
+    pathname === '/api/auth/logout' ||
+    pathname === '/api/portafolio'
+  ) {
     const cors = {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
@@ -196,6 +203,23 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       }
       const { status, body: out } = await deps.apiRefresh(refreshToken);
       return apiJson(out, status);
+    }
+
+    if (pathname === '/api/auth/logout') {
+      if (method !== 'POST') return apiJson({ error: 'method_not_allowed' }, 405);
+      if (!deps.apiLogout) return apiJson({ error: 'not_found' }, 404);
+      // Lenient on purpose: logout is best-effort and idempotent, so an empty or
+      // invalid body is fine — we still revoke the bearer access token if present.
+      let body: Record<string, unknown> = {};
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        body = {};
+      }
+      const refreshToken = typeof body.refresh_token === 'string' ? body.refresh_token : '';
+      const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.get('Authorization') ?? '');
+      const { status } = await deps.apiLogout(refreshToken, bearer?.[1] ?? '');
+      return new Response(null, { status, headers: cors });
     }
 
     // GET /api/portafolio
@@ -515,6 +539,11 @@ export default {
               revokeApiToken: (t) => revokeApiToken(grogu.executor, t),
             },
             rawRefresh,
+          ),
+        apiLogout: (rawRefresh, rawAccess) =>
+          logoutService(
+            { revokeApiToken: (t) => revokeApiToken(grogu.executor, t) },
+            { refreshToken: rawRefresh, accessToken: rawAccess },
           ),
         apiPortafolio: (raw) =>
           portafolioService(

@@ -56,6 +56,7 @@ describe('REST API (/api)', () => {
         raw === 'REF'
           ? { status: 200, body: { token: 'TKN2', token_type: 'Bearer', expira_en: 'A2', refresh_token: 'REF2', refresh_expira_en: 'R2' } }
           : { status: 401, body: { error: 'invalid_token' } },
+      apiLogout: async () => ({ status: 204, body: null }),
       apiPortafolio: async (raw) =>
         raw === 'TKN' ? { status: 200, body: { portafolio: { posiciones: [] } } } : { status: 401, body: { error: 'invalid_token' } },
       ...over,
@@ -101,6 +102,34 @@ describe('REST API (/api)', () => {
     expect(missing.status).toBe(400);
     expect((await req('/api/auth/refresh', { method: 'GET' })).status).toBe(405);
     const off = await handleFetch(new Request(`${PUBLIC_URL}/api/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), baseDeps());
+    expect(off.status).toBe(404);
+  });
+
+  it('POST /api/auth/logout revokes the presented tokens and returns an empty 204', async () => {
+    const seen: Array<[string, string]> = [];
+    const res = await handleFetch(
+      new Request(`${PUBLIC_URL}/api/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ACC' },
+        body: JSON.stringify({ refresh_token: 'REF' }),
+      }),
+      apiDeps({
+        apiLogout: async (r: string, a: string) => {
+          seen.push([r, a]);
+          return { status: 204, body: null };
+        },
+      }),
+    );
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe('');
+    expect(seen).toEqual([['REF', 'ACC']]);
+  });
+
+  it('logout tolerates an empty/invalid body (still 204), rejects wrong method, 404s when unwired', async () => {
+    const empty = await req('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json' });
+    expect(empty.status).toBe(204);
+    expect((await req('/api/auth/logout', { method: 'GET' })).status).toBe(405);
+    const off = await handleFetch(new Request(`${PUBLIC_URL}/api/auth/logout`, { method: 'POST' }), baseDeps());
     expect(off.status).toBe(404);
   });
 
