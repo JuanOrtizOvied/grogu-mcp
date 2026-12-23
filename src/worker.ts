@@ -44,7 +44,7 @@ import {
   desactivarCuenta,
   listarAdmins,
 } from './db/cuentas.js';
-import { issueApiToken, verifyApiToken, revokeApiToken } from './db/apiTokens.js';
+import { issueApiToken, verifyApiToken, revokeApiToken, revokeTokensDeCuenta } from './db/apiTokens.js';
 import { hashPassword, verifyPassword } from './auth/password.js';
 import { loginService, portafolioService, refreshService, logoutService } from './api/service.js';
 import { loadApiDocsHtml } from './ui/apiDocs.js';
@@ -419,6 +419,7 @@ export default {
       getCuentaPorUserId: (userId) => getCuentaPorUserId(grogu.executor, userId),
       crearCuenta: (c) => crearCuenta(grogu.executor, c),
       setPassword: (id, hash) => setPassword(grogu.executor, id, hash),
+      revocarTokens: (id) => revokeTokensDeCuenta(grogu.executor, id),
       reactivar: (id) => reactivarCuenta(grogu.executor, id),
       desactivar: (id) => desactivarCuenta(grogu.executor, id),
       verifyPassword: (plain, stored) => verifyPassword(plain, stored),

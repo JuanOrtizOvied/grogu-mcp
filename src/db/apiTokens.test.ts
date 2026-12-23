@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { issueApiToken, verifyApiToken, revokeApiToken } from './apiTokens.js';
+import { issueApiToken, verifyApiToken, revokeApiToken, revokeTokensDeCuenta } from './apiTokens.js';
 import { hashTokenApi } from '../auth/apiToken.js';
 
 describe('issueApiToken', () => {
@@ -62,5 +62,19 @@ describe('revokeApiToken', () => {
     await revokeApiToken(e, 'raw');
     expect(e.mock.calls[0][0]).toMatch(/UPDATE api_tokens SET revoked_at = now\(\) WHERE token_hash = \$1 AND revoked_at IS NULL/);
     expect(e.mock.calls[0][1]).toEqual([hashTokenApi('raw')]);
+  });
+});
+
+describe('revokeTokensDeCuenta', () => {
+  it('revokes every active token of the account', async () => {
+    const e = vi.fn().mockResolvedValue({ rows: [] });
+    await revokeTokensDeCuenta(e, 'c1');
+    expect(e.mock.calls[0][0]).toMatch(/UPDATE api_tokens SET revoked_at = now\(\) WHERE cuenta_id = \$1 AND revoked_at IS NULL/);
+    expect(e.mock.calls[0][1]).toEqual(['c1']);
+  });
+  it('is a no-op for a blank account id', async () => {
+    const e = vi.fn().mockResolvedValue({ rows: [] });
+    await revokeTokensDeCuenta(e, '  ');
+    expect(e).not.toHaveBeenCalled();
   });
 });

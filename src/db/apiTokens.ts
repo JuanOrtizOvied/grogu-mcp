@@ -88,3 +88,9 @@ export async function revokeApiToken(exec: QueryExecutor, raw: string): Promise<
     hashTokenApi(raw),
   ]);
 }
+
+/** Revoke every active token of an account (e.g. on password reset). Idempotent. */
+export async function revokeTokensDeCuenta(exec: QueryExecutor, cuentaId: string): Promise<void> {
+  if (!cuentaId?.trim()) return;
+  await exec('UPDATE api_tokens SET revoked_at = now() WHERE cuenta_id = $1 AND revoked_at IS NULL', [cuentaId]);
+}

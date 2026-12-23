@@ -9,6 +9,7 @@ const base = (over = {}) => ({
   getCuentaPorUserId: vi.fn(async () => null as any),
   crearCuenta: vi.fn(async () => 'nuevo'),
   setPassword: vi.fn(async () => undefined),
+  revocarTokens: vi.fn(async () => undefined),
   reactivar: vi.fn(async () => undefined),
   desactivar: vi.fn(async () => undefined),
   listarAdmins: vi.fn(async () => []),
@@ -62,6 +63,8 @@ describe('crearAcceso', () => {
     const r = await crearAcceso(d, 'u1', { username: 'ana@x' });
     expect(r).toEqual({ username: 'ana@x', password: 'GEN' });
     expect(d.crearCuenta).toHaveBeenCalledWith({ userId: 'u1', username: 'ana@x', email: 'ana@x', passwordHash: 'hash(GEN)', rol: 'inversionista' });
+    // A brand-new account has no tokens to revoke.
+    expect(d.revocarTokens).not.toHaveBeenCalled();
   });
   it('uses the given password and leaves email null for a non-email username', async () => {
     const d = base();
@@ -73,6 +76,7 @@ describe('crearAcceso', () => {
     const r = await crearAcceso(d, 'u1', { password: 'np' });
     expect(d.crearCuenta).not.toHaveBeenCalled();
     expect(d.setPassword).toHaveBeenCalledWith('c1', 'hash(np)');
+    expect(d.revocarTokens).toHaveBeenCalledWith('c1');
     expect(d.reactivar).toHaveBeenCalledWith('c1');
     expect(r).toEqual({ username: 'ana@x', password: 'np' });
   });
@@ -83,7 +87,10 @@ describe('resetearAcceso', () => {
     const d = base({ getCuentaPorUserId: vi.fn(async () => cuentaInv) });
     expect(await resetearAcceso(d, 'u1')).toEqual({ username: 'ana@x', password: 'GEN' });
     expect(d.setPassword).toHaveBeenCalledWith('c1', 'hash(GEN)');
-    expect(await resetearAcceso(base(), 'u9')).toBeNull();
+    expect(d.revocarTokens).toHaveBeenCalledWith('c1');
+    const none = base();
+    expect(await resetearAcceso(none, 'u9')).toBeNull();
+    expect(none.revocarTokens).not.toHaveBeenCalled();
   });
 });
 

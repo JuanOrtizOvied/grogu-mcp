@@ -18,6 +18,8 @@ export interface AccesoDeps {
   getCuentaPorUserId: (userId: string) => Promise<Cuenta | null>;
   crearCuenta: (c: NuevaCuenta) => Promise<string>;
   setPassword: (cuentaId: string, hash: string) => Promise<void>;
+  /** Revoke every active token of the account (used on password reset). */
+  revocarTokens: (cuentaId: string) => Promise<void>;
   reactivar: (cuentaId: string) => Promise<void>;
   desactivar: (cuentaId: string) => Promise<void>;
   verifyPassword: (plain: string, stored: string) => Promise<boolean>;
@@ -54,6 +56,7 @@ export async function crearAcceso(
   const existente = await deps.getCuentaPorUserId(userId);
   if (existente) {
     await deps.setPassword(existente.id, hash);
+    await deps.revocarTokens(existente.id);
     await deps.reactivar(existente.id);
     return { username: existente.username, password };
   }
@@ -114,6 +117,7 @@ export async function resetearAcceso(deps: AccesoDeps, userId: string): Promise<
   if (!existente) return null;
   const password = deps.generarPassword();
   await deps.setPassword(existente.id, await deps.hashPassword(password));
+  await deps.revocarTokens(existente.id);
   await deps.reactivar(existente.id);
   return { username: existente.username, password };
 }

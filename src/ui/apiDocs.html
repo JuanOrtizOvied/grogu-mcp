@@ -285,8 +285,8 @@ curl -s -X POST "$BASE/api/auth/refresh" \
   Para revocar explícitamente (cerrar sesión), usa <code>/api/auth/logout</code>.
   Si desde <code>/admin</code> se <strong>desactiva</strong> el acceso del inversionista, sus tokens
   dejan de funcionar de inmediato (la verificación exige que la cuenta esté activa).
-  <strong>Resetear</strong> la contraseña, en cambio, solo cambia el login siguiente: los tokens ya
-  emitidos siguen válidos hasta que expiren.</li>
+  <strong>Resetear</strong> la contraseña del inversionista desde <code>/admin</code> también
+  <strong>revoca</strong> sus tokens ya emitidos (acceso y refresh): tendrá que iniciar sesión de nuevo.</li>
   <li><strong>Seguridad:</strong> envía las credenciales y el token siempre sobre HTTPS. El token es
   equivalente a una sesión del inversionista: trátalo como un secreto.</li>
 </ul>
