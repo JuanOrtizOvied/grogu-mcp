@@ -47,6 +47,7 @@ import {
 import { issueApiToken, verifyApiToken, revokeApiToken } from './db/apiTokens.js';
 import { hashPassword, verifyPassword } from './auth/password.js';
 import { loginService, portafolioService } from './api/service.js';
+import { loadApiDocsHtml } from './ui/apiDocs.js';
 import {
   adminLogin,
   adminSesion,
@@ -126,6 +127,14 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     if (!deps.admin) return json({ error: 'not_found' }, 404);
     return handleAdmin(request, deps.admin);
+  }
+
+  // Public, no-auth API reference page, so the services can be shared by URL.
+  if (pathname === '/api/docs' && (method === 'GET' || method === 'HEAD')) {
+    return new Response(method === 'HEAD' ? null : loadApiDocsHtml(), {
+      status: 200,
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+    });
   }
 
   // REST API for other systems: authenticate with username/password, then read the

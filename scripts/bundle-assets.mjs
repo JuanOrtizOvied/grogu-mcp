@@ -24,6 +24,12 @@ writeFileSync(
   `${BANNER}export const CANON_HTML = ${JSON.stringify(canon)};\n`,
 );
 
+const apiDocs = readFileSync(root('src/ui/apiDocs.html'), 'utf8');
+writeFileSync(
+  root('src/ui/apiDocsHtml.generated.ts'),
+  `${BANNER}export const API_DOCS_HTML = ${JSON.stringify(apiDocs)};\n`,
+);
+
 const xlsx = readFileSync(root('src/excel/plantilla.xlsx'));
 writeFileSync(
   root('src/excel/plantillaBase64.generated.ts'),

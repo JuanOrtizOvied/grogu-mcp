@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="index, follow">
+<title>API de SABBI — Autenticación y Portafolio</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1a1a2e; --muted: #5b6474; --line: #e4e7ee;
+    --code-bg: #f5f6f9; --accent: #2f54eb; --th: #f0f2f7;
+    --get: #108548; --post: #2f54eb; --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11141b; --fg: #e8eaf0; --muted: #9aa3b2; --line: #2a2f3a;
+      --code-bg: #1b1f29; --accent: #7a93ff; --th: #1b1f29;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 2.5rem 1.25rem 5rem; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 1.25rem; margin-bottom: 2rem; }
+  h1 { font-size: 1.9rem; margin: 0 0 .5rem; letter-spacing: -.01em; }
+  h2 { font-size: 1.35rem; margin: 2.75rem 0 .75rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.05rem; margin: 1.75rem 0 .5rem; }
+  p, li { color: var(--fg); }
+  .lead { color: var(--muted); font-size: 1.05rem; }
+  a { color: var(--accent); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
+  :not(pre) > code { background: var(--code-bg); padding: .12em .4em; border-radius: 5px; }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 1rem 1.1rem; overflow-x: auto; font-size: .88rem; line-height: 1.5;
+  }
+  pre code { white-space: pre; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .93rem; }
+  th, td { border: 1px solid var(--line); padding: .5rem .7rem; text-align: left; vertical-align: top; }
+  th { background: var(--th); font-weight: 600; }
+  .endpoint {
+    display: inline-flex; align-items: center; gap: .6rem; font-family: ui-monospace, Menlo, monospace;
+    font-size: 1rem; background: var(--code-bg); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: .55rem .85rem; margin: .25rem 0 1rem;
+  }
+  .method { font-weight: 700; padding: .1rem .5rem; border-radius: 6px; color: #fff; font-size: .82rem; letter-spacing: .03em; }
+  .method.get { background: var(--get); }
+  .method.post { background: var(--post); }
+  .note {
+    border-left: 3px solid var(--accent); background: var(--code-bg);
+    padding: .75rem 1rem; border-radius: 0 var(--radius) var(--radius) 0; margin: 1.25rem 0;
+  }
+  .note p { margin: .3rem 0; color: var(--muted); }
+  .note strong { color: var(--fg); }
+  footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>API de SABBI — Autenticación y Portafolio</h1>
+  <p class="lead">API REST para que otro sistema autentique a un inversionista y lea su portafolio.</p>
+</header>
+
+<p>Son dos servicios:</p>
+<ol>
+  <li><code>POST /api/auth/login</code> — valida usuario/contraseña y entrega un <strong>token</strong>.</li>
+  <li><code>GET /api/portafolio</code> — con ese token, devuelve el portafolio del inversionista.</li>
+</ol>
+
+<div class="note">
+  <p>Las cuentas de acceso de cada inversionista se crean desde el panel de administración
+  (<code>/admin</code>). La contraseña se muestra una sola vez al crearla; si se pierde, se
+  resetea desde el mismo panel.</p>
+</div>
+
+<h2>URL base</h2>
+<pre><code>https://&lt;tu-worker&gt;.workers.dev</code></pre>
+<p>Reemplaza <code>&lt;tu-worker&gt;</code> por el dominio real del servicio. Todos los endpoints
+cuelgan de esa base, p. ej. <code>https://&lt;tu-worker&gt;.workers.dev/api/auth/login</code>.</p>
+<p>Todas las respuestas son <code>application/json</code>. CORS está habilitado
+(<code>Access-Control-Allow-Origin: *</code>), así que la API se puede llamar desde un
+navegador o desde un servidor.</p>
+
+<h2>1. Iniciar sesión</h2>
+<p>Intercambia las credenciales del inversionista por un token de acceso.</p>
+<div class="endpoint"><span class="method post">POST</span> /api/auth/login</div>
+<p><code>Content-Type: application/json</code></p>
+
+<h3>Cuerpo (JSON)</h3>
+<table>
+  <thead><tr><th>Campo</th><th>Requerido</th><th>Descripción</th></tr></thead>
+  <tbody>
+    <tr><td><code>usuario</code></td><td>sí</td><td>El username <strong>o</strong> el email del inversionista.</td></tr>
+    <tr><td><code>password</code></td><td>sí</td><td>Su contraseña.</td></tr>
+  </tbody>
+</table>
+<p>Por compatibilidad, el identificador también se acepta como <code>username</code> o
+<code>email</code>, y la contraseña como <code>contrasena</code> o <code>contraseña</code>.
+Usa <code>usuario</code> + <code>password</code>.</p>
+
+<h3>Respuesta <code>200 OK</code></h3>
+<pre><code>{
+  "token": "u3Rr0f...Qk",
+  "token_type": "Bearer",
+  "expira_en": "2027-01-21T18:30:00.000Z"
+}</code></pre>
+<ul>
+  <li><code>token</code>: el token de acceso (cadena opaca). Guárdalo; se usa en el otro servicio.</li>
+  <li><code>token_type</code>: siempre <code>Bearer</code>.</li>
+  <li><code>expira_en</code>: fecha de expiración en ISO 8601 (UTC), o <code>null</code> si no expira.
+  Por defecto el token dura <strong>30 días</strong>.</li>
+</ul>
+
+<h3>Errores</h3>
+<table>
+  <thead><tr><th>Código</th><th><code>error</code></th><th>Cuándo</th></tr></thead>
+  <tbody>
+    <tr><td><code>400</code></td><td><code>invalid_request</code></td><td>Falta <code>usuario</code> o <code>password</code>, o el cuerpo no es JSON válido.</td></tr>
+    <tr><td><code>401</code></td><td><code>invalid_credentials</code></td><td>Usuario o contraseña incorrectos.</td></tr>
+    <tr><td><code>405</code></td><td><code>method_not_allowed</code></td><td>Se usó un método distinto de <code>POST</code>.</td></tr>
+  </tbody>
+</table>
+
+<h3>Ejemplo (curl)</h3>
+<pre><code>curl -s -X POST https://&lt;tu-worker&gt;.workers.dev/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"usuario":"ana@ejemplo.com","password":"la-contraseña"}'</code></pre>
+
+<h2>2. Obtener el portafolio</h2>
+<p>Devuelve el portafolio del inversionista dueño del token.</p>
+<div class="endpoint"><span class="method get">GET</span> /api/portafolio</div>
+<p><code>Authorization: Bearer &lt;token&gt;</code></p>
+<p>El token va en la cabecera <code>Authorization</code> con el prefijo <code>Bearer&nbsp;</code>.</p>
+
+<h3>Respuesta <code>200 OK</code> (con portafolio)</h3>
+<pre><code>{
+  "inversionista": { "id": "a1b2c3d4-..." },
+  "portafolio": {
+    "version": 3,
+    "completo": true,
+    "posiciones": [
+      {
+        "nombre": "Fondo Global de Acciones",
+        "peso_pct": 42.5,
+        "clase": "Renta variable",
+        "geografia": "Global",
+        "liquidez": "Alta",
+        "tema": "Tecnología"
+      }
+    ]
+  }
+}</code></pre>
+<ul>
+  <li><code>inversionista.id</code>: identificador del inversionista.</li>
+  <li><code>portafolio.version</code>: número de versión del portafolio guardado (o <code>null</code>).</li>
+  <li><code>portafolio.completo</code>: si el portafolio está marcado como completo (o <code>null</code>).</li>
+</ul>
+<table>
+  <thead><tr><th>Campo de <code>posiciones[]</code></th><th>Tipo</th><th>Descripción</th></tr></thead>
+  <tbody>
+    <tr><td><code>nombre</code></td><td>string</td><td>Nombre de la posición.</td></tr>
+    <tr><td><code>peso_pct</code></td><td>number</td><td>Peso de la posición en el portafolio, en <strong>%</strong>.</td></tr>
+    <tr><td><code>clase</code></td><td>string</td><td>Clase de activo.</td></tr>
+    <tr><td><code>geografia</code></td><td>string</td><td>Foco geográfico.</td></tr>
+    <tr><td><code>liquidez</code></td><td>string</td><td>Nivel de liquidez.</td></tr>
+    <tr><td><code>tema</code></td><td>string | null</td><td>Subyacente/tema, si aplica.</td></tr>
+  </tbody>
+</table>
+
+<div class="note">
+  <p><strong>Confidencialidad:</strong> el portafolio se expone <strong>solo en pesos (%)</strong>;
+  los montos nunca se almacenan ni se devuelven.</p>
+</div>
+
+<h3>Respuesta <code>200 OK</code> (sin portafolio)</h3>
+<p>Si el inversionista aún no tiene un portafolio guardado:</p>
+<pre><code>{ "inversionista": { "id": "a1b2c3d4-..." }, "portafolio": null }</code></pre>
+
+<h3>Errores</h3>
+<table>
+  <thead><tr><th>Código</th><th><code>error</code></th><th>Cuándo</th></tr></thead>
+  <tbody>
+    <tr><td><code>401</code></td><td><code>invalid_token</code></td><td>Token ausente, inválido o expirado.</td></tr>
+    <tr><td><code>403</code></td><td><code>forbidden</code></td><td>El token es de una cuenta que no es de inversionista (p. ej. admin): no tiene portafolio.</td></tr>
+    <tr><td><code>405</code></td><td><code>method_not_allowed</code></td><td>Se usó un método distinto de <code>GET</code>.</td></tr>
+  </tbody>
+</table>
+<p>Cada error trae también <code>error_description</code> con el detalle en español.</p>
+
+<h3>Ejemplo (curl)</h3>
+<pre><code>curl -s https://&lt;tu-worker&gt;.workers.dev/api/portafolio \
+  -H "Authorization: Bearer $TOKEN"</code></pre>
+
+<h2>Flujo completo (ejemplo)</h2>
+<pre><code>BASE="https://&lt;tu-worker&gt;.workers.dev"
+
+# 1) Login -> token
+TOKEN=$(curl -s -X POST "$BASE/api/auth/login" \
+  -H 'Content-Type: application/json' \
+  -d '{"usuario":"ana@ejemplo.com","password":"la-contraseña"}' \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
+
+# 2) Portafolio con ese token
+curl -s "$BASE/api/portafolio" -H "Authorization: Bearer $TOKEN"</code></pre>
+
+<h2>Notas</h2>
+<ul>
+  <li><strong>CORS / preflight:</strong> una petición <code>OPTIONS</code> a cualquiera de los dos
+  endpoints responde <code>204</code> con <code>Access-Control-Allow-Methods: POST, GET, OPTIONS</code>
+  y <code>Access-Control-Allow-Headers: Content-Type, Authorization</code>.</li>
+  <li><strong>Expiración y revocación:</strong> el token caduca en la fecha de <code>expira_en</code>.
+  Si desde <code>/admin</code> se <strong>desactiva</strong> el acceso del inversionista, sus tokens
+  dejan de funcionar de inmediato (la verificación exige que la cuenta esté activa).
+  <strong>Resetear</strong> la contraseña, en cambio, solo cambia el login siguiente: los tokens ya
+  emitidos siguen válidos hasta que expiren.</li>
+  <li><strong>Seguridad:</strong> envía las credenciales y el token siempre sobre HTTPS. El token es
+  equivalente a una sesión del inversionista: trátalo como un secreto.</li>
+</ul>
+
+<footer>
+  API de SABBI · documentación pública de los servicios de autenticación y portafolio.
+</footer>
+</div>
+</body>
+</html>

@@ -107,6 +107,19 @@ describe('REST API (/api)', () => {
     expect(res.status).toBe(204);
     expect(res.headers.get('Access-Control-Allow-Methods')).toContain('GET');
   });
+
+  it('serves the public API docs page at GET /api/docs (no auth, HTML)', async () => {
+    const res = await handleFetch(new Request(`${PUBLIC_URL}/api/docs`), baseDeps());
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('text/html');
+    const body = await res.text();
+    expect(body).toContain('/api/auth/login');
+    expect(body).toContain('/api/portafolio');
+    // HEAD returns the headers with no body.
+    const head = await handleFetch(new Request(`${PUBLIC_URL}/api/docs`, { method: 'HEAD' }), baseDeps());
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+  });
 });
 
 describe('handleFetch', () => {
