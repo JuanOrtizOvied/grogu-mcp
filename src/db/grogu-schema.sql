@@ -202,7 +202,7 @@ CREATE TABLE IF NOT EXISTS api_tokens (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   cuenta_id    uuid NOT NULL REFERENCES cuentas(id) ON DELETE CASCADE,
   token_hash   text NOT NULL UNIQUE,
-  proposito    text NOT NULL DEFAULT 'api',          -- 'api' | 'sesion'
+  proposito    text NOT NULL DEFAULT 'api',          -- 'api' | 'sesion' | 'refresh'
   expires_at   timestamptz,
   revoked_at   timestamptz,
   last_used_at timestamptz,
@@ -229,6 +229,17 @@ CREATE TABLE IF NOT EXISTS access_tokens (
 ALTER TABLE access_tokens ADD COLUMN IF NOT EXISTS token_enc text;
 -- Email is optional (bulk rosters may carry only nombre/apellidos).
 ALTER TABLE access_tokens ALTER COLUMN email DROP NOT NULL;
+
+-- 6) Login throttling. One row per (IP, usuario) key tracks failed login attempts
+-- inside a sliding window; the login path reads it to apply a temporary 429 backoff
+-- and deletes the row on a successful login. Pure rate-limiting state, safe to truncate.
+CREATE TABLE IF NOT EXISTS intentos_login (
+  clave          text PRIMARY KEY,                 -- ip|usuario (usuario en minúsculas)
+  intentos       integer NOT NULL DEFAULT 0,
+  ventana_inicio timestamptz NOT NULL DEFAULT now(),
+  actualizado    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_intentos_login_actualizado ON intentos_login(actualizado);
 
 CREATE INDEX IF NOT EXISTS idx_portfolio_items_portfolio ON portfolio_items(portfolio_id);
 CREATE INDEX IF NOT EXISTS idx_interactions_user ON interactions(user_id, created_at DESC);

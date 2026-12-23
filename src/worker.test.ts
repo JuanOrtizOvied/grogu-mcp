@@ -125,6 +125,56 @@ describe('REST API (/api)', () => {
     expect(seen).toEqual([['REF', 'ACC']]);
   });
 
+  it('login returns 429 with Retry-After when the throttle gate blocks, without checking credentials', async () => {
+    let loginCalled = false;
+    const res = await handleFetch(
+      new Request(`${PUBLIC_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '9.9.9.9' },
+        body: JSON.stringify({ usuario: 'ana', password: 'ok' }),
+      }),
+      apiDeps({
+        loginGate: async () => 42,
+        apiLogin: async () => {
+          loginCalled = true;
+          return null;
+        },
+      }),
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBe('42');
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect((await res.json()).error).toBe('rate_limited');
+    expect(loginCalled).toBe(false);
+  });
+
+  it('records a failed attempt on bad credentials and clears it on success, keyed by ip|usuario', async () => {
+    const failed: string[] = [];
+    const cleared: string[] = [];
+    const over = {
+      loginGate: async () => 0,
+      loginFail: async (k: string) => {
+        failed.push(k);
+      },
+      loginOk: async (k: string) => {
+        cleared.push(k);
+      },
+    };
+    const mk = (body: object) =>
+      handleFetch(
+        new Request(`${PUBLIC_URL}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '9.9.9.9' },
+          body: JSON.stringify(body),
+        }),
+        apiDeps(over),
+      );
+    expect((await mk({ usuario: 'ana', password: 'no' })).status).toBe(401);
+    expect((await mk({ usuario: 'ana', password: 'ok' })).status).toBe(200);
+    expect(failed).toEqual(['9.9.9.9|ana']);
+    expect(cleared).toEqual(['9.9.9.9|ana']);
+  });
+
   it('logout tolerates an empty/invalid body (still 204), rejects wrong method, 404s when unwired', async () => {
     const empty = await req('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json' });
     expect(empty.status).toBe(204);

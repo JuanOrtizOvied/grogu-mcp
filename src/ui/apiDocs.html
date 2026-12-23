@@ -127,9 +127,12 @@ Usa <code>usuario</code> + <code>password</code>.</p>
   <tbody>
     <tr><td><code>400</code></td><td><code>invalid_request</code></td><td>Falta <code>usuario</code> o <code>password</code>, o el cuerpo no es JSON válido.</td></tr>
     <tr><td><code>401</code></td><td><code>invalid_credentials</code></td><td>Usuario o contraseña incorrectos.</td></tr>
+    <tr><td><code>429</code></td><td><code>rate_limited</code></td><td>Demasiados intentos fallidos desde tu IP para ese usuario. Trae la cabecera <code>Retry-After</code> (segundos de espera).</td></tr>
     <tr><td><code>405</code></td><td><code>method_not_allowed</code></td><td>Se usó un método distinto de <code>POST</code>.</td></tr>
   </tbody>
 </table>
+<p>Tras varios intentos fallidos seguidos, el login se frena temporalmente (código <code>429</code> con
+<code>Retry-After</code>); un inicio de sesión correcto reinicia el contador. No hay bloqueo permanente.</p>
 
 <h3>Ejemplo (curl)</h3>
 <pre><code>curl -s -X POST https://&lt;tu-worker&gt;.workers.dev/api/auth/login \

@@ -47,6 +47,8 @@ import {
 import { issueApiToken, verifyApiToken, revokeApiToken, revokeTokensDeCuenta } from './db/apiTokens.js';
 import { hashPassword, verifyPassword } from './auth/password.js';
 import { loginService, portafolioService, refreshService, logoutService } from './api/service.js';
+import { registrarFalloLogin, estadoIntentosLogin, limpiarIntentosLogin } from './db/intentosLogin.js';
+import { segundosDeEspera, claveLimite, VENTANA_MS } from './api/rateLimit.js';
 import { loadApiDocsHtml } from './ui/apiDocs.js';
 import {
   adminLogin,
@@ -101,6 +103,12 @@ export interface FetchDeps {
   apiRefresh?: (rawRefresh: string) => Promise<{ status: number; body: unknown }>;
   /** Logout service: revoke the presented refresh/access tokens. Absent → /api/auth/logout is 404. */
   apiLogout?: (rawRefresh: string, rawAccess: string) => Promise<{ status: number; body: unknown }>;
+  /** Login throttle: seconds the key must wait (0 = may attempt). Absent → no rate limiting. */
+  loginGate?: (clave: string) => Promise<number>;
+  /** Record a failed login attempt for the key. */
+  loginFail?: (clave: string) => Promise<void>;
+  /** Clear a key's failed-attempt state after a successful login. */
+  loginOk?: (clave: string) => Promise<void>;
   /** Portfolio service: a bearer token -> { status, body }. Absent → /api/portafolio is 404. */
   apiPortafolio?: (rawToken: string) => Promise<{ status: number; body: unknown }>;
 }
@@ -177,8 +185,23 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       if (!identificador || !password) {
         return apiJson({ error: 'invalid_request', error_description: 'Faltan usuario y/o contraseña.' }, 400);
       }
+      const clave = claveLimite(request.headers.get('CF-Connecting-IP') ?? '', identificador);
+      if (deps.loginGate) {
+        const espera = await deps.loginGate(clave);
+        if (espera > 0) {
+          return json(
+            { error: 'rate_limited', error_description: 'Demasiados intentos fallidos. Inténtalo más tarde.' },
+            429,
+            { ...cors, 'Retry-After': String(espera) },
+          );
+        }
+      }
       const r = await deps.apiLogin(identificador, password);
-      if (!r) return apiJson({ error: 'invalid_credentials', error_description: 'Usuario o contraseña incorrectos.' }, 401);
+      if (!r) {
+        if (deps.loginFail) await deps.loginFail(clave);
+        return apiJson({ error: 'invalid_credentials', error_description: 'Usuario o contraseña incorrectos.' }, 401);
+      }
+      if (deps.loginOk) await deps.loginOk(clave);
       return apiJson({
         token: r.token,
         token_type: 'Bearer',
@@ -532,6 +555,9 @@ export default {
             identificador,
             password,
           ),
+        loginGate: (clave) => estadoIntentosLogin(grogu.executor, clave).then((e) => segundosDeEspera(e)),
+        loginFail: (clave) => registrarFalloLogin(grogu.executor, clave, VENTANA_MS).then(() => undefined),
+        loginOk: (clave) => limpiarIntentosLogin(grogu.executor, clave),
         apiRefresh: (rawRefresh) =>
           refreshService(
             {
