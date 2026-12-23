@@ -103,17 +103,3 @@ export async function listarAdmins(exec: QueryExecutor): Promise<Cuenta[]> {
   return rows.map(toCuenta);
 }
 
-/**
- * Ensure the env-seeded global admin exists with the given password, idempotently.
- * Re-running keeps it active and in sync, so rotating the secret rotates the password
- * and an operator can never be locked out while the env vars are set.
- */
-export async function upsertAdminGlobal(exec: QueryExecutor, username: string, passwordHash: string): Promise<void> {
-  if (!username?.trim() || !passwordHash?.trim()) throw new Error('usuario y contraseña del admin global son obligatorios');
-  await exec(
-    `INSERT INTO cuentas (user_id, username, password_hash, rol) VALUES (NULL, $1, $2, 'admin')
-     ON CONFLICT (lower(username)) DO UPDATE
-       SET password_hash = EXCLUDED.password_hash, rol = 'admin', activo = true, updated_at = now()`,
-    [username, passwordHash],
-  );
-}

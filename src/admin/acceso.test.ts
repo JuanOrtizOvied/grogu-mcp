@@ -14,11 +14,9 @@ const base = (over = {}) => ({
   listarAdmins: vi.fn(async () => []),
   verifyPassword: vi.fn(async () => true),
   hashPassword: vi.fn(async (p: string) => `hash(${p})`),
-  upsertAdminGlobal: vi.fn(async () => undefined),
   issueSession: vi.fn(async () => 'SESS'),
   verifyApiToken: vi.fn(async () => ({ rol: 'admin', username: 'root' } as any)),
   generarPassword: vi.fn(() => 'GEN'),
-  env: { adminUsername: 'root', adminPassword: 'envpass' },
   ...over,
 });
 
@@ -37,16 +35,16 @@ describe('adminLogin', () => {
     const d = base({ getCuentaPorLogin: vi.fn(async () => cuentaAdmin), verifyPassword: vi.fn(async () => false) });
     expect(await adminLogin(d, 'root', 'bad')).toBeNull();
   });
-  it('bootstraps the global admin from the env on first login', async () => {
-    const d = base({ getCuentaPorLogin: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(cuentaAdmin) });
-    expect(await adminLogin(d, 'root', 'envpass')).toBe('SESS');
-    expect(d.upsertAdminGlobal).toHaveBeenCalledWith('root', 'hash(envpass)');
-    expect(d.issueSession).toHaveBeenCalledWith('a1');
-  });
-  it('does not bootstrap when env creds do not match', async () => {
+  it('refuses an unknown account without issuing a token', async () => {
     const d = base();
-    expect(await adminLogin(d, 'root', 'otra')).toBeNull();
-    expect(d.upsertAdminGlobal).not.toHaveBeenCalled();
+    expect(await adminLogin(d, 'root', 'pw')).toBeNull();
+    expect(d.issueSession).not.toHaveBeenCalled();
+  });
+  it('refuses blank credentials', async () => {
+    const d = base({ getCuentaPorLogin: vi.fn(async () => cuentaAdmin) });
+    expect(await adminLogin(d, '   ', 'pw')).toBeNull();
+    expect(await adminLogin(d, 'root', '')).toBeNull();
+    expect(d.getCuentaPorLogin).not.toHaveBeenCalled();
   });
 });
 

@@ -3,8 +3,9 @@ import type { Cuenta, NuevaCuenta } from '../db/cuentas.js';
 // ---------------------------------------------------------------------------
 // Orchestration for the admin console's access management and login, with its
 // collaborators injected so it is unit-testable without a database:
-//   - adminLogin / adminSesion: admin login (username+password) and session check,
-//     bootstrapping the env-seeded global admin on first successful login.
+//   - adminLogin / adminSesion: admin login (username+password) and session check.
+//     Admins are rows in `cuentas`; the first one is inserted directly in the
+//     database (see DEPLOY.md), never seeded from the environment.
 //   - crearAcceso / resetearAcceso / getAcceso / desactivarAcceso: an investor's
 //     login account (used by the auth + portfolio API).
 //   - crearAdmin: another admin account.
@@ -21,40 +22,17 @@ export interface AccesoDeps {
   desactivar: (cuentaId: string) => Promise<void>;
   verifyPassword: (plain: string, stored: string) => Promise<boolean>;
   hashPassword: (plain: string) => Promise<string>;
-  upsertAdminGlobal: (username: string, passwordHash: string) => Promise<void>;
   issueSession: (cuentaId: string) => Promise<string>;
   verifyApiToken: (raw: string) => Promise<{ rol: string; username: string } | null>;
   generarPassword: () => string;
-  /** The env-seeded global admin, if configured. */
-  env: { adminUsername?: string; adminPassword?: string };
 }
 
-/** Timing-safe-ish compare for the env bootstrap password (both are server-side secrets). */
-function iguales(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-/** Validate admin credentials; returns a raw session token, or null. */
+/** Validate admin credentials against `cuentas`; returns a raw session token, or null. */
 export async function adminLogin(deps: AccesoDeps, identificador: string, password: string): Promise<string | null> {
   if (!identificador?.trim() || !password) return null;
   const cuenta = await deps.getCuentaPorLogin(identificador);
   if (cuenta && cuenta.rol === 'admin' && (await deps.verifyPassword(password, cuenta.passwordHash))) {
     return deps.issueSession(cuenta.id);
-  }
-  // Bootstrap (or re-sync) the env-seeded global admin on a matching login.
-  const { adminUsername, adminPassword } = deps.env;
-  if (
-    adminUsername &&
-    adminPassword &&
-    iguales(identificador.trim(), adminUsername) &&
-    iguales(password, adminPassword)
-  ) {
-    await deps.upsertAdminGlobal(adminUsername, await deps.hashPassword(adminPassword));
-    const admin = await deps.getCuentaPorLogin(adminUsername);
-    if (admin) return deps.issueSession(admin.id);
   }
   return null;
 }

@@ -96,15 +96,23 @@ An admin-only UI at `/admin` mints per-person connector URLs tied to an identity
 the **grogu** DB. It is fully separate from `/mcp` — Claude and ChatGPT never reach
 it. The raw token is shown once and never stored (only its `tok_<hash>` subject).
 
-- **Enable the UI**: set the global admin's username and password. The admin logs in
-  with these; the account is created in the `cuentas` table on first successful login.
+- **Admins live in the database** (`cuentas` table), not in the environment. The login
+  at `/admin` only validates against that table, so the console is always reachable but
+  only a valid `admin` account gets in. From `/admin` you then create more admins and
+  manage each investor's login access.
+- **Create the first admin directly in the DB** (one time). Generate a password hash
+  (PBKDF2, the format the Worker verifies) and insert the row yourself:
   ```bash
-  npx wrangler secret put ADMIN_USERNAME
-  npx wrangler secret put ADMIN_PASSWORD
+  npm run admin:hash -- 'your-strong-password'
+  # -> pbkdf2$100000$<salt>$<hash>
   ```
-  Without both, `/admin` returns 404/503 (disabled). Rotating `ADMIN_PASSWORD` re-syncs
-  the global admin's password on the next login with the new value. From `/admin` you can
-  create more admins and manage each investor's login access.
+  ```sql
+  INSERT INTO cuentas (username, password_hash, rol)
+  VALUES ('root', 'pbkdf2$100000$<salt>$<hash>', 'admin');
+  ```
+  The plaintext password is never stored; keep only the hash. To rotate it later, run
+  the hash command again and `UPDATE cuentas SET password_hash = '...' WHERE username = 'root';`
+  (or use "Resetear contraseña" from `/admin`).
 - **Create the table**: `npm run migrate:grogu` (idempotent; adds `access_tokens` + `token_enc`).
 - **Copy a token's URL later** (optional): set an encryption key so the admin list can
   copy the full `/mcp/<token>` URL for each access, not only at creation.

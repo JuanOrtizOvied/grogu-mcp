@@ -12,6 +12,7 @@
     "assets": "node scripts/bundle-assets.mjs",
     "preview": "tsx src/ui/preview.ts",
     "migrate:grogu": "tsx src/db/migrate-grogu.ts",
+    "admin:hash": "tsx src/db/hash-password.ts",
     "purge:montos": "tsx src/db/purge-montos.ts",
     "recover:entrevistas": "tsx src/db/recover-entrevistas.ts",
     "backfill:clasificacion": "tsx src/db/backfill-clasificacion.ts",

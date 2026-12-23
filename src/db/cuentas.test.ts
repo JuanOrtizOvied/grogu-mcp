@@ -8,7 +8,6 @@ import {
   desactivarCuenta,
   reactivarCuenta,
   listarAdmins,
-  upsertAdminGlobal,
 } from './cuentas.js';
 
 const row = {
@@ -82,15 +81,3 @@ describe('reads and mutations', () => {
   });
 });
 
-describe('upsertAdminGlobal', () => {
-  it('creates or refreshes the env-seeded global admin, keeping it active', async () => {
-    const e = exec();
-    await upsertAdminGlobal(e, 'root', 'h');
-    const sql = e.mock.calls[0][0];
-    expect(sql).toMatch(/INSERT INTO cuentas/);
-    expect(sql).toMatch(/ON CONFLICT .*DO UPDATE/s);
-    expect(sql).toMatch(/password_hash = EXCLUDED.password_hash/);
-    expect(sql).toMatch(/activo = true/);
-    expect(e.mock.calls[0][1]).toEqual(['root', 'h']);
-  });
-});

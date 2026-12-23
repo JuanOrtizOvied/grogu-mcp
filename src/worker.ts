@@ -43,7 +43,6 @@ import {
   reactivarCuenta,
   desactivarCuenta,
   listarAdmins,
-  upsertAdminGlobal,
 } from './db/cuentas.js';
 import { issueApiToken, verifyApiToken, revokeApiToken } from './db/apiTokens.js';
 import { hashPassword, verifyPassword } from './auth/password.js';
@@ -297,9 +296,6 @@ export interface Env {
   AUTH0_ISSUER: string;
   AUTH0_AUDIENCE: string;
   OPENAI_API_KEY: string;
-  /** Global admin login for the /admin console (via `wrangler secret`). Both absent → /admin disabled. */
-  ADMIN_USERNAME?: string;
-  ADMIN_PASSWORD?: string;
   /** '1'/'true' → reject tokens not pre-registered in access_tokens. Default off. */
   TOKEN_REQUIRE_REGISTERED?: string;
   /** Secret key to encrypt tokens at rest so /admin can copy their URL. Absent → tokens stay hash-only (no copy). */
@@ -365,7 +361,6 @@ export default {
       desactivar: (id) => desactivarCuenta(grogu.executor, id),
       verifyPassword: (plain, stored) => verifyPassword(plain, stored),
       hashPassword: (plain) => hashPassword(plain),
-      upsertAdminGlobal: (u, h) => upsertAdminGlobal(grogu.executor, u, h),
       issueSession: async (cuentaId) =>
         (await issueApiToken(grogu.executor, cuentaId, { proposito: 'sesion', ttlMs: 8 * 60 * 60 * 1000 })).raw,
       verifyApiToken: async (raw) => {
@@ -373,7 +368,6 @@ export default {
         return r ? { rol: r.rol, username: r.username } : null;
       },
       generarPassword: () => randomBytes(9).toString('base64url'),
-      env: { adminUsername: env.ADMIN_USERNAME, adminPassword: env.ADMIN_PASSWORD },
     };
 
     const investorReads: InvestorDataDeps = {
@@ -390,8 +384,9 @@ export default {
       classifyPositions: (posiciones) =>
         classifyPositionsToTemplate(posiciones, adminClassifier, CROSSWALK, { preferStored: true }),
     };
-    const admin: AdminDeps | undefined = env.ADMIN_USERNAME && env.ADMIN_PASSWORD
-      ? {
+    // Admins live in `cuentas`; the console is always reachable and only a valid
+    // admin account gets in. The first admin is inserted directly in the DB (DEPLOY.md).
+    const admin: AdminDeps = {
           login: (ident, password) => adminLogin(accesoDeps, ident, password),
           sesion: (raw) => adminSesion(accesoDeps, raw),
           logout: (raw) => revokeApiToken(grogu.executor, raw),
@@ -439,8 +434,7 @@ export default {
             for (const u of updates) await updateItemMetadata(grogu.executor, u.id, u.metadata);
             return stats;
           },
-        }
-      : undefined;
+        };
 
     try {
       return await handleFetch(request, {

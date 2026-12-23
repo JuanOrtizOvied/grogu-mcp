@@ -770,7 +770,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
   if (!deps.login || !deps.sesion) {
     return page(
       'Admin deshabilitado',
-      '<h1>Administración deshabilitada</h1><p>Falta configurar <code>ADMIN_USERNAME</code> y <code>ADMIN_PASSWORD</code>.</p>',
+      '<h1>Administración deshabilitada</h1><p>El login de administración no está configurado.</p>',
       503,
     );
   }
