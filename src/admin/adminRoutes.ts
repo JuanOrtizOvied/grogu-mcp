@@ -11,6 +11,7 @@ import {
 import type { ConteoInteracciones, InteractionRow } from '../db/interactions.js';
 import { TIPOS_ARCHIVO, type Archivo, type TipoArchivo } from '../db/archivos.js';
 import type { ArchivoDetail, InteractionsPage, InvestorDetail } from './investorData.js';
+import type { ResultadoMasivo } from './acceso.js';
 import { parseRoster } from './roster.js';
 
 /**
@@ -31,6 +32,8 @@ export interface AdminDeps {
   logout?: (rawToken: string) => Promise<void>;
   /** Create an investor's login access; returns the username and the one-time password. */
   crearAcceso?: (userId: string, input: { username: string; password?: string }) => Promise<{ username: string; password: string }>;
+  /** Create access for every investor that lacks one; returns the created credentials and what was skipped. */
+  crearAccesosFaltantes?: () => Promise<ResultadoMasivo>;
   /** Reset an investor's password; returns the new one-time password, or null when there is no account. */
   resetearAcceso?: (userId: string) => Promise<{ username: string; password: string } | null>;
   /** Deactivate an investor's login access (kept, never deleted). */
@@ -374,10 +377,39 @@ function investorsPage(list: InvestorSummary[]): string {
           .join('');
   return `<h1>Inversionistas</h1>
 <p><a href="/admin">← Volver a accesos</a></p>
+<form method="post" action="/admin/investors/acceso-masivo" onsubmit="return confirm('Se creará usuario y contraseña para cada inversionista que todavía no tenga acceso (los que ya tienen no se tocan). Verás las contraseñas una sola vez. ¿Continuar?')" style="margin:0 0 1rem">
+  <button type="submit">Crear acceso para los inversionistas que faltan</button>
+</form>
 <table>
   <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Primer uso</th><th>Token</th><th>Portafolio</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>`;
+}
+
+/** One-time page listing the credentials created by the bulk action (passwords shown once). */
+function accesosMasivoPage(r: ResultadoMasivo): string {
+  const creados =
+    r.creados.length === 0
+      ? '<p>No se creó ningún acceso nuevo.</p>'
+      : `<div class="banner ok" role="status">Entrega estas credenciales a cada persona o sistema. Las contraseñas no se guardan y no se volverán a mostrar.</div>
+<table><thead><tr><th>Persona</th><th>Usuario</th><th>Contraseña</th></tr></thead><tbody>${r.creados
+          .map(
+            (c) => `<tr><td>${esc(c.nombre)}</td><td><code>${esc(c.username)}</code></td><td><code class="url">${esc(c.password)}</code></td></tr>`,
+          )
+          .join('')}</tbody></table>`;
+  const omitidos =
+    r.omitidos.length === 0
+      ? ''
+      : section(
+          'Omitidos',
+          `<table><thead><tr><th>Persona</th><th>Motivo</th></tr></thead><tbody>${r.omitidos
+            .map((o) => `<tr><td>${esc(o.nombre)}</td><td>${esc(o.motivo)}</td></tr>`)
+            .join('')}</tbody></table>`,
+        );
+  return `<h1>Accesos creados</h1>
+<p><a href="/admin/investors">← Volver a inversionistas</a></p>
+${section(`Creados (${r.creados.length})`, creados)}
+${omitidos}`;
 }
 
 function section(title: string, inner: string): string {
@@ -827,6 +859,11 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
   if (pathname === '/admin/investors' && method === 'GET') {
     const investors = deps.listInvestors ? await deps.listInvestors() : [];
     return page('Inversionistas', investorsPage(investors));
+  }
+
+  if (pathname === '/admin/investors/acceso-masivo' && method === 'POST' && deps.crearAccesosFaltantes) {
+    const resultado = await deps.crearAccesosFaltantes();
+    return page('Accesos creados', accesosMasivoPage(resultado));
   }
 
   const excelMatch = /^\/admin\/investors\/([^/]+)\/excel$/.exec(pathname);

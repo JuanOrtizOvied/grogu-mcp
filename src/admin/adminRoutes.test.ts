@@ -849,3 +849,36 @@ describe('admin management', () => {
     expect(desactivarAdmin).toHaveBeenCalledWith('a9');
   });
 });
+
+describe('bulk investor access', () => {
+  it('POST /admin/investors/acceso-masivo runs the bulk action and shows credentials once', async () => {
+    const crearAccesosFaltantes = vi.fn(async () => ({
+      creados: [{ userId: 'u1', nombre: 'Ana', username: 'ana@x', password: 'GEN-PWD' }],
+      omitidos: [{ userId: 'u2', nombre: 'Beto', motivo: 'ya tiene acceso' }],
+    }));
+    const { deps } = fakeDeps({ crearAccesosFaltantes });
+    const cookie = await login(deps);
+    const res = await handleAdmin(form('https://x/admin/investors/acceso-masivo', {}, cookie), deps);
+    expect(res.status).toBe(200);
+    expect(crearAccesosFaltantes).toHaveBeenCalledTimes(1);
+    const body = await res.text();
+    expect(body).toContain('ana@x');
+    expect(body).toContain('GEN-PWD');
+    expect(body).toContain('ya tiene acceso');
+  });
+
+  it('shows the bulk button on the investors list', async () => {
+    const { deps } = fakeDeps({ listInvestors: async () => [] });
+    const cookie = await login(deps);
+    const res = await handleAdmin(new Request('https://x/admin/investors', { headers: { Cookie: cookie } }), deps);
+    expect(await res.text()).toContain('/admin/investors/acceso-masivo');
+  });
+
+  it('requires a valid session for the bulk route (401)', async () => {
+    const crearAccesosFaltantes = vi.fn();
+    const { deps } = fakeDeps({ crearAccesosFaltantes });
+    const res = await handleAdmin(form('https://x/admin/investors/acceso-masivo', {}), deps);
+    expect(res.status).toBe(401);
+    expect(crearAccesosFaltantes).not.toHaveBeenCalled();
+  });
+});

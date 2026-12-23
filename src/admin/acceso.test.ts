@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { adminLogin, adminSesion, crearAcceso, resetearAcceso, getAcceso, crearAdmin } from './acceso.js';
+import { adminLogin, adminSesion, crearAcceso, crearAccesosFaltantes, resetearAcceso, getAcceso, crearAdmin } from './acceso.js';
 
 const cuentaAdmin = { id: 'a1', userId: null, username: 'root', email: null, passwordHash: 'H', rol: 'admin' as const, activo: true, createdAt: '' };
 const cuentaInv = { id: 'c1', userId: 'u1', username: 'ana@x', email: 'ana@x', passwordHash: 'H', rol: 'inversionista' as const, activo: true, createdAt: '' };
@@ -99,5 +99,51 @@ describe('crearAdmin', () => {
     const d = base();
     await crearAdmin(d, { username: 'nuevo', email: 'n@x', password: 'pw' });
     expect(d.crearCuenta).toHaveBeenCalledWith({ username: 'nuevo', email: 'n@x', passwordHash: 'hash(pw)', rol: 'admin' });
+  });
+});
+
+describe('crearAccesosFaltantes (bulk)', () => {
+  const lista = [
+    { userId: 'u1', nombre: 'Ana', email: 'ana@x' },
+    { userId: 'u2', nombre: 'Beto', email: 'beto@y' },
+    { userId: 'u3', nombre: 'Sin Email', email: null },
+  ];
+
+  it('creates access only for investors without an account, with email as username', async () => {
+    // u2 already has an account; u1 does not; u3 has no email.
+    const getCuentaPorUserId = vi.fn(async (id: string) => (id === 'u2' ? cuentaInv : null) as any);
+    const crearCuenta = vi.fn(async () => 'nuevo');
+    const d = base({ getCuentaPorUserId, crearCuenta });
+    const r = await crearAccesosFaltantes(d, lista);
+
+    expect(r.creados).toEqual([{ userId: 'u1', nombre: 'Ana', username: 'ana@x', password: 'GEN' }]);
+    expect(r.omitidos).toEqual([
+      { userId: 'u2', nombre: 'Beto', motivo: 'ya tiene acceso' },
+      { userId: 'u3', nombre: 'Sin Email', motivo: 'sin email para usar como usuario' },
+    ]);
+    // Only u1 was created; existing u2 was never touched.
+    expect(crearCuenta).toHaveBeenCalledTimes(1);
+    expect(crearCuenta).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'u1', username: 'ana@x', rol: 'inversionista' }),
+    );
+  });
+
+  it('reports a per-investor failure without aborting the rest', async () => {
+    const crearCuenta = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('usuario duplicado'))
+      .mockResolvedValueOnce('nuevo');
+    const d = base({ getCuentaPorUserId: vi.fn(async () => null as any), crearCuenta });
+    const r = await crearAccesosFaltantes(d, [
+      { userId: 'u1', nombre: 'Ana', email: 'ana@x' },
+      { userId: 'u2', nombre: 'Beto', email: 'beto@y' },
+    ]);
+    expect(r.creados).toEqual([{ userId: 'u2', nombre: 'Beto', username: 'beto@y', password: 'GEN' }]);
+    expect(r.omitidos).toEqual([{ userId: 'u1', nombre: 'Ana', motivo: 'error: usuario duplicado' }]);
+  });
+
+  it('is a no-op shape for an empty list', async () => {
+    const r = await crearAccesosFaltantes(base(), []);
+    expect(r).toEqual({ creados: [], omitidos: [] });
   });
 });

@@ -52,6 +52,7 @@ import {
   adminLogin,
   adminSesion,
   crearAcceso,
+  crearAccesosFaltantes,
   resetearAcceso,
   getAcceso,
   desactivarAcceso,
@@ -400,6 +401,17 @@ export default {
           sesion: (raw) => adminSesion(accesoDeps, raw),
           logout: (raw) => revokeApiToken(grogu.executor, raw),
           crearAcceso: (userId, input) => crearAcceso(accesoDeps, userId, input),
+          crearAccesosFaltantes: async () => {
+            const investors = await listInvestors(grogu.executor);
+            return crearAccesosFaltantes(
+              accesoDeps,
+              investors.map((i) => ({
+                userId: i.userId,
+                nombre: `${i.nombre ?? ''} ${i.apellidos ?? ''}`.trim() || i.display_name || i.userId,
+                email: i.tokenEmail ?? i.email ?? null,
+              })),
+            );
+          },
           resetearAcceso: (userId) => resetearAcceso(accesoDeps, userId),
           desactivarAcceso: (userId) => desactivarAcceso(accesoDeps, userId),
           listarAdmins: async () => {

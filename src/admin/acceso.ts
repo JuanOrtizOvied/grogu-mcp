@@ -64,6 +64,50 @@ export async function crearAcceso(
   return { username, password };
 }
 
+export interface InversionistaBasico {
+  userId: string;
+  nombre: string;
+  email: string | null;
+}
+
+export interface ResultadoMasivo {
+  creados: { userId: string; nombre: string; username: string; password: string }[];
+  omitidos: { userId: string; nombre: string; motivo: string }[];
+}
+
+/**
+ * Create a login account for every investor that does not have one yet, using their
+ * email as username and a generated password. Investors that already have an account
+ * are left untouched; those without an email are skipped (no username to use). Each
+ * one is independent: a failure on one is reported and never aborts the rest. Returns
+ * the one-time passwords of the accounts created.
+ */
+export async function crearAccesosFaltantes(
+  deps: AccesoDeps,
+  inversionistas: InversionistaBasico[],
+): Promise<ResultadoMasivo> {
+  const creados: ResultadoMasivo['creados'] = [];
+  const omitidos: ResultadoMasivo['omitidos'] = [];
+  for (const inv of inversionistas) {
+    const { userId, nombre } = inv;
+    if (await deps.getCuentaPorUserId(userId)) {
+      omitidos.push({ userId, nombre, motivo: 'ya tiene acceso' });
+      continue;
+    }
+    if (!inv.email?.trim()) {
+      omitidos.push({ userId, nombre, motivo: 'sin email para usar como usuario' });
+      continue;
+    }
+    try {
+      const cred = await crearAcceso(deps, userId, { username: inv.email });
+      creados.push({ userId, nombre, username: cred.username, password: cred.password });
+    } catch (e) {
+      omitidos.push({ userId, nombre, motivo: `error: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+  return { creados, omitidos };
+}
+
 /** Reset an investor's password; null when they have no account. */
 export async function resetearAcceso(deps: AccesoDeps, userId: string): Promise<{ username: string; password: string } | null> {
   const existente = await deps.getCuentaPorUserId(userId);
