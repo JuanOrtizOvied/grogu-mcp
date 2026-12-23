@@ -85,7 +85,46 @@ describe('consultarCanon', () => {
   it('handles empty rows', async () => {
     const r = await consultarCanon(fakeExec([]), fakeEmbed, { consulta: 'q' });
     expect(r.candidatos).toEqual([]);
-    expect(r.mensaje).toContain('0');
+    expect(r.motivo).toBe('sin_fichas');
+  });
+
+  it('drops the fichas below the score floor and keeps the one right at it', async () => {
+    const r = await consultarCanon(
+      fakeExec([row({ content: 'a', score: 0.6 }), row({ content: 'b', score: 0.4 }), row({ content: 'c', score: 0.399 })]),
+      fakeEmbed,
+      { consulta: 'q' },
+    );
+    expect(r.candidatos.map((c) => c.content)).toEqual(['a', 'b']);
+    expect(r.mensaje).toContain('2 fichas');
+    expect(r.motivo).toBeUndefined();
+    expect(r.nota).toBeUndefined();
+  });
+
+  it('says the canon does not cover the topic when nothing reaches the floor', async () => {
+    const r = await consultarCanon(fakeExec([row({ score: 0.23 })]), fakeEmbed, { consulta: 'receta de ceviche' });
+    expect(r.candidatos).toEqual([]);
+    expect(r.motivo).toBe('sin_fichas');
+    expect(r.nota).toBe('El canon de Sabbi no trata este tema.');
+    expect(r.mensaje).toContain(r.nota);
+  });
+
+  it('does not claim the topic is missing when a status filter was applied', async () => {
+    const r = await consultarCanon(fakeExec([]), fakeEmbed, { consulta: 'liquidez', estado: 'ABIERTA' });
+    expect(r.motivo).toBe('sin_fichas');
+    expect(r.nota).toContain('ABIERTA');
+    expect(r.nota).not.toContain('no trata este tema');
+  });
+
+  it('answers an advisory question with the fixed note, without searching', async () => {
+    const exec = fakeExec([row()]);
+    const embed = vi.fn();
+    const r = await consultarCanon(exec, embed, { consulta: '¿Debo invertir en Edifica?' });
+    expect(embed).not.toHaveBeenCalled();
+    expect(exec).not.toHaveBeenCalled();
+    expect(r.candidatos).toEqual([]);
+    expect(r.motivo).toBe('asesoria');
+    expect(r.nota).toContain('no es asesoría financiera');
+    expect(r.mensaje).toContain(r.nota);
   });
 
   it('validates input', async () => {

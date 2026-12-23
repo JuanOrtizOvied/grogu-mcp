@@ -181,8 +181,11 @@ export async function guardarResultado(
 const MAX_TEXTO_FICHA = 300;
 
 /** What is kept of a canon search: enough to recognize each ficha shown, not a copy of it. */
-export function resumenCanon(r: CanonSearchResult): { fichas: Array<{ estado: string; score: number; texto: string }> } {
+export function resumenCanon(
+  r: CanonSearchResult,
+): { fichas: Array<{ estado: string; score: number; texto: string }>; motivo?: string } {
   return {
+    ...(r.motivo ? { motivo: r.motivo } : {}),
     fichas: r.candidatos.map((c) => {
       const texto = c.content ?? '';
       return {

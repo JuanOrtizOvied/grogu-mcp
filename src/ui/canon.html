@@ -147,13 +147,13 @@
     return n;
   }
 
-  function renderFichas(candidatos) {
+  function renderFichas(candidatos, nota) {
     var host = el("c-fichas");
     host.innerHTML = "";
     if (!candidatos || !candidatos.length) {
       var e = document.createElement("p");
       e.className = "empty";
-      e.textContent = "No se encontraron fichas del canon para esa consulta.";
+      e.textContent = txt(nota) || "No se encontraron fichas del canon para esa consulta.";
       host.appendChild(e);
       return;
     }
@@ -199,7 +199,7 @@
     el("c-sub").textContent = consulta
       ? ('Resultados para: "' + consulta + '"')
       : "Explorá el pensamiento curado de SABBI sobre inversión.";
-    renderFichas(data.candidatos);
+    renderFichas(data.candidatos, data.nota);
   };
 
   var injected = (typeof window !== "undefined" && window.__SABBI_CANON__) ? window.__SABBI_CANON__ : null;

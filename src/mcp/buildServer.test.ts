@@ -331,6 +331,15 @@ describe('consultar_canon (injected search)', () => {
     await c.close();
   });
 
+  it.each(['consultar_canon', 'mostrar_canon'])('%s tells the model why there are no fichas', async (name) => {
+    const vacio: CanonSearchResult = { consulta: 'q', candidatos: [], motivo: 'asesoria', nota: 'NOTA FIJA', mensaje: 'Di esto: NOTA FIJA' };
+    const c = await connect({ consultarCanon: async () => vacio });
+    const r = await c.callTool({ name, arguments: { consulta: 'q' } });
+    expect((r.content as Array<{ text?: string }>)[0].text).toBe('Di esto: NOTA FIJA');
+    expect(r.structuredContent).toEqual(vacio);
+    await c.close();
+  });
+
   it('reports isError when the search throws', async () => {
     const c = await connect({
       consultarCanon: async () => {
@@ -752,6 +761,7 @@ describe('what the log keeps', () => {
     expect(resumenCanon({ consulta: 'q', mensaje: '', candidatos: [ficha] })).toEqual({
       fichas: [{ estado: 'CONSENSO', score: 0.8, texto: 'x'.repeat(300) + '…' }],
     });
+    expect(resumenCanon({ consulta: 'q', mensaje: '', candidatos: [], motivo: 'asesoria' })).toEqual({ fichas: [], motivo: 'asesoria' });
     // An empty chunk must not turn a good answer into an error.
     const vacia = { ...ficha, content: null as unknown as string };
     expect(resumenCanon({ consulta: 'q', mensaje: '', candidatos: [vacia] }).fichas[0].texto).toBe('');

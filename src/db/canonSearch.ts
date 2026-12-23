@@ -1,5 +1,6 @@
 import type { QueryExecutor } from './pool.js';
 import { CASA_PRODUCTO, FICHAS_CASA, publicarFicha } from '../domain/canonCasa.js';
+import { esPreguntaDeAsesoria, NOTA_ASESORIA, NOTA_SIN_FICHAS, SCORE_MINIMO } from '../domain/canonConsulta.js';
 
 export interface CanonCandidate {
   content: string;
@@ -17,7 +18,12 @@ export interface CanonCandidate {
 export interface CanonSearchResult {
   consulta: string;
   candidatos: CanonCandidate[];
+  /** Guidance for the model. */
   mensaje: string;
+  /** Why there are no fichas; absent when there are. */
+  motivo?: 'asesoria' | 'sin_fichas';
+  /** What to tell the person when there are no fichas. */
+  nota?: string;
 }
 
 export interface CanonOpts {
@@ -38,7 +44,14 @@ WHERE embedding IS NOT NULL
 ORDER BY embedding <=> $1::vector
 LIMIT $3`;
 
-/** Semantic (cosine) search over the investment canon, keeping each chunk's epistemic status. */
+function sinFichas(consulta: string, motivo: 'asesoria' | 'sin_fichas', nota: string, guia: string): CanonSearchResult {
+  return { consulta, candidatos: [], motivo, nota, mensaje: `Dile esto a la persona: "${nota}" ${guia}` };
+}
+
+/**
+ * Semantic (cosine) search over the investment canon, keeping each chunk's epistemic status.
+ * Questions asking for advice get a fixed note, and fichas below the score floor are dropped.
+ */
 export async function consultarCanon(
   exec: QueryExecutor,
   embed: Embedder,
@@ -49,11 +62,20 @@ export async function consultarCanon(
   const limite = opts.limite ?? 5;
   if (!(limite >= 1)) throw new Error('limite debe ser >= 1');
 
+  if (esPreguntaDeAsesoria(consulta)) {
+    return sinFichas(
+      consulta,
+      'asesoria',
+      NOTA_ASESORIA,
+      'No respondas a la pregunta con una recomendación ni la reformules para obtener fichas. Si le interesa un concepto, consulta el canon por ese concepto.',
+    );
+  }
+
   const vector = await embed(consulta);
   const literal = '[' + vector.join(',') + ']';
   const { rows } = await exec(SQL, [literal, opts.estado ?? null, limite, [...FICHAS_CASA]]);
 
-  const candidatos: CanonCandidate[] = rows.map((r) => {
+  const candidatos: CanonCandidate[] = rows.filter((r) => Number(r.score) >= SCORE_MINIMO).map((r) => {
     const meta = r.ficha_metadata && typeof r.ficha_metadata === 'object' ? r.ficha_metadata : {};
     return {
       ...publicarFicha({
@@ -69,6 +91,15 @@ export async function consultarCanon(
       contradice: meta.contradice ?? null,
     };
   });
+
+  if (candidatos.length === 0) {
+    return sinFichas(
+      consulta,
+      'sin_fichas',
+      opts.estado ? `El canon de Sabbi no tiene fichas con estado ${opts.estado} sobre este tema.` : NOTA_SIN_FICHAS,
+      'No presentes como posición de Sabbi algo que no salga del canon.',
+    );
+  }
 
   const mensaje =
     `Se encontraron ${candidatos.length} fichas del canon para "${consulta}". ` +

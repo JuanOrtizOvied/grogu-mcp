@@ -596,7 +596,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         'Búsqueda semántica sobre el canon de inversión (pensamiento curado de Sabbi). ' +
         'Devuelve las posiciones más cercanas a la consulta con su "estado" epistémico (CONSENSO, TESIS_SABBI, ABIERTA, CONSENSO_CONDICIONADO, CASA_PRODUCTO), ' +
         '"aviso" de conflicto de interés y "contraargumento" cuando existan. Di siempre el aviso. Respeta el estado: una TESIS_SABBI no es consenso. ' +
-        'Pasa la pregunta o concepto en "consulta"; opcionalmente filtra por "estado".',
+        'Pasa en "consulta" la pregunta de la persona con sus propias palabras; opcionalmente filtra por "estado". ' +
+        'Si pide asesoría ("¿debo invertir en…?") o el canon no trata el tema, no hay fichas: devuelve una "nota" para decírsela a la persona.',
       inputSchema: {
         consulta: z.string().min(1).describe('Pregunta o concepto a buscar en el canon'),
         limite: z.number().int().positive().default(5).describe('Máximo de fichas, default 5'),
@@ -627,7 +628,8 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
         'Abre el PANEL visual del canon de inversión (pensamiento curado de Sabbi) para que la persona lo explore. ' +
         'Hace la misma búsqueda semántica que consultar_canon pero además renderiza las fichas con su ESTADO ' +
         'epistémico visible (CONSENSO, TESIS_SABBI, CONSENSO_CONDICIONADO, ABIERTA, CASA_PRODUCTO), contraargumentos y avisos de conflicto de interés. ' +
-        'Úsala cuando la persona quiera conocer, indagar o investigar el canon. Respeta el estado: una TESIS_SABBI no es consenso.',
+        'Úsala cuando la persona quiera conocer, indagar o investigar el canon. Respeta el estado: una TESIS_SABBI no es consenso. ' +
+        'Pasa la pregunta con sus propias palabras; si pide asesoría o el canon no trata el tema, el panel muestra una "nota" en lugar de fichas.',
       inputSchema: {
         consulta: z.string().min(1).describe('Pregunta o concepto a explorar en el canon'),
         limite: z.number().int().positive().default(5).describe('Máximo de fichas, default 5'),
@@ -640,8 +642,9 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       try {
         const r = await canon(input);
         await guardarResultado(persistence, user, resumenCanon(r));
-        const text =
-          `Canon: ${r.candidatos.length} ficha(s) para "${r.consulta}". ` +
+        const text = r.motivo
+          ? r.mensaje
+          : `Canon: ${r.candidatos.length} ficha(s) para "${r.consulta}". ` +
           `Respeta el "estado" de cada ficha (una TESIS_SABBI no es consenso), señala contraargumentos y di siempre el "aviso" de conflicto de interés.`;
         return { content: [{ type: 'text' as const, text }], structuredContent: r as unknown as Record<string, unknown> };
       } catch (e) {

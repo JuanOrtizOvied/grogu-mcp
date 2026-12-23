@@ -28,6 +28,10 @@ describe('canon rendering', () => {
     expect(html).toContain('badge-tesis');
   });
 
+  it('shows the note of the result when there are no fichas', () => {
+    expect(loadCanonHtml()).toContain('renderFichas(data.candidatos, data.nota)');
+  });
+
   it('presents the flag as a conflict of interest, not as a clash with another ficha', () => {
     const html = loadCanonHtml();
     expect(html).toContain('f.aviso');
