@@ -112,103 +112,131 @@ function page(title: string, body: string, status = 200, headers: Record<string,
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <style>
-  /* SABBI brand palette (same tokens as the dashboard panel), light + dark. */
+  /* SABBI brand palette — SABBI green accent over a neutral surface, light + dark. */
   :root{
     color-scheme: light dark;
-    --surface-page:#f4f4ed; --surface-card:#fff; --surface-sunken:#eeeee4;
-    --text-strong:#223311; --text-body:#2f3a26; --text-muted:#6f6f63;
-    --text-brand:#334f1b; --border-subtle:#e2e2d6; --border-default:#d2d2c4;
-    --action-primary:#334f1b; --action-primary-hover:#2b4216; --action-primary-fg:#f4f4ed;
-    --accent:#c3ed74; --accent-hover:#b6e65f; --accent-fg:#223311;
-    --status-success:#4f8a1f; --status-success-bg:#e8f3d6;
-    --status-danger:#c0492f; --status-danger-bg:#f7e2dc;
-    --focus-ring:rgba(117,98,198,.45);
-    --radius-sm:8px; --radius-md:12px; --radius-lg:18px; --radius-pill:999px;
-    --shadow-sm:0 2px 6px rgba(34,51,17,.07); --shadow-md:0 8px 22px rgba(34,51,17,.08);
+    --surface-page:#f5f6f3; --surface-card:#ffffff; --surface-sunken:#eef0ea; --surface-hover:#f3f5ef;
+    --text-strong:#1b2a12; --text-body:#3a4433; --text-muted:#6d7668;
+    --text-brand:#2e4a1c; --border-subtle:#e7e9e2; --border-default:#d8dbd1;
+    --action-primary:#2e4a1c; --action-primary-hover:#263f16; --action-primary-fg:#f6f8f2;
+    --accent:#c3ed74; --accent-hover:#b6e65f; --accent-fg:#1b2a12;
+    --status-success:#4f8a1f; --status-success-bg:#e9f4d7;
+    --status-danger:#bd4329; --status-danger-bg:#f8e5df;
+    --focus-ring:rgba(46,74,28,.26);
+    --radius-sm:8px; --radius-md:11px; --radius-lg:16px; --radius-pill:999px;
+    --shadow-sm:0 1px 2px rgba(27,42,18,.06), 0 2px 8px rgba(27,42,18,.05);
+    --shadow-md:0 10px 30px rgba(27,42,18,.10);
   }
   @media (prefers-color-scheme: dark){
     :root{
-      --surface-page:#1a2710; --surface-card:#223311; --surface-sunken:#1f2e10;
-      --text-strong:#f4f4ed; --text-body:#dfe6d3; --text-muted:#b9c7a6;
-      --text-brand:#c3ed74; --border-subtle:rgba(244,244,237,.10); --border-default:rgba(244,244,237,.18);
-      --action-primary:#c3ed74; --action-primary-hover:#b6e65f; --action-primary-fg:#223311;
-      --status-success:#8fcf52; --status-success-bg:#2f4419;
-      --status-danger:#e88f79; --status-danger-bg:#4a251c;
-      --shadow-sm:0 2px 6px rgba(0,0,0,.3); --shadow-md:0 8px 22px rgba(0,0,0,.35);
+      --surface-page:#0f130c; --surface-card:#171d12; --surface-sunken:#1e2616; --surface-hover:#202a17;
+      --text-strong:#f1f4ea; --text-body:#d7dfcb; --text-muted:#9dae8b;
+      --text-brand:#c3ed74; --border-subtle:rgba(244,244,237,.09); --border-default:rgba(244,244,237,.16);
+      --action-primary:#c3ed74; --action-primary-hover:#b6e65f; --action-primary-fg:#16210b;
+      --status-success:#8fcf52; --status-success-bg:#28391a;
+      --status-danger:#ec8d76; --status-danger-bg:#44211a;
+      --focus-ring:rgba(195,237,116,.30);
+      --shadow-sm:0 1px 2px rgba(0,0,0,.4); --shadow-md:0 12px 34px rgba(0,0,0,.45);
     }
   }
   *{box-sizing:border-box}
-  body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-    background:var(--surface-page); color:var(--text-body); line-height:1.5; margin:0;
-    -webkit-font-smoothing:antialiased;}
-  .topbar{background:var(--action-primary); color:var(--action-primary-fg);
-    padding:.9rem clamp(1rem,4vw,2rem); box-shadow:var(--shadow-sm);}
-  .topbar .mark{font-weight:700; letter-spacing:.02em;}
-  .topbar .mark b{color:var(--accent);}
-  @media (prefers-color-scheme: dark){ .topbar .mark b{color:var(--accent-fg);} }
-  .wrap{max-width:960px; margin:0 auto; padding:clamp(1.2rem,4vw,2.2rem) clamp(1rem,4vw,2rem);}
-  h1{font-size:1.6rem; color:var(--text-strong); margin:.2rem 0 1rem; font-weight:700;}
-  h2{font-size:1.1rem; color:var(--text-strong); margin:2rem 0 .6rem; font-weight:600;}
+  html{-webkit-text-size-adjust:100%}
+  body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;
+    background:var(--surface-page); color:var(--text-body); line-height:1.55; margin:0; font-size:15.5px;
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;}
+  /* Header */
+  .topbar{position:sticky; top:0; z-index:10; background:var(--surface-card);
+    border-bottom:1px solid var(--border-subtle); box-shadow:var(--shadow-sm);}
+  .topbar .topbar-inner{max-width:1040px; margin:0 auto; display:flex; align-items:center; gap:.6rem;
+    padding:.85rem clamp(1rem,4vw,2rem);}
+  .topbar .mark{display:inline-flex; align-items:center; gap:.5rem; font-weight:700; font-size:1.02rem;
+    letter-spacing:.04em; color:var(--text-strong); text-transform:uppercase;}
+  .topbar .mark::before{content:""; width:.7rem; height:.7rem; border-radius:3px;
+    background:var(--action-primary); box-shadow:0 0 0 3px color-mix(in srgb, var(--action-primary) 22%, transparent);}
+  .topbar .mark b{color:var(--text-brand); font-weight:700;}
+  .wrap{max-width:1040px; margin:0 auto; padding:clamp(1.4rem,4vw,2.4rem) clamp(1rem,4vw,2rem) 4rem;}
+  h1{font-size:1.7rem; line-height:1.2; color:var(--text-strong); margin:.1rem 0 1.1rem; font-weight:700; letter-spacing:-.01em;}
+  h2{font-size:1.12rem; color:var(--text-strong); margin:2.2rem 0 .7rem; font-weight:650; letter-spacing:-.005em;}
   a{color:var(--text-brand); text-decoration:none; font-weight:600;}
-  a:hover{text-decoration:underline;}
-  p{color:var(--text-muted);}
-  label{display:block; margin:.7rem 0 .25rem; font-weight:600; font-size:.85rem; color:var(--text-strong);}
-  input,textarea{width:100%; padding:.6rem .7rem; font:inherit; color:var(--text-body);
-    background:var(--surface-card); border:1px solid var(--border-default); border-radius:var(--radius-sm);}
+  a:hover{text-decoration:underline; text-underline-offset:2px;}
+  p{color:var(--text-muted); margin:.5rem 0;}
+  label{display:block; margin:.85rem 0 .3rem; font-weight:600; font-size:.82rem; color:var(--text-strong);}
+  input,textarea{width:100%; padding:.68rem .8rem; font:inherit; font-size:.95rem; color:var(--text-body);
+    background:var(--surface-card); border:1px solid var(--border-default); border-radius:var(--radius-sm);
+    transition:border-color .15s, box-shadow .15s;}
+  input::placeholder,textarea::placeholder{color:var(--text-muted); opacity:.7;}
   input:focus,textarea:focus{outline:none; border-color:var(--action-primary); box-shadow:0 0 0 3px var(--focus-ring);}
-  form.card{background:var(--surface-card); border:1px solid var(--border-subtle);
-    border-radius:var(--radius-lg); padding:1.2rem 1.3rem; box-shadow:var(--shadow-sm); margin:1rem 0; max-width:520px;}
-  button{margin-top:1rem; padding:.55rem 1.1rem; font:inherit; font-weight:600; cursor:pointer;
-    border:none; border-radius:var(--radius-pill); background:var(--action-primary);
-    color:var(--action-primary-fg); transition:background .15s, transform .05s;}
+  /* Cards & sections */
+  form.card,.card{background:var(--surface-card); border:1px solid var(--border-subtle);
+    border-radius:var(--radius-lg); padding:1.4rem 1.5rem; box-shadow:var(--shadow-sm); margin:1.1rem 0; max-width:560px;}
+  section{margin:1.4rem 0;}
+  /* Buttons */
+  button{margin-top:1.1rem; padding:.62rem 1.15rem; font:inherit; font-size:.92rem; font-weight:600; cursor:pointer;
+    border:1px solid transparent; border-radius:var(--radius-md); background:var(--action-primary);
+    color:var(--action-primary-fg); transition:background .15s, box-shadow .15s, transform .04s; line-height:1.1;}
   button:hover{background:var(--action-primary-hover);}
   button:active{transform:translateY(1px);}
+  button:focus-visible{outline:none; box-shadow:0 0 0 3px var(--focus-ring);}
+  button.block{width:100%; margin-top:1.3rem; padding:.72rem 1rem;}
   button.copy{background:var(--accent); color:var(--accent-fg); margin:0;}
   button.copy:hover{background:var(--accent-hover);}
-  button.secondary{background:transparent; color:var(--text-brand); border:1px solid var(--border-default); margin:0;}
+  button.secondary{background:transparent; color:var(--text-brand); border-color:var(--border-default); margin:0;}
   button.secondary:hover{background:var(--surface-sunken);}
-  button.danger{background:transparent; color:var(--status-danger); border:1px solid var(--status-danger);
-    margin:0; padding:.35rem .7rem; font-size:.85rem;}
+  button.danger{background:transparent; color:var(--status-danger); border-color:var(--status-danger);
+    margin:0; padding:.4rem .75rem; font-size:.85rem;}
   button.danger:hover{background:var(--status-danger-bg);}
-  table{width:100%; border-collapse:collapse; margin-top:.6rem; font-size:.9rem;
+  /* Tables */
+  table{width:100%; border-collapse:separate; border-spacing:0; margin-top:.7rem; font-size:.9rem;
     background:var(--surface-card); border:1px solid var(--border-subtle); border-radius:var(--radius-md); overflow:hidden;}
-  th,td{text-align:left; padding:.6rem .7rem; border-bottom:1px solid var(--border-subtle); vertical-align:top;}
-  thead th{background:var(--surface-sunken); color:var(--text-muted); font-size:.72rem;
-    text-transform:uppercase; letter-spacing:.04em;}
+  th,td{text-align:left; padding:.7rem .85rem; border-bottom:1px solid var(--border-subtle); vertical-align:top;}
+  thead th{background:var(--surface-sunken); color:var(--text-muted); font-size:.7rem; font-weight:700;
+    text-transform:uppercase; letter-spacing:.06em; position:sticky; top:0;}
   tbody tr:last-child td{border-bottom:none;}
-  tbody tr:hover{background:var(--surface-sunken);}
-  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.82em; color:var(--text-muted);
-    background:var(--surface-sunken); padding:.1rem .35rem; border-radius:4px; word-break:break-all;}
-  .banner{padding:.85rem 1rem; border-radius:var(--radius-md); margin:1rem 0; border:1px solid transparent;}
-  .banner.ok{background:var(--status-success-bg); border-color:var(--status-success); color:var(--text-strong);}
-  .banner.err{background:var(--status-danger-bg); border-color:var(--status-danger); color:var(--text-strong);}
+  tbody tr{transition:background .12s;}
+  tbody tr:hover{background:var(--surface-hover);}
+  /* Inline code & copyable URL */
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.82em; color:var(--text-body);
+    background:var(--surface-sunken); padding:.12rem .4rem; border-radius:5px; word-break:break-all;}
   .url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; word-break:break-all; user-select:all;
     background:var(--surface-sunken); border:1px solid var(--border-subtle); border-radius:var(--radius-sm);
-    padding:.55rem .7rem; margin:.5rem 0; font-size:.85rem; color:var(--text-body);}
-  .off{opacity:.55;}
-  dl{margin:.6rem 0; display:grid; grid-template-columns:minmax(120px,auto) 1fr; gap:.35rem 1.2rem;}
-  dt{color:var(--text-muted); font-weight:600; font-size:.85rem;}
+    padding:.6rem .75rem; margin:.5rem 0; font-size:.85rem; color:var(--text-body); display:block;}
+  /* Banners */
+  .banner{padding:.9rem 1.05rem; border-radius:var(--radius-md); margin:1.1rem 0; border:1px solid transparent;
+    display:flex; flex-direction:column; gap:.5rem; box-shadow:var(--shadow-sm);}
+  .banner.ok{background:var(--status-success-bg); border-color:color-mix(in srgb,var(--status-success) 45%,transparent); color:var(--text-strong);}
+  .banner.err{background:var(--status-danger-bg); border-color:color-mix(in srgb,var(--status-danger) 50%,transparent); color:var(--text-strong);}
+  .off{opacity:.5;}
+  dl{margin:.6rem 0; display:grid; grid-template-columns:minmax(130px,auto) 1fr; gap:.45rem 1.4rem;}
+  dt{color:var(--text-muted); font-weight:600; font-size:.82rem;}
   dd{margin:0; color:var(--text-body); word-break:break-word;}
   ul{margin:.4rem 0 .4rem 1.1rem; color:var(--text-body);}
-  li{margin:.25rem 0;}
+  li{margin:.3rem 0;}
   em{color:var(--text-muted);}
   strong{color:var(--text-strong);}
+  /* Login */
+  .auth{min-height:calc(100vh - 160px); display:grid; place-items:center;}
+  .auth-card{background:var(--surface-card); border:1px solid var(--border-subtle); border-radius:var(--radius-lg);
+    box-shadow:var(--shadow-md); padding:2rem 2rem 2.2rem; width:100%; max-width:390px;}
+  .auth-card h1{font-size:1.5rem; margin:.2rem 0 .4rem;}
+  .auth-sub{margin:0 0 1.2rem; color:var(--text-muted); font-size:.95rem;}
   /* Mobile: a wide table becomes its own horizontal scroll area instead of pushing the
      whole page sideways; key/value lists stack; tap targets grow. */
   @media (max-width:640px){
-    .wrap{padding:1.1rem 1rem 2.5rem;}
-    h1{font-size:1.35rem;}
+    .wrap{padding:1.2rem 1rem 3rem;}
+    h1{font-size:1.4rem;}
     h2{font-size:1.05rem;}
-    form.card{max-width:none;}
+    form.card,.card{max-width:none; padding:1.2rem 1.15rem;}
     table{display:block; overflow-x:auto; -webkit-overflow-scrolling:touch;}
-    thead th{white-space:nowrap;}
+    thead th{white-space:nowrap; position:static;}
     dl{grid-template-columns:1fr; gap:.05rem 0;}
-    dt{margin-top:.55rem;}
+    dt{margin-top:.6rem;}
     button{min-height:44px;}
     button.danger{min-height:40px;}
+    .auth{min-height:auto; margin-top:1rem;}
+    .auth-card{padding:1.5rem 1.3rem;}
   }
 </style></head><body>
-<div class="topbar"><span class="mark">SABBI · <b>Admin</b></span></div>
+<header class="topbar"><div class="topbar-inner"><span class="mark">SABBI <b>Admin</b></span></div></header>
 <main class="wrap">${body}</main></body></html>`;
   return new Response(doc, {
     status,
@@ -217,15 +245,20 @@ function page(title: string, body: string, status = 200, headers: Record<string,
 }
 
 function loginPage(error?: string): string {
-  return `<h1>Administración</h1>
-${error ? `<div class="banner err">${esc(error)}</div>` : ''}
-<form class="card" method="post" action="/admin/login">
-  <label for="usuario">Usuario o email</label>
-  <input id="usuario" name="usuario" type="text" autocomplete="username" autofocus>
-  <label for="password">Contraseña</label>
-  <input id="password" name="password" type="password" autocomplete="current-password">
-  <button type="submit">Ingresar</button>
-</form>`;
+  return `<div class="auth">
+  <div class="auth-card">
+    <h1>Iniciar sesión</h1>
+    <p class="auth-sub">Panel de administración de SABBI.</p>
+    ${error ? `<div class="banner err">${esc(error)}</div>` : ''}
+    <form method="post" action="/admin/login">
+      <label for="usuario">Usuario o email</label>
+      <input id="usuario" name="usuario" type="text" autocomplete="username" autofocus>
+      <label for="password">Contraseña</label>
+      <input id="password" name="password" type="password" autocomplete="current-password">
+      <button class="block" type="submit">Ingresar</button>
+    </form>
+  </div>
+</div>`;
 }
 
 interface AdminPageCtx {
