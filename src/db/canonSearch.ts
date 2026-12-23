@@ -1,8 +1,10 @@
 import type { QueryExecutor } from './pool.js';
 import { CASA_PRODUCTO, FICHAS_CASA, publicarFicha } from '../domain/canonCasa.js';
+import { conEstado } from '../domain/canonEstado.js';
 import { esPreguntaDeAsesoria, NOTA_ASESORIA, NOTA_SIN_FICHAS, SCORE_MINIMO } from '../domain/canonConsulta.js';
 
 export interface CanonCandidate {
+  /** Opens with the status in plain words (see domain/canonEstado.ts). */
   content: string;
   estado: string;
   conflicto_flag: boolean;
@@ -77,15 +79,18 @@ export async function consultarCanon(
 
   const candidatos: CanonCandidate[] = rows.filter((r) => Number(r.score) >= SCORE_MINIMO).map((r) => {
     const meta = r.ficha_metadata && typeof r.ficha_metadata === 'object' ? r.ficha_metadata : {};
+    const id = typeof meta.id === 'string' ? meta.id : null;
+    const ficha = publicarFicha({
+      id,
+      content: r.content,
+      estado: r.estado,
+      conflicto_flag: r.conflicto_flag,
+      contraargumento: meta.contraargumento ?? null,
+      aplicabilidad_peru: meta.aplicabilidad_peru ?? null,
+    });
     return {
-      ...publicarFicha({
-        id: typeof meta.id === 'string' ? meta.id : null,
-        content: r.content,
-        estado: r.estado,
-        conflicto_flag: r.conflicto_flag,
-        contraargumento: meta.contraargumento ?? null,
-        aplicabilidad_peru: meta.aplicabilidad_peru ?? null,
-      }),
+      ...ficha,
+      content: conEstado(id, ficha.estado, ficha.content),
       score: Number(r.score),
       dominio: meta.dominio ?? null,
       contradice: meta.contradice ?? null,
@@ -105,6 +110,7 @@ export async function consultarCanon(
     `Se encontraron ${candidatos.length} fichas del canon para "${consulta}". ` +
     `Respeta el "estado" de cada ficha: CONSENSO es una visión compartida; TESIS_SABBI es una tesis propia de Sabbi, NO consenso; ` +
     `ABIERTA es un tema sin cerrar; CASA_PRODUCTO habla de productos de la propia casa: no la uses para recomendar. ` +
+    `El texto de cada ficha ya empieza con su estado: consérvalo cuando la cites o la resumas. ` +
     `Cuando exista "contraargumento", señálalo. Cuando exista "aviso" (conflicto de interés), díselo siempre a la persona junto con la ficha.`;
 
   return { consulta, candidatos, mensaje };

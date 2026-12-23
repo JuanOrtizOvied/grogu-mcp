@@ -55,6 +55,8 @@ describe('consultarCanon', () => {
     expect(r.candidatos[0].estado).toBe('CASA_PRODUCTO');
     expect(r.candidatos[0].aviso).toContain('Conflicto de interés');
     expect(JSON.stringify(r.candidatos[0])).not.toMatch(/16\.7|9\.5/);
+    // The published status, not the stored one, opens the text.
+    expect(r.candidatos[0].content).toMatch(/^Tema en el que Sabbi tiene un interés propio, no es una recomendación: Equity/);
     expect(r.mensaje).toContain('CASA_PRODUCTO');
   });
 
@@ -62,7 +64,7 @@ describe('consultarCanon', () => {
     const r = await consultarCanon(fakeExec([row()]), fakeEmbed, { consulta: 'q' });
     expect(r.consulta).toBe('q');
     expect(r.candidatos[0]).toEqual({
-      content: 'texto',
+      content: 'Visión compartida: texto',
       estado: 'CONSENSO',
       conflicto_flag: false,
       score: 0.8123,
@@ -94,7 +96,7 @@ describe('consultarCanon', () => {
       fakeEmbed,
       { consulta: 'q' },
     );
-    expect(r.candidatos.map((c) => c.content)).toEqual(['a', 'b']);
+    expect(r.candidatos.map((c) => c.content)).toEqual(['Visión compartida: a', 'Visión compartida: b']);
     expect(r.mensaje).toContain('2 fichas');
     expect(r.motivo).toBeUndefined();
     expect(r.nota).toBeUndefined();
