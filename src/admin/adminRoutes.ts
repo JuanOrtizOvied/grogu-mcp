@@ -193,6 +193,20 @@ function page(title: string, body: string, status = 200, headers: Record<string,
   li{margin:.25rem 0;}
   em{color:var(--text-muted);}
   strong{color:var(--text-strong);}
+  /* Mobile: a wide table becomes its own horizontal scroll area instead of pushing the
+     whole page sideways; key/value lists stack; tap targets grow. */
+  @media (max-width:640px){
+    .wrap{padding:1.1rem 1rem 2.5rem;}
+    h1{font-size:1.35rem;}
+    h2{font-size:1.05rem;}
+    form.card{max-width:none;}
+    table{display:block; overflow-x:auto; -webkit-overflow-scrolling:touch;}
+    thead th{white-space:nowrap;}
+    dl{grid-template-columns:1fr; gap:.05rem 0;}
+    dt{margin-top:.55rem;}
+    button{min-height:44px;}
+    button.danger{min-height:40px;}
+  }
 </style></head><body>
 <div class="topbar"><span class="mark">SABBI · <b>Admin</b></span></div>
 <main class="wrap">${body}</main></body></html>`;

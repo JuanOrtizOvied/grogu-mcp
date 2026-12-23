@@ -882,3 +882,16 @@ describe('bulk investor access', () => {
     expect(crearAccesosFaltantes).not.toHaveBeenCalled();
   });
 });
+
+describe('responsive admin UI', () => {
+  it('every page ships the mobile viewport and a small-screen media query', async () => {
+    const { deps } = fakeDeps();
+    const res = await handleAdmin(new Request('https://x/admin'), deps); // login page
+    const body = await res.text();
+    expect(body).toContain('name="viewport"');
+    expect(body).toContain('width=device-width');
+    expect(body).toContain('@media (max-width:640px)');
+    // Wide tables must be able to scroll on small screens instead of breaking the layout.
+    expect(body).toMatch(/@media \(max-width:640px\)[\s\S]*table\{[^}]*overflow-x:auto/);
+  });
+});
