@@ -81,15 +81,24 @@ export async function getCuentaPorUserId(exec: QueryExecutor, userId: string): P
   return rows[0] ? toCuenta(rows[0]) : null;
 }
 
-/** Replace an account's password hash. */
-export async function setPassword(exec: QueryExecutor, id: string, passwordHash: string): Promise<void> {
+/**
+ * Reset an account: new password, re-enabled, and every token it had revoked. One
+ * statement, so it happens completely or not at all: a password is never changed
+ * without cutting the old sessions, nor left changed when the caller got an error.
+ */
+export async function restablecerCuenta(exec: QueryExecutor, id: string, passwordHash: string): Promise<void> {
   if (!passwordHash?.trim()) throw new Error('La contraseña es obligatoria');
-  await exec('UPDATE cuentas SET password_hash = $2, updated_at = now() WHERE id = $1', [id, passwordHash]);
-}
-
-/** Re-enable a previously deactivated account. */
-export async function reactivarCuenta(exec: QueryExecutor, id: string): Promise<void> {
-  await exec('UPDATE cuentas SET activo = true, updated_at = now() WHERE id = $1', [id]);
+  const { rows } = await exec(
+    `WITH cuenta AS (
+       UPDATE cuentas SET password_hash = $2, activo = true, updated_at = now() WHERE id = $1 RETURNING id
+     ), revocados AS (
+       UPDATE api_tokens SET revoked_at = now()
+       WHERE cuenta_id IN (SELECT id FROM cuenta) AND revoked_at IS NULL
+     )
+     SELECT id FROM cuenta`,
+    [id, passwordHash],
+  );
+  if (rows.length === 0) throw new Error('La cuenta no existe');
 }
 
 /** Deactivate an account so it can no longer log in (kept for the record). */

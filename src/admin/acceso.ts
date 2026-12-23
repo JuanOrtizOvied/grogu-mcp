@@ -17,10 +17,8 @@ export interface AccesoDeps {
   getCuentaPorLogin: (identificador: string) => Promise<Cuenta | null>;
   getCuentaPorUserId: (userId: string) => Promise<Cuenta | null>;
   crearCuenta: (c: NuevaCuenta) => Promise<string>;
-  setPassword: (cuentaId: string, hash: string) => Promise<void>;
-  /** Revoke every active token of the account (used on password reset). */
-  revocarTokens: (cuentaId: string) => Promise<void>;
-  reactivar: (cuentaId: string) => Promise<void>;
+  /** Atomically set the password, re-enable the account and revoke all its tokens. */
+  restablecer: (cuentaId: string, hash: string) => Promise<void>;
   desactivar: (cuentaId: string) => Promise<void>;
   verifyPassword: (plain: string, stored: string) => Promise<boolean>;
   hashPassword: (plain: string) => Promise<string>;
@@ -55,9 +53,7 @@ export async function crearAcceso(
   const hash = await deps.hashPassword(password);
   const existente = await deps.getCuentaPorUserId(userId);
   if (existente) {
-    await deps.setPassword(existente.id, hash);
-    await deps.revocarTokens(existente.id);
-    await deps.reactivar(existente.id);
+    await deps.restablecer(existente.id, hash);
     return { username: existente.username, password };
   }
   const username = (input.username ?? '').trim();
@@ -116,9 +112,7 @@ export async function resetearAcceso(deps: AccesoDeps, userId: string): Promise<
   const existente = await deps.getCuentaPorUserId(userId);
   if (!existente) return null;
   const password = deps.generarPassword();
-  await deps.setPassword(existente.id, await deps.hashPassword(password));
-  await deps.revocarTokens(existente.id);
-  await deps.reactivar(existente.id);
+  await deps.restablecer(existente.id, await deps.hashPassword(password));
   return { username: existente.username, password };
 }
 

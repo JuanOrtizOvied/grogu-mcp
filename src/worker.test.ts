@@ -148,31 +148,58 @@ describe('REST API (/api)', () => {
     expect(loginCalled).toBe(false);
   });
 
-  it('records a failed attempt on bad credentials and clears it on success, keyed by ip|usuario', async () => {
-    const failed: string[] = [];
-    const cleared: string[] = [];
-    const over = {
-      loginGate: async () => 0,
-      loginFail: async (k: string) => {
-        failed.push(k);
-      },
-      loginOk: async (k: string) => {
-        cleared.push(k);
-      },
-    };
-    const mk = (body: object) =>
-      handleFetch(
-        new Request(`${PUBLIC_URL}/api/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '9.9.9.9' },
-          body: JSON.stringify(body),
-        }),
-        apiDeps(over),
+  it('reserves the attempt BEFORE checking credentials and clears it only on success', async () => {
+    const pasos: string[] = [];
+    const mk = (password: string) =>
+      loginReq(
+        { usuario: 'ana', password },
+        {
+          loginGate: async (k: string) => (pasos.push(`reserva ${k}`), 0),
+          loginOk: async (k: string) => void pasos.push(`limpia ${k}`),
+          apiLogin: async (_: string, pw: string) => {
+            pasos.push('verifica');
+            return pw === 'ok' ? { token: 'T', expiresAt: null, refreshToken: 'R', refreshExpiresAt: null } : null;
+          },
+        },
       );
-    expect((await mk({ usuario: 'ana', password: 'no' })).status).toBe(401);
-    expect((await mk({ usuario: 'ana', password: 'ok' })).status).toBe(200);
-    expect(failed).toEqual(['9.9.9.9|ana']);
-    expect(cleared).toEqual(['9.9.9.9|ana']);
+    expect((await mk('no')).status).toBe(401);
+    expect(pasos).toEqual(['reserva sin-ip|ana', 'verifica']);
+    pasos.length = 0;
+    expect((await mk('ok')).status).toBe(200);
+    expect(pasos).toEqual(['reserva sin-ip|ana', 'verifica', 'limpia sin-ip|ana']);
+  });
+
+  it('a valid login still works when the throttle store is down', async () => {
+    const original = console.error;
+    console.error = () => {};
+    const falla = async () => {
+      throw new Error('relation "intentos_login" does not exist');
+    };
+    try {
+      const res = await loginReq({ usuario: 'ana', password: 'ok' }, { loginGate: falla, loginOk: falla });
+      expect(res.status).toBe(200);
+      expect((await res.json()).refresh_token).toBe('REF');
+    } finally {
+      console.error = original;
+    }
+  });
+
+  it('a JSON body that is not an object is a 400 (login, refresh) and an empty logout, never a 500', async () => {
+    for (const body of ['null', '[]', '"x"', '3']) {
+      const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body };
+      expect((await req('/api/auth/login', init)).status).toBe(400);
+      expect((await req('/api/auth/refresh', init)).status).toBe(400);
+      expect((await req('/api/auth/logout', init)).status).toBe(204);
+    }
+  });
+
+  it('logout says so when the tokens could not be revoked', async () => {
+    const res = await handleFetch(
+      new Request(`${PUBLIC_URL}/api/auth/logout`, { method: 'POST', body: '{"refresh_token":"REF"}' }),
+      apiDeps({ apiLogout: async () => ({ status: 503, body: { error: 'server_error' } }) }),
+    );
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe('server_error');
   });
 
   it('logout tolerates an empty/invalid body (still 204), rejects wrong method, 404s when unwired', async () => {

@@ -2,9 +2,10 @@ import type { QueryExecutor } from './pool.js';
 
 // ---------------------------------------------------------------------------
 // Login throttling state (table `intentos_login`). One row per key (ip|usuario)
-// counts failed attempts inside a sliding window. The login path reads the state
-// to apply a temporary backoff, records a failure on bad credentials, and clears
-// the row on a successful login. Amounts/identity never appear here.
+// counts the attempts of the current window. Each attempt is counted BEFORE the
+// credentials are checked, so concurrent requests cannot slip past the limit; a
+// successful login clears the row. Rows of finished windows are purged as new
+// keys arrive, so the table does not grow without bound.
 // ---------------------------------------------------------------------------
 
 export interface EstadoIntentos {
@@ -17,12 +18,11 @@ function mapRow(row: { intentos: number; ventana_inicio: string | Date }): Estad
 }
 
 /**
- * Record a failed attempt for `clave` and return the state after recording.
- * Atomic upsert: if the stored window is older than `ventanaMs` the counter
- * resets to 1 and the window restarts; otherwise it increments. One statement,
- * so concurrent failures cannot lose a count.
+ * Count an attempt for `clave` and return the state including it. Atomic upsert:
+ * if the stored window is older than `ventanaMs` the count restarts at 1. One
+ * statement, so every concurrent attempt gets its own number.
  */
-export async function registrarFalloLogin(exec: QueryExecutor, clave: string, ventanaMs: number): Promise<EstadoIntentos> {
+export async function registrarIntentoLogin(exec: QueryExecutor, clave: string, ventanaMs: number): Promise<EstadoIntentos> {
   const { rows } = await exec(
     `INSERT INTO intentos_login (clave, intentos, ventana_inicio, actualizado)
      VALUES ($1, 1, now(), now())
@@ -38,15 +38,20 @@ export async function registrarFalloLogin(exec: QueryExecutor, clave: string, ve
   return mapRow(rows[0]);
 }
 
-/** Current throttling state for a key, or null when there is none. */
-export async function estadoIntentosLogin(exec: QueryExecutor, clave: string): Promise<EstadoIntentos | null> {
-  if (!clave?.trim()) return null;
-  const { rows } = await exec('SELECT intentos, ventana_inicio FROM intentos_login WHERE clave = $1', [clave]);
-  return rows[0] ? mapRow(rows[0]) : null;
-}
-
 /** Clear the throttling state for a key (on a successful login). Idempotent. */
 export async function limpiarIntentosLogin(exec: QueryExecutor, clave: string): Promise<void> {
   if (!clave?.trim()) return;
   await exec('DELETE FROM intentos_login WHERE clave = $1', [clave]);
+}
+
+/** Delete a bounded batch of rows whose window is over. Skips rows in use by others. */
+export async function purgarIntentosLogin(exec: QueryExecutor, ventanaMs: number): Promise<void> {
+  await exec(
+    `DELETE FROM intentos_login WHERE clave IN (
+       SELECT clave FROM intentos_login
+       WHERE actualizado < now() - (interval '1 millisecond' * $1)
+       LIMIT 100 FOR UPDATE SKIP LOCKED
+     )`,
+    [ventanaMs],
+  );
 }

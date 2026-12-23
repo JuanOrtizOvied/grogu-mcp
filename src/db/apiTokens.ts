@@ -26,12 +26,14 @@ export interface IssueOpts {
   ttlMs?: number | null;
 }
 
+function nuevoToken(ttlMs: number | null): TokenEmitido {
+  return { raw: generarTokenApi(), expiresAt: ttlMs === null ? null : new Date(Date.now() + ttlMs).toISOString() };
+}
+
 /** Mint a token for an account. Stores only its hash; returns the raw token once. */
 export async function issueApiToken(exec: QueryExecutor, cuentaId: string, opts: IssueOpts = {}): Promise<TokenEmitido> {
   const proposito: PropositoToken = opts.proposito ?? 'api';
-  const ttlMs = opts.ttlMs === undefined ? TTL_POR_DEFECTO[proposito] : opts.ttlMs;
-  const expiresAt = ttlMs === null ? null : new Date(Date.now() + ttlMs).toISOString();
-  const raw = generarTokenApi();
+  const { raw, expiresAt } = nuevoToken(opts.ttlMs === undefined ? TTL_POR_DEFECTO[proposito] : opts.ttlMs);
   await exec(
     `INSERT INTO api_tokens (cuenta_id, token_hash, proposito, expires_at) VALUES ($1, $2, $3, $4) RETURNING id`,
     [cuentaId, hashTokenApi(raw), proposito, expiresAt],
@@ -89,8 +91,43 @@ export async function revokeApiToken(exec: QueryExecutor, raw: string): Promise<
   ]);
 }
 
-/** Revoke every active token of an account (e.g. on password reset). Idempotent. */
-export async function revokeTokensDeCuenta(exec: QueryExecutor, cuentaId: string): Promise<void> {
-  if (!cuentaId?.trim()) return;
-  await exec('UPDATE api_tokens SET revoked_at = now() WHERE cuenta_id = $1 AND revoked_at IS NULL', [cuentaId]);
+export interface ParTokens {
+  access: TokenEmitido;
+  refresh: TokenEmitido;
+}
+
+/**
+ * Exchange a refresh token for a new access + refresh pair, or null when it is
+ * unknown, already used, expired, not a refresh token, or its account is inactive.
+ * One statement: the used token is revoked and the pair issued together or not at
+ * all, and of two concurrent uses only one finds it unrevoked (the other waits on
+ * the row and then matches nothing).
+ */
+export async function rotarRefreshToken(exec: QueryExecutor, raw: string): Promise<ParTokens | null> {
+  if (!raw?.trim()) return null;
+  const access = nuevoToken(TTL_POR_DEFECTO.api);
+  const refresh = nuevoToken(TTL_POR_DEFECTO.refresh);
+  const { rows } = await exec(
+    `WITH usado AS (
+       UPDATE api_tokens t SET revoked_at = now(), last_used_at = now()
+       FROM cuentas c
+       WHERE c.id = t.cuenta_id
+         AND t.token_hash = $1
+         AND t.proposito = 'refresh'
+         AND t.revoked_at IS NULL
+         AND (t.expires_at IS NULL OR t.expires_at > now())
+         AND c.activo
+       RETURNING t.cuenta_id
+     ), nuevos AS (
+       INSERT INTO api_tokens (cuenta_id, token_hash, proposito, expires_at)
+       SELECT u.cuenta_id, n.token_hash, n.proposito, n.expires_at
+       FROM usado u
+       CROSS JOIN (VALUES ($2::text, 'api', $3::timestamptz), ($4::text, 'refresh', $5::timestamptz))
+         AS n(token_hash, proposito, expires_at)
+       RETURNING 1
+     )
+     SELECT count(*)::int AS emitidos FROM nuevos`,
+    [hashTokenApi(raw), hashTokenApi(access.raw), access.expiresAt, hashTokenApi(refresh.raw), refresh.expiresAt],
+  );
+  return rows[0]?.emitidos === 2 ? { access, refresh } : null;
 }

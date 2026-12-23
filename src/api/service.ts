@@ -1,6 +1,6 @@
 import { itemsToPosiciones } from '../mcp/userContext.js';
 import type { PortfolioItem } from '../db/portfolios.js';
-import type { TokenEmitido, PropositoToken } from '../db/apiTokens.js';
+import type { TokenEmitido, PropositoToken, ParTokens } from '../db/apiTokens.js';
 import type { TokenIdentidad } from '../db/apiTokens.js';
 import type { Cuenta } from '../db/cuentas.js';
 
@@ -47,25 +47,20 @@ export async function loginService(
 }
 
 export interface RefreshDeps {
-  verifyApiToken: (raw: string) => Promise<TokenIdentidad | null>;
-  issueApiToken: (cuentaId: string, proposito: PropositoToken) => Promise<TokenEmitido>;
-  revokeApiToken: (raw: string) => Promise<void>;
+  /** Atomically revoke the used refresh token and issue a new pair; null when it is not valid. */
+  rotarRefresh: (raw: string) => Promise<ParTokens | null>;
 }
 
 /**
- * Exchange a valid refresh token for a fresh access + refresh pair.
- * The presented refresh token is ROTATED: it is revoked and a new one is issued,
- * so a stolen-and-reused refresh token fails on its second use. Only tokens whose
- * purpose is 'refresh' are accepted here.
+ * Exchange a valid refresh token for a fresh access + refresh pair. The presented
+ * token is ROTATED, so a second use of it fails, also when both arrive at once.
  */
 export async function refreshService(deps: RefreshDeps, rawRefresh: string): Promise<RespuestaServicio> {
-  const ident = rawRefresh?.trim() ? await deps.verifyApiToken(rawRefresh) : null;
-  if (!ident || ident.proposito !== 'refresh') {
+  const par = await deps.rotarRefresh(rawRefresh);
+  if (!par) {
     return { status: 401, body: { error: 'invalid_token', error_description: 'Refresh token ausente, inválido o expirado.' } };
   }
-  await deps.revokeApiToken(rawRefresh);
-  const access = await deps.issueApiToken(ident.cuentaId, 'api');
-  const refresh = await deps.issueApiToken(ident.cuentaId, 'refresh');
+  const { access, refresh } = par;
   return {
     status: 200,
     body: {
@@ -83,9 +78,9 @@ export interface LogoutDeps {
 }
 
 /**
- * Revoke the presented tokens so a client can log out. Idempotent and always
- * 204: revoking an already-invalid or unknown token is a no-op, and we never
- * reveal whether a token existed. Pass the refresh token (so it can no longer
+ * Revoke the presented tokens so a client can log out. Idempotent: 204 also for an
+ * already-invalid or unknown token, so we never reveal whether it existed. 503 when
+ * the store failed: claiming a logout that did not happen would leave a live session. Pass the refresh token (so it can no longer
  * mint access tokens) and, when available, the current access token.
  */
 export async function logoutService(
@@ -93,7 +88,12 @@ export async function logoutService(
   tokens: { refreshToken?: string; accessToken?: string },
 ): Promise<RespuestaServicio> {
   const toRevoke = [tokens.refreshToken, tokens.accessToken].filter((t): t is string => !!t?.trim());
-  await Promise.all(toRevoke.map((t) => deps.revokeApiToken(t)));
+  const resultados = await Promise.allSettled(toRevoke.map((t) => deps.revokeApiToken(t)));
+  const fallo = resultados.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (fallo) {
+    console.error('logout: could not revoke:', fallo.reason instanceof Error ? fallo.reason.message : fallo.reason);
+    return { status: 503, body: { error: 'server_error', error_description: 'No se pudo cerrar la sesión. Inténtalo de nuevo.' } };
+  }
   return { status: 204, body: null };
 }
 

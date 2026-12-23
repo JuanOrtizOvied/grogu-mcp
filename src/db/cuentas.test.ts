@@ -4,9 +4,8 @@ import {
   getCuentaPorLogin,
   getCuentaPorId,
   getCuentaPorUserId,
-  setPassword,
+  restablecerCuenta,
   desactivarCuenta,
-  reactivarCuenta,
   listarAdmins,
 } from './cuentas.js';
 
@@ -58,20 +57,26 @@ describe('reads and mutations', () => {
     expect(await getCuentaPorUserId(exec([row]), 'u1')).toMatchObject({ userId: 'u1' });
     expect(await getCuentaPorUserId(exec([]), 'u9')).toBeNull();
   });
-  it('setPassword updates only the hash of one account', async () => {
-    const e = exec();
-    await setPassword(e, 'c1', 'nuevo');
-    expect(e.mock.calls[0][0]).toMatch(/UPDATE cuentas SET password_hash = \$2.*WHERE id = \$1/s);
-    expect(e.mock.calls[0][1]).toEqual(['c1', 'nuevo']);
+  it('restablecerCuenta changes the password, re-enables and revokes the tokens in ONE statement', async () => {
+    const e = vi.fn().mockResolvedValue({ rows: [{ id: 'c1' }] });
+    await restablecerCuenta(e, 'c1', 'nuevo');
+    expect(e).toHaveBeenCalledTimes(1);
+    const [sql, params] = e.mock.calls[0];
+    expect(sql).toMatch(/UPDATE cuentas SET password_hash = \$2, activo = true/);
+    expect(sql).toMatch(/UPDATE api_tokens SET revoked_at = now\(\)/);
+    expect(params).toEqual(['c1', 'nuevo']);
   });
-  it('desactivarCuenta flips activo, never deletes; reactivarCuenta flips it back', async () => {
-    const e = exec();
+  it('restablecerCuenta fails for an unknown account or a blank hash instead of reporting a password', async () => {
+    await expect(restablecerCuenta(vi.fn().mockResolvedValue({ rows: [] }), 'c9', 'h')).rejects.toThrow('no existe');
+    const e = vi.fn();
+    await expect(restablecerCuenta(e, 'c1', ' ')).rejects.toThrow('obligatoria');
+    expect(e).not.toHaveBeenCalled();
+  });
+  it('desactivarCuenta flips activo, never deletes', async () => {
+    const e = vi.fn().mockResolvedValue({ rows: [] });
     await desactivarCuenta(e, 'c1');
     expect(e.mock.calls[0][0]).toMatch(/UPDATE cuentas SET activo = false/);
     expect(e.mock.calls[0][0]).not.toMatch(/delete/i);
-    const e2 = exec();
-    await reactivarCuenta(e2, 'c1');
-    expect(e2.mock.calls[0][0]).toMatch(/UPDATE cuentas SET activo = true/);
   });
   it('listarAdmins returns only admin rows', async () => {
     const e = exec([{ ...row, rol: 'admin', user_id: null }]);

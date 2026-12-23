@@ -38,15 +38,14 @@ import {
   getCuentaPorLogin,
   getCuentaPorUserId,
   crearCuenta,
-  setPassword,
-  reactivarCuenta,
+  restablecerCuenta,
   desactivarCuenta,
   listarAdmins,
 } from './db/cuentas.js';
-import { issueApiToken, verifyApiToken, revokeApiToken, revokeTokensDeCuenta } from './db/apiTokens.js';
+import { issueApiToken, verifyApiToken, revokeApiToken, rotarRefreshToken } from './db/apiTokens.js';
 import { hashPassword, verifyPassword } from './auth/password.js';
 import { loginService, portafolioService, refreshService, logoutService } from './api/service.js';
-import { registrarFalloLogin, estadoIntentosLogin, limpiarIntentosLogin } from './db/intentosLogin.js';
+import { registrarIntentoLogin, limpiarIntentosLogin, purgarIntentosLogin } from './db/intentosLogin.js';
 import { segundosDeEspera, claveLimite, VENTANA_MS } from './api/rateLimit.js';
 import { loadApiDocsHtml } from './ui/apiDocs.js';
 import {
@@ -102,11 +101,9 @@ export interface FetchDeps {
   apiRefresh?: (rawRefresh: string) => Promise<{ status: number; body: unknown }>;
   /** Logout service: revoke the presented refresh/access tokens. Absent → /api/auth/logout is 404. */
   apiLogout?: (rawRefresh: string, rawAccess: string) => Promise<{ status: number; body: unknown }>;
-  /** Login throttle: seconds the key must wait (0 = may attempt). Absent → no rate limiting. */
+  /** Login throttle: counts this attempt and returns the seconds to wait (0 = go on). Absent → no rate limiting. */
   loginGate?: (clave: string) => Promise<number>;
-  /** Record a failed login attempt for the key. */
-  loginFail?: (clave: string) => Promise<void>;
-  /** Clear a key's failed-attempt state after a successful login. */
+  /** Clear a key's attempts after a successful login. */
   loginOk?: (clave: string) => Promise<void>;
   /** Portfolio service: a bearer token -> { status, body }. Absent → /api/portafolio is 404. */
   apiPortafolio?: (rawToken: string) => Promise<{ status: number; body: unknown }>;
@@ -119,6 +116,26 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
     status,
     headers: { 'Content-Type': 'application/json', ...headers },
   });
+
+/** The JSON object in the body, or null when it is missing, malformed or not an object. */
+async function leerObjetoJson(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body: unknown = await request.json();
+    return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Run a secondary step whose failure is logged but must not fail the request. */
+async function sinFallar<T>(que: string, paso: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await paso();
+  } catch (e) {
+    console.error(`${que} (ignored):`, e instanceof Error ? e.message : e);
+    return undefined;
+  }
+}
 
 export async function handleFetch(request: Request, deps: FetchDeps): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -172,12 +189,8 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
     if (pathname === '/api/auth/login') {
       if (method !== 'POST') return apiJson({ error: 'method_not_allowed' }, 405);
       if (!deps.apiLogin) return apiJson({ error: 'not_found' }, 404);
-      let body: Record<string, unknown>;
-      try {
-        body = (await request.json()) as Record<string, unknown>;
-      } catch {
-        return apiJson({ error: 'invalid_request', error_description: 'Cuerpo JSON inválido.' }, 400);
-      }
+      const body = await leerObjetoJson(request);
+      if (!body) return apiJson({ error: 'invalid_request', error_description: 'Cuerpo JSON inválido.' }, 400);
       const str = (v: unknown) => (typeof v === 'string' ? v : '');
       const identificador = str(body.usuario) || str(body.username) || str(body.email);
       const password = str(body.password) || str(body.contrasena) || str(body['contraseña']);
@@ -185,22 +198,20 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
         return apiJson({ error: 'invalid_request', error_description: 'Faltan usuario y/o contraseña.' }, 400);
       }
       const clave = claveLimite(request.headers.get('CF-Connecting-IP') ?? '', identificador);
-      if (deps.loginGate) {
-        const espera = await deps.loginGate(clave);
-        if (espera > 0) {
-          return json(
-            { error: 'rate_limited', error_description: 'Demasiados intentos fallidos. Inténtalo más tarde.' },
-            429,
-            { ...cors, 'Retry-After': String(espera) },
-          );
-        }
+      // Without its store there is no throttling, but valid logins must still work.
+      const espera = (await sinFallar('login throttle', async () => deps.loginGate?.(clave))) ?? 0;
+      if (espera > 0) {
+        return json(
+          { error: 'rate_limited', error_description: 'Demasiados intentos fallidos. Inténtalo más tarde.' },
+          429,
+          { ...cors, 'Retry-After': String(espera) },
+        );
       }
       const r = await deps.apiLogin(identificador, password);
       if (!r) {
-        if (deps.loginFail) await deps.loginFail(clave);
         return apiJson({ error: 'invalid_credentials', error_description: 'Usuario o contraseña incorrectos.' }, 401);
       }
-      if (deps.loginOk) await deps.loginOk(clave);
+      await sinFallar('clear login attempts', async () => deps.loginOk?.(clave));
       return apiJson({
         token: r.token,
         token_type: 'Bearer',
@@ -213,12 +224,8 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
     if (pathname === '/api/auth/refresh') {
       if (method !== 'POST') return apiJson({ error: 'method_not_allowed' }, 405);
       if (!deps.apiRefresh) return apiJson({ error: 'not_found' }, 404);
-      let body: Record<string, unknown>;
-      try {
-        body = (await request.json()) as Record<string, unknown>;
-      } catch {
-        return apiJson({ error: 'invalid_request', error_description: 'Cuerpo JSON inválido.' }, 400);
-      }
+      const body = await leerObjetoJson(request);
+      if (!body) return apiJson({ error: 'invalid_request', error_description: 'Cuerpo JSON inválido.' }, 400);
       const refreshToken = typeof body.refresh_token === 'string' ? body.refresh_token : '';
       if (!refreshToken) {
         return apiJson({ error: 'invalid_request', error_description: 'Falta refresh_token.' }, 400);
@@ -232,16 +239,11 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       if (!deps.apiLogout) return apiJson({ error: 'not_found' }, 404);
       // Lenient on purpose: logout is best-effort and idempotent, so an empty or
       // invalid body is fine — we still revoke the bearer access token if present.
-      let body: Record<string, unknown> = {};
-      try {
-        body = (await request.json()) as Record<string, unknown>;
-      } catch {
-        body = {};
-      }
-      const refreshToken = typeof body.refresh_token === 'string' ? body.refresh_token : '';
+      const body = await leerObjetoJson(request);
+      const refreshToken = typeof body?.refresh_token === 'string' ? body.refresh_token : '';
       const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.get('Authorization') ?? '');
-      const { status } = await deps.apiLogout(refreshToken, bearer?.[1] ?? '');
-      return new Response(null, { status, headers: cors });
+      const { status, body: out } = await deps.apiLogout(refreshToken, bearer?.[1] ?? '');
+      return status === 204 ? new Response(null, { status, headers: cors }) : apiJson(out, status);
     }
 
     // GET /api/portafolio
@@ -439,9 +441,7 @@ export default {
       getCuentaPorLogin: (ident) => getCuentaPorLogin(grogu.executor, ident),
       getCuentaPorUserId: (userId) => getCuentaPorUserId(grogu.executor, userId),
       crearCuenta: (c) => crearCuenta(grogu.executor, c),
-      setPassword: (id, hash) => setPassword(grogu.executor, id, hash),
-      revocarTokens: (id) => revokeTokensDeCuenta(grogu.executor, id),
-      reactivar: (id) => reactivarCuenta(grogu.executor, id),
+      restablecer: (id, hash) => restablecerCuenta(grogu.executor, id, hash),
       desactivar: (id) => desactivarCuenta(grogu.executor, id),
       verifyPassword: (plain, stored) => verifyPassword(plain, stored),
       hashPassword: (plain) => hashPassword(plain),
@@ -553,18 +553,17 @@ export default {
             identificador,
             password,
           ),
-        loginGate: (clave) => estadoIntentosLogin(grogu.executor, clave).then((e) => segundosDeEspera(e)),
-        loginFail: (clave) => registrarFalloLogin(grogu.executor, clave, VENTANA_MS).then(() => undefined),
+        loginGate: async (clave) => {
+          const estado = await registrarIntentoLogin(grogu.executor, clave, VENTANA_MS);
+          // A new key adds a row, so it also pays for removing finished ones.
+          if (estado.intentos === 1) {
+            await sinFallar('purge login attempts', () => purgarIntentosLogin(grogu.executor, VENTANA_MS));
+          }
+          return segundosDeEspera(estado);
+        },
         loginOk: (clave) => limpiarIntentosLogin(grogu.executor, clave),
         apiRefresh: (rawRefresh) =>
-          refreshService(
-            {
-              verifyApiToken: (t) => verifyApiToken(grogu.executor, t),
-              issueApiToken: (cuentaId, proposito) => issueApiToken(grogu.executor, cuentaId, { proposito }),
-              revokeApiToken: (t) => revokeApiToken(grogu.executor, t),
-            },
-            rawRefresh,
-          ),
+          refreshService({ rotarRefresh: (t) => rotarRefreshToken(grogu.executor, t) }, rawRefresh),
         apiLogout: (rawRefresh, rawAccess) =>
           logoutService(
             { revokeApiToken: (t) => revokeApiToken(grogu.executor, t) },

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { issueApiToken, verifyApiToken, revokeApiToken, revokeTokensDeCuenta } from './apiTokens.js';
+import { issueApiToken, verifyApiToken, revokeApiToken, rotarRefreshToken } from './apiTokens.js';
 import { hashTokenApi } from '../auth/apiToken.js';
 
 describe('issueApiToken', () => {
@@ -65,16 +65,28 @@ describe('revokeApiToken', () => {
   });
 });
 
-describe('revokeTokensDeCuenta', () => {
-  it('revokes every active token of the account', async () => {
-    const e = vi.fn().mockResolvedValue({ rows: [] });
-    await revokeTokensDeCuenta(e, 'c1');
-    expect(e.mock.calls[0][0]).toMatch(/UPDATE api_tokens SET revoked_at = now\(\) WHERE cuenta_id = \$1 AND revoked_at IS NULL/);
-    expect(e.mock.calls[0][1]).toEqual(['c1']);
+describe('rotarRefreshToken', () => {
+  it('revokes the used token and issues the new pair in ONE statement, storing only hashes', async () => {
+    const e = vi.fn().mockResolvedValue({ rows: [{ emitidos: 2 }] });
+    const r = await rotarRefreshToken(e, 'viejo');
+    expect(e).toHaveBeenCalledTimes(1);
+    const [sql, params] = e.mock.calls[0] as [string, unknown[]];
+    expect(sql).toMatch(/UPDATE api_tokens[\s\S]*INSERT INTO api_tokens/);
+    expect(sql).toMatch(/proposito = 'refresh'/);
+    expect(sql).toMatch(/revoked_at IS NULL/);
+    expect(sql).toMatch(/c\.activo/);
+    expect(params[0]).toBe(hashTokenApi('viejo'));
+    expect(params).toContain(hashTokenApi(r!.access.raw));
+    expect(params).toContain(hashTokenApi(r!.refresh.raw));
+    expect(params).not.toContain(r!.access.raw);
+    const horas = (iso: string | null) => (new Date(iso as string).getTime() - Date.now()) / 3_600_000;
+    expect(horas(r!.access.expiresAt)).toBeCloseTo(1, 1);
+    expect(horas(r!.refresh.expiresAt)).toBeCloseTo(720, 1);
   });
-  it('is a no-op for a blank account id', async () => {
-    const e = vi.fn().mockResolvedValue({ rows: [] });
-    await revokeTokensDeCuenta(e, '  ');
+  it('is null when nothing was rotated (unknown, used, expired, not a refresh) or the token is blank', async () => {
+    expect(await rotarRefreshToken(vi.fn().mockResolvedValue({ rows: [{ emitidos: 0 }] }), 'x')).toBeNull();
+    const e = vi.fn();
+    expect(await rotarRefreshToken(e, ' ')).toBeNull();
     expect(e).not.toHaveBeenCalled();
   });
 });

@@ -107,46 +107,20 @@ describe('portafolioService', () => {
 });
 
 describe('refreshService', () => {
-  const refreshIdent = { tokenId: 't', cuentaId: 'c1', proposito: 'refresh' as const, rol: 'inversionista' as const, userId: 'u1', username: 'ana' };
-  const deps = (over = {}) => ({
-    verifyApiToken: vi.fn(async () => refreshIdent),
-    issueApiToken: mintByProposito(),
-    revokeApiToken: vi.fn(async () => {}),
-    ...over,
-  });
+  const par = { access: { raw: 'ACC', expiresAt: 'A-EXP' }, refresh: { raw: 'REF', expiresAt: 'R-EXP' } };
 
-  it('rotates: revokes the used refresh token and returns a fresh pair', async () => {
-    const d = deps();
-    const r = await refreshService(d, 'OLD-REF');
-    expect(d.revokeApiToken).toHaveBeenCalledWith('OLD-REF');
-    expect(d.issueApiToken).toHaveBeenCalledWith('c1', 'api');
-    expect(d.issueApiToken).toHaveBeenCalledWith('c1', 'refresh');
-    expect(r.status).toBe(200);
-    expect(r.body).toEqual({
-      token: 'ACC',
-      token_type: 'Bearer',
-      expira_en: 'A-EXP',
-      refresh_token: 'REF',
-      refresh_expira_en: 'R-EXP',
+  it('returns the fresh pair of the rotated token', async () => {
+    const rotarRefresh = vi.fn(async () => par);
+    const r = await refreshService({ rotarRefresh }, 'OLD-REF');
+    expect(rotarRefresh).toHaveBeenCalledWith('OLD-REF');
+    expect(r).toEqual({
+      status: 200,
+      body: { token: 'ACC', token_type: 'Bearer', expira_en: 'A-EXP', refresh_token: 'REF', refresh_expira_en: 'R-EXP' },
     });
   });
 
-  it('401 for a missing or invalid refresh token, without issuing or revoking', async () => {
-    const blank = deps();
-    expect((await refreshService(blank, '')).status).toBe(401);
-    expect(blank.verifyApiToken).not.toHaveBeenCalled();
-    const invalid = deps({ verifyApiToken: vi.fn(async () => null) });
-    expect((await refreshService(invalid, 'x')).status).toBe(401);
-    expect(invalid.issueApiToken).not.toHaveBeenCalled();
-    expect(invalid.revokeApiToken).not.toHaveBeenCalled();
-  });
-
-  it('401 when an access token is presented at the refresh endpoint', async () => {
-    const asAccess = deps({ verifyApiToken: vi.fn(async () => ({ ...refreshIdent, proposito: 'api' as const })) });
-    const r = await refreshService(asAccess, 'ACC');
-    expect(r.status).toBe(401);
-    expect(asAccess.issueApiToken).not.toHaveBeenCalled();
-    expect(asAccess.revokeApiToken).not.toHaveBeenCalled();
+  it('401 when the token cannot be rotated', async () => {
+    expect((await refreshService({ rotarRefresh: async () => null }, 'x')).status).toBe(401);
   });
 });
 
@@ -166,6 +140,17 @@ describe('logoutService', () => {
     const r = await logoutService({ revokeApiToken }, { refreshToken: '', accessToken: '  ' });
     expect(r.status).toBe(204);
     expect(revokeApiToken).not.toHaveBeenCalled();
+  });
+
+  it('tries every token and reports 503 when one could not be revoked, instead of claiming success', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const revokeApiToken = vi.fn(async (t: string) => {
+      if (t === 'REF') throw new Error('db down');
+    });
+    const r = await logoutService({ revokeApiToken }, { refreshToken: 'REF', accessToken: 'ACC' });
+    expect(r.status).toBe(503);
+    expect(revokeApiToken).toHaveBeenCalledTimes(2);
+    err.mockRestore();
   });
 
   it('revokes only what is present', async () => {
