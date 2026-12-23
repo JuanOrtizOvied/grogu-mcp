@@ -168,9 +168,7 @@
         var actions = document.createElement("div"); actions.className = "vactions";
         var ver = document.createElement("button"); ver.type = "button"; ver.textContent = "Ver";
         ver.addEventListener("click", function () { if (window.__verVersion) window.__verVersion(v.version); });
-        var res = document.createElement("button"); res.type = "button"; res.className = "primary"; res.textContent = "Restaurar";
-        res.addEventListener("click", function () { if (window.__restaurarVersion) window.__restaurarVersion(v.version); });
-        actions.appendChild(ver); actions.appendChild(res);
+        actions.appendChild(ver);
         li.appendChild(actions);
       }
       host.appendChild(li);

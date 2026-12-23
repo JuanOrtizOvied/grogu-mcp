@@ -16,7 +16,7 @@ describe('manifiesto rendering', () => {
     expect(html).toContain('ontoolresult');
     expect(html).toContain('app-with-deps.js');
     expect(html).toContain('ver_version_manifiesto');
-    expect(html).toContain('restaurar_manifiesto');
+    expect(html).not.toMatch(/restaurar/i); // versions can be read, not restored, from the panel
   });
 
   it('renders the five canonical section keys', () => {

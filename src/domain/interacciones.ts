@@ -16,7 +16,7 @@ export const HERRAMIENTAS_POR_TEMA: Record<Exclude<TemaInteraccion, 'otros'>, re
     'mostrar_manifiesto',
     'historial_manifiesto',
     'ver_version_manifiesto',
-    'restaurar_manifiesto',
+    'restaurar_manifiesto', // retired, still present in old logs
     'entrevista_manifiesto', // retired, still present in old logs
   ],
 };

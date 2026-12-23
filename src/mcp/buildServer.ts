@@ -35,7 +35,6 @@ import {
   getLatestManifesto,
   listManifestoVersions,
   getManifestoVersion,
-  restoreManifestoVersion,
   completarSecciones,
   MANIFESTO_SECTION_KEYS,
   type ManifestoSections,
@@ -183,7 +182,7 @@ Guardar: solo cuando lo apruebe, con guardar_manifiesto. Para refinar, envía ú
 
 Después de guardar: ${INVITACION_A_REFINAR}
 
-Cada guardado crea una versión: puede verlas con historial_manifiesto y volver a una con restaurar_manifiesto.`;
+Cada guardado crea una versión: puede verlas con historial_manifiesto y leer una con ver_version_manifiesto. Si quiere volver a una anterior, muéstrasela y, si lo aprueba, guárdala de nuevo con guardar_manifiesto.`;
 
 /**
  * Create a fully wired MCP server instance (tool + panel UI resource).
@@ -287,7 +286,6 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     getManifesto: (uid) => getLatestManifesto(groguExecutor, uid),
     listManifestoVersions: (uid) => listManifestoVersions(groguExecutor, uid),
     getManifestoVersion: (uid, v) => getManifestoVersion(groguExecutor, uid, 'default', v),
-    restoreManifesto: (uid, v) => restoreManifestoVersion(groguExecutor, uid, 'default', v),
     getConversation: (uid) => getConversation(groguExecutor, uid),
     applyTurnPlan: (uid, plan) => applyTurnPlan(groguExecutor, uid, plan),
   };
@@ -339,6 +337,15 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
   // `ui.resourceUri` is the MCP Apps standard (Claude). `openai/outputTemplate`
   // is the ChatGPT Apps SDK compatibility alias — same URI, so one panel renders on both hosts.
   const panelMeta = { ui: { resourceUri: DASHBOARD_UI }, 'openai/outputTemplate': DASHBOARD_UI };
+
+  // Tools only the panels call. `ui.visibility` is the MCP Apps standard and the
+  // `openai/*` keys are its ChatGPT compatibility aliases. The HOST does the hiding, so
+  // this is not access control: a tool that must not be reachable must not be registered.
+  const SOLO_PANEL = {
+    ui: { visibility: ['app'] },
+    'openai/visibility': 'private',
+    'openai/widgetAccessible': true,
+  };
 
   const SIGUIENTE_PASO =
     'Siguiente paso (no cierres la conversación): pregunta a la persona si quiere agregar más posiciones al portafolio ' +
@@ -458,6 +465,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     'version_dashboard',
     {
       annotations: SOLO_LECTURA,
+      _meta: SOLO_PANEL,
       title: 'Versión del dashboard',
       description:
         'Devuelve la versión actual (hash de contenido) del panel desplegado. La usa el propio panel ' +
@@ -474,6 +482,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     'version_manifiesto',
     {
       annotations: SOLO_LECTURA,
+      _meta: SOLO_PANEL,
       title: 'Versión del manifiesto',
       description:
         'Devuelve la versión actual (hash de contenido) del panel del manifiesto desplegado. La usa el ' +
@@ -647,6 +656,7 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
     'version_canon',
     {
       annotations: SOLO_LECTURA,
+      _meta: SOLO_PANEL,
       title: 'Versión del canon',
       description:
         'Devuelve la versión actual (hash de contenido) del panel del canon desplegado. La usa el propio panel ' +
@@ -784,36 +794,6 @@ export function buildServer(deps: ServerDeps = {}): McpServer {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { content: [{ type: 'text' as const, text: `No se pudo leer el historial: ${msg}` }], isError: true };
-      }
-    },
-  );
-
-  server.registerTool(
-    'restaurar_manifiesto',
-    {
-      annotations: GUARDA,
-      title: 'Restaurar una versión del manifiesto',
-      description:
-        'Restaura una versión anterior creando una versión nueva con ese contenido (no borra el historial). ' +
-        'Requiere que el usuario haya iniciado sesión.',
-      inputSchema: {
-        version: z.number().int().positive().describe('Número de versión a restaurar'),
-      },
-    },
-    async (input, extra) => {
-      const user = await recordToolCall(persistence, extra, 'restaurar_manifiesto', input);
-      if (!user) return avisoSinUsuario(extra);
-      try {
-        const r = await persistence.restoreManifesto(user.id, input.version);
-        return {
-          content: [
-            { type: 'text' as const, text: `Restauré la versión ${input.version} como nueva versión ${r.version}.` },
-          ],
-          structuredContent: { version: r.version, restoredFrom: input.version },
-        };
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        return { content: [{ type: 'text' as const, text: `No se pudo restaurar: ${msg}` }], isError: true };
       }
     },
   );

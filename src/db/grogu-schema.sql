@@ -77,8 +77,8 @@ CREATE TABLE IF NOT EXISTS manifestos (
 );
 
 -- 4b) Manifesto version history: append-only, structured sections. Each save is an
--- immutable snapshot; "current" = MAX(version). Restore appends a copy of a past
--- version, so history stays linear and nothing is overwritten.
+-- immutable snapshot; "current" = MAX(version). History stays linear and
+-- nothing is overwritten. (`restored_from` in old metadata: the retired restore tool.)
 CREATE TABLE IF NOT EXISTS manifesto_versions (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

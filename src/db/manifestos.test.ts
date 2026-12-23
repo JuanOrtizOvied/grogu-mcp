@@ -4,7 +4,6 @@ import {
   getLatestManifesto,
   listManifestoVersions,
   getManifestoVersion,
-  restoreManifestoVersion,
   completarSecciones,
 } from './manifestos.js';
 
@@ -113,23 +112,6 @@ describe('getManifestoVersion', () => {
   });
 });
 
-describe('restoreManifestoVersion (append copy)', () => {
-  it('appends a new version copying the chosen snapshot', async () => {
-    const exec = queueExec([{ version: 4 }]);
-    const r = await restoreManifestoVersion(exec, 'u-1', 'default', 2);
-    expect(r).toEqual({ version: 4 });
-    const sql = exec.mock.calls[0][0];
-    expect(sql).toContain('INSERT INTO manifesto_versions');
-    expect(sql).toContain('SELECT');
-    expect(sql).toContain('MAX(version)');
-    expect(exec.mock.calls[0][1]).toEqual(['u-1', 'default', 2]);
-  });
-
-  it('throws when the source version does not exist', async () => {
-    await expect(restoreManifestoVersion(queueExec([]), 'u-1', 'default', 9)).rejects.toThrow('no existe');
-  });
-});
-
 describe('completarSecciones (refine one section)', () => {
   const previo = { titulo: 'T', secciones: SECC, version: 2, createdAt: 'x' };
 
@@ -148,14 +130,11 @@ describe('completarSecciones (refine one section)', () => {
 });
 
 describe('traceability metadata', () => {
-  it('records the answers in force and the portfolio version on save, and the source on restore', async () => {
+  it('records the answers in force and the portfolio version on save', async () => {
     const save = queueExec([{ id: 'v1', version: 1 }]);
     await saveManifestoVersion(save, 'u-1', { secciones: SECC });
     expect(save.mock.calls[0][0]).toContain("'turn_ids'");
     expect(save.mock.calls[0][0]).toContain("'portfolio_version'");
-    const restore = queueExec([{ version: 4 }]);
-    await restoreManifestoVersion(restore, 'u-1', 'default', 2);
-    expect(restore.mock.calls[0][0]).toContain("'restored_from'");
   });
 });
 

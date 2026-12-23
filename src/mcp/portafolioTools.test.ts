@@ -22,7 +22,6 @@ function deps(over: Partial<PersistenceDeps> = {}): PersistenceDeps {
     getManifesto: async () => null,
     listManifestoVersions: async () => [],
     getManifestoVersion: async () => null,
-    restoreManifesto: async () => ({ version: 1 }),
     getConversation: async () => ({ turnos: [], temas: [] }),
     applyTurnPlan: async () => undefined,
     ...over,

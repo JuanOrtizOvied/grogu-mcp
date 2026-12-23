@@ -459,7 +459,6 @@ describe('mi_portafolio + anonymous persistence', () => {
     getManifesto: vi.fn(async () => null),
     listManifestoVersions: vi.fn(async () => []),
     getManifestoVersion: vi.fn(async () => null),
-    restoreManifesto: vi.fn(async () => ({ version: 2 })),
     getConversation: vi.fn(async () => ({ turnos: [], temas: [] })),
     applyTurnPlan: vi.fn(async () => undefined),
   };
@@ -560,13 +559,13 @@ describe('manifesto tools, prompt and instructions', () => {
     puntos_ciegos: 'c',
   };
 
-  it('lists the manifesto tools (save, read, history, restore, view, show)', async () => {
+  it('lists the manifesto tools (save, read, history, view, show) and no restore', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
     expect(names).toContain('guardar_manifiesto');
     expect(names).toContain('mi_manifiesto');
     expect(names).toContain('historial_manifiesto');
-    expect(names).toContain('restaurar_manifiesto');
+    expect(names).not.toContain('restaurar_manifiesto');
     expect(names).toContain('ver_version_manifiesto');
     expect(names).toContain('mostrar_manifiesto');
   });
@@ -601,11 +600,6 @@ describe('manifesto tools, prompt and instructions', () => {
 
   it('historial_manifiesto returns the no-identity message when anonymous', async () => {
     const r = await client.callTool({ name: 'historial_manifiesto', arguments: {} });
-    expect((r.content as Array<{ text?: string }>)[0].text).toBe(NO_IDENTITY);
-  });
-
-  it('restaurar_manifiesto returns the no-identity message when anonymous', async () => {
-    const r = await client.callTool({ name: 'restaurar_manifiesto', arguments: { version: 1 } });
     expect((r.content as Array<{ text?: string }>)[0].text).toBe(NO_IDENTITY);
   });
 
@@ -646,8 +640,24 @@ describe('manifesto tools, prompt and instructions', () => {
       'guardar_manifiesto',
       'guardar_portafolio',
       'registrar_conversacion',
-      'restaurar_manifiesto',
     ]);
+  });
+
+  it('hides from the model the tools only the panels use, and no others', async () => {
+    const { tools } = await client.listTools();
+    const ocultas = tools.filter((t) => {
+      const ui = t._meta?.ui as { visibility?: string[] } | undefined;
+      return ui?.visibility && !ui.visibility.includes('model');
+    });
+    expect(ocultas.map((t) => t.name).sort()).toEqual(['version_canon', 'version_dashboard', 'version_manifiesto']);
+    for (const t of ocultas) {
+      // The panels must still be able to call them, on both hosts.
+      expect(t._meta).toMatchObject({
+        ui: { visibility: ['app'] },
+        'openai/visibility': 'private',
+        'openai/widgetAccessible': true,
+      });
+    }
     for (const t of tools) expect(t.annotations?.destructiveHint).toBe(false);
   });
 

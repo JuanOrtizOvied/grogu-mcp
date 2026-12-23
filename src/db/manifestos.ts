@@ -72,13 +72,6 @@ ORDER BY version DESC`;
 const SELECT_VERSION_SQL = `SELECT titulo, secciones, version, created_at FROM manifesto_versions
 WHERE user_id = $1 AND name = $2 AND version = $3`;
 
-const RESTORE_VERSION_SQL = `INSERT INTO manifesto_versions (user_id, name, titulo, secciones, version, metadata)
-SELECT user_id, name, titulo, secciones, ${NEXT_VERSION_EXPR},
-  COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('restored_from', version)
-FROM manifesto_versions
-WHERE user_id = $1 AND name = $2 AND version = $3
-RETURNING version`;
-
 /** jsonb comes back as an object, but tolerate a json string too. */
 function parseSections(raw: unknown): ManifestoSections {
   const obj = (typeof raw === 'string' ? JSON.parse(raw) : (raw ?? {})) as Record<string, unknown>;
@@ -175,17 +168,4 @@ export async function getManifestoVersion(
   const { rows } = await exec(SELECT_VERSION_SQL, [userId, name, version]);
   if (rows.length === 0) return null;
   return mapSnapshot(rows[0]);
-}
-
-/** Restore a past version by appending a new version that copies its content. */
-export async function restoreManifestoVersion(
-  exec: QueryExecutor,
-  userId: string,
-  name: string,
-  version: number,
-): Promise<{ version: number }> {
-  if (!userId?.trim()) throw new Error('userId es obligatorio');
-  const { rows } = await exec(RESTORE_VERSION_SQL, [userId, name, version]);
-  if (rows.length === 0) throw new Error(`La versión ${version} no existe`);
-  return { version: rows[0].version };
 }

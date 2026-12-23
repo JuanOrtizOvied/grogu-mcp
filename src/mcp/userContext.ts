@@ -24,7 +24,6 @@ export interface PersistenceDeps {
   getManifesto: (userId: string) => Promise<ManifestoSnapshot | null>;
   listManifestoVersions: (userId: string) => Promise<ManifestoVersionSummary[]>;
   getManifestoVersion: (userId: string, version: number) => Promise<ManifestoSnapshot | null>;
-  restoreManifesto: (userId: string, version: number) => Promise<{ version: number }>;
   getConversation: (userId: string) => Promise<Conversacion>;
   applyTurnPlan: (userId: string, plan: TurnoPlan) => Promise<void>;
 }

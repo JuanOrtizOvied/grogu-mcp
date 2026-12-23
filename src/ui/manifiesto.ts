@@ -49,7 +49,7 @@ function splitManifiesto(html: string): AppParts {
 /**
  * MCP App document for the manifesto. The app script is inert (type="text/plain")
  * and runs once the host delivers the tool result (structuredContent with
- * `manifiesto` and `versiones`). View/restore call the server tools through the
+ * `manifiesto` and `versiones`). Viewing a version calls the server through the
  * MCP App bridge; a timeout falls back to the inline demo so it is never blank.
  */
 export function buildManifiestoAppHtml(): string {
@@ -83,17 +83,6 @@ export function buildManifiestoAppHtml(): string {
       if (res && res.isError) { setStatus("No se pudo ver la versión " + version + "."); return; }
       var sc = res && res.structuredContent;
       if (sc && sc.manifiesto && window.__renderVersionView) window.__renderVersionView(sc.manifiesto);
-    } catch (e) { setStatus("Error: " + (e && e.message ? e.message : e)); }
-  };
-  window.__restaurarVersion = async function (version) {
-    try {
-      setStatus("Restaurando versión " + version + "…");
-      var r = await app.callServerTool({ name: "restaurar_manifiesto", arguments: { version: version } });
-      if (r && r.isError) { setStatus("No se pudo restaurar la versión " + version + "."); return; }
-      var res = await app.callServerTool({ name: "mostrar_manifiesto", arguments: {} });
-      var sc = res && res.structuredContent;
-      if (sc) render(sc);
-      setStatus("Restauraste la versión " + version + " como la nueva actual.");
     } catch (e) { setStatus("Error: " + (e && e.message ? e.message : e)); }
   };
   setTimeout(() => { if (!booted) runApp(null); }, 4000);

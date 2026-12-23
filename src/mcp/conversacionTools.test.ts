@@ -28,7 +28,6 @@ function memoria() {
     listManifestoVersions: async () =>
       [...manifiestos].reverse().map((m) => ({ version: m.version, titulo: m.titulo, createdAt: 't' })),
     getManifestoVersion: async () => null,
-    restoreManifesto: async () => ({ version: 1 }),
     getConversation: async () => structuredClone(conv),
     applyTurnPlan: async (_u, p: TurnoPlan) => {
       const id = () => String(conv.turnos.length + 1);

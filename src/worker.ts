@@ -31,7 +31,6 @@ import {
   getLatestManifesto,
   listManifestoVersions,
   getManifestoVersion,
-  restoreManifestoVersion,
 } from './db/manifestos.js';
 import { archivar, listarArchivos } from './db/archivos.js';
 import { getConversation, applyTurnPlan } from './db/manifestoConversation.js';
@@ -420,7 +419,6 @@ export default {
           getManifesto: (u) => getLatestManifesto(grogu.executor, u),
           listManifestoVersions: (u) => listManifestoVersions(grogu.executor, u),
           getManifestoVersion: (u, v) => getManifestoVersion(grogu.executor, u, 'default', v),
-          restoreManifesto: (u, v) => restoreManifestoVersion(grogu.executor, u, 'default', v),
           getConversation: (u) => getConversation(grogu.executor, u),
           applyTurnPlan: (u, plan) => applyTurnPlan(grogu.executor, u, plan),
         },
