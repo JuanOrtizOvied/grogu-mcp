@@ -19,7 +19,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 // ---------------------------------------------------------------------------
 
 const ITERATIONS = 100_000;
-const SALT_BYTES = 16;
+const SALT_BYTES = 12;
 const HASH_BITS = 256;
 
 /** WebCrypto, from the Worker/Node global. */
