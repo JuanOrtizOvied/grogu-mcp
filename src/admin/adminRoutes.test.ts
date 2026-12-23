@@ -53,6 +53,67 @@ describe('handleAdmin', () => {
     expect(res.status).toBe(503);
   });
 
+  describe('login attempt limit', () => {
+    const intento = (deps: AdminDeps, password = 'pw', usuario = 'root') => {
+      const req = form('https://x/admin/login', { usuario, password });
+      req.headers.set('CF-Connecting-IP', '9.9.9.9');
+      return handleAdmin(req, deps);
+    };
+
+    it('blocks with 429 and never checks the password, even a correct one', async () => {
+      let verificada = false;
+      const { deps } = fakeDeps({
+        loginGate: async () => 125,
+        login: async () => {
+          verificada = true;
+          return SESSION;
+        },
+      });
+      const res = await intento(deps);
+      expect(res.status).toBe(429);
+      expect(res.headers.get('Retry-After')).toBe('125');
+      expect(res.headers.get('Set-Cookie')).toBeNull();
+      expect(verificada).toBe(false);
+      const html = await res.text();
+      expect(html).toContain('Demasiados intentos');
+      expect(html).toContain('3 minutos'); // rounded up
+      expect(html).toContain('action="/admin/login"');
+    });
+
+    it('counts the attempt before checking and clears it only on success', async () => {
+      const pasos: string[] = [];
+      const { deps } = fakeDeps({
+        loginGate: async (k) => (pasos.push(`reserva ${k}`), 0),
+        loginOk: async (k) => void pasos.push(`limpia ${k}`),
+      });
+      expect((await intento(deps, 'mala', ' Root ')).status).toBe(401);
+      expect(pasos).toEqual(['reserva 9.9.9.9|root']);
+      expect((await intento(deps)).status).toBe(303);
+      expect(pasos).toEqual(['reserva 9.9.9.9|root', 'reserva 9.9.9.9|root', 'limpia 9.9.9.9|root']);
+    });
+
+    it('does not spend an attempt when a field is missing', async () => {
+      let reservas = 0;
+      const { deps } = fakeDeps({ loginGate: async () => (reservas++, 0) });
+      expect((await intento(deps, '')).status).toBe(401);
+      expect(reservas).toBe(0);
+    });
+
+    it('still lets the admin in when the attempt store is down', async () => {
+      const original = console.error;
+      console.error = () => {};
+      const falla = async () => {
+        throw new Error('db');
+      };
+      try {
+        const { deps } = fakeDeps({ loginGate: falla, loginOk: falla });
+        expect((await intento(deps)).headers.get('Set-Cookie')).toContain(SESSION);
+      } finally {
+        console.error = original;
+      }
+    });
+  });
+
   it('serves the login page (not the admin form) when unauthenticated', async () => {
     const { deps } = fakeDeps();
     const res = await handleAdmin(new Request('https://x/admin'), deps);

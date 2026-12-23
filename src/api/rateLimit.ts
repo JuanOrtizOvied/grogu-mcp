@@ -25,3 +25,13 @@ export function segundosDeEspera(estado: EstadoIntentos, ahora: number = Date.no
 export function claveLimite(ip: string, identificador: string): string {
   return `${ip || 'sin-ip'}|${identificador.trim().toLowerCase().slice(0, 200)}`;
 }
+
+/** Run a secondary step whose failure is logged but must not fail the request. */
+export async function sinFallar<T>(que: string, paso: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await paso();
+  } catch (e) {
+    console.error(`${que} (ignored):`, e instanceof Error ? e.message : e);
+    return undefined;
+  }
+}

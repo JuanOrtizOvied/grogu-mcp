@@ -46,7 +46,7 @@ import { issueApiToken, verifyApiToken, revokeApiToken, rotarRefreshToken } from
 import { hashPassword, verifyPassword } from './auth/password.js';
 import { loginService, portafolioService, refreshService, logoutService } from './api/service.js';
 import { registrarIntentoLogin, limpiarIntentosLogin, purgarIntentosLogin } from './db/intentosLogin.js';
-import { segundosDeEspera, claveLimite, VENTANA_MS } from './api/rateLimit.js';
+import { segundosDeEspera, claveLimite, sinFallar, VENTANA_MS } from './api/rateLimit.js';
 import { loadApiDocsHtml } from './ui/apiDocs.js';
 import {
   adminLogin,
@@ -124,16 +124,6 @@ async function leerObjetoJson(request: Request): Promise<Record<string, unknown>
     return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   } catch {
     return null;
-  }
-}
-
-/** Run a secondary step whose failure is logged but must not fail the request. */
-async function sinFallar<T>(que: string, paso: () => Promise<T>): Promise<T | undefined> {
-  try {
-    return await paso();
-  } catch (e) {
-    console.error(`${que} (ignored):`, e instanceof Error ? e.message : e);
-    return undefined;
   }
 }
 
@@ -468,10 +458,24 @@ export default {
       classifyPositions: (posiciones) =>
         classifyPositionsToTemplate(posiciones, adminClassifier, CROSSWALK, { preferStored: true }),
     };
+    // One budget of attempts per ip|usuario, shared by the API login and /admin/login.
+    const limiteLogin = {
+      loginGate: async (clave: string) => {
+        const estado = await registrarIntentoLogin(grogu.executor, clave, VENTANA_MS);
+        // A new key adds a row, so it also pays for removing finished ones.
+        if (estado.intentos === 1) {
+          await sinFallar('purge login attempts', () => purgarIntentosLogin(grogu.executor, VENTANA_MS));
+        }
+        return segundosDeEspera(estado);
+      },
+      loginOk: (clave: string) => limpiarIntentosLogin(grogu.executor, clave),
+    };
+
     // Admins live in `cuentas`; the console is always reachable and only a valid
     // admin account gets in. The first admin is inserted directly in the DB (DEPLOY.md).
     const admin: AdminDeps = {
           login: (ident, password) => adminLogin(accesoDeps, ident, password),
+          ...limiteLogin,
           sesion: (raw) => adminSesion(accesoDeps, raw),
           logout: (raw) => revokeApiToken(grogu.executor, raw),
           crearAcceso: (userId, input) => crearAcceso(accesoDeps, userId, input),
@@ -553,15 +557,7 @@ export default {
             identificador,
             password,
           ),
-        loginGate: async (clave) => {
-          const estado = await registrarIntentoLogin(grogu.executor, clave, VENTANA_MS);
-          // A new key adds a row, so it also pays for removing finished ones.
-          if (estado.intentos === 1) {
-            await sinFallar('purge login attempts', () => purgarIntentosLogin(grogu.executor, VENTANA_MS));
-          }
-          return segundosDeEspera(estado);
-        },
-        loginOk: (clave) => limpiarIntentosLogin(grogu.executor, clave),
+        ...limiteLogin,
         apiRefresh: (rawRefresh) =>
           refreshService({ rotarRefresh: (t) => rotarRefreshToken(grogu.executor, t) }, rawRefresh),
         apiLogout: (rawRefresh, rawAccess) =>

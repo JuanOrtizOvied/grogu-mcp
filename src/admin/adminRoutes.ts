@@ -1,3 +1,4 @@
+import { claveLimite, sinFallar } from '../api/rateLimit.js';
 import { randomUUID } from 'node:crypto';
 import type { AccessTokenIdentity, AccessTokenRow } from '../db/accessTokens.js';
 import type { InvestorSummary } from '../db/investors.js';
@@ -28,6 +29,10 @@ export interface AdminDeps {
   login?: (identificador: string, password: string) => Promise<string | null>;
   /** Resolve a session token to the signed-in admin, or null. Required with `login`. */
   sesion?: (rawToken: string) => Promise<{ username: string } | null>;
+  /** Counts this login attempt and returns the seconds to wait (0 = go on). Absent → no limit. */
+  loginGate?: (clave: string) => Promise<number>;
+  /** Clear the attempts after a successful login. */
+  loginOk?: (clave: string) => Promise<void>;
   /** Revoke a session token on logout. */
   logout?: (rawToken: string) => Promise<void>;
   /** Create an investor's login access; returns the username and the one-time password. */
@@ -862,8 +867,18 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const f = await request.formData();
     const usuario = String(f.get('usuario') ?? '').trim();
     const password = String(f.get('password') ?? '');
-    const token = usuario && password ? await deps.login(usuario, password) : null;
-    if (!token) return page('Administración de accesos', loginPage('Usuario o contraseña incorrectos.'), 401);
+    const rechazo = () => page('Administración de accesos', loginPage('Usuario o contraseña incorrectos.'), 401);
+    if (!usuario || !password) return rechazo();
+    const clave = claveLimite(request.headers.get('CF-Connecting-IP') ?? '', usuario);
+    const espera = (await sinFallar('admin login throttle', async () => deps.loginGate?.(clave))) ?? 0;
+    if (espera > 0) {
+      const min = Math.ceil(espera / 60);
+      const aviso = `Demasiados intentos. Inténtalo de nuevo en ${min} ${min === 1 ? 'minuto' : 'minutos'}.`;
+      return page('Administración de accesos', loginPage(aviso), 429, { 'Retry-After': String(espera) });
+    }
+    const token = await deps.login(usuario, password);
+    if (!token) return rechazo();
+    await sinFallar('clear admin login attempts', async () => deps.loginOk?.(clave));
     return redirect('/admin', { 'Set-Cookie': `${COOKIE}=${token}; ${COOKIE_ATTRS}; Max-Age=28800` });
   }
 
