@@ -16,6 +16,7 @@ interface Pagina {
 function navegador(...respuestas: Array<() => Promise<Pagina>>) {
   const oyentes: Record<string, (e: any) => void> = {};
   const avisos: Array<{ textContent: string; className: string }> = [];
+  const dialogs: Record<string, { showModal: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; tagName: string }> = {};
   const main = {
     innerHTML: 'inicial',
     querySelector: () => null,
@@ -28,7 +29,7 @@ function navegador(...respuestas: Array<() => Promise<Pagina>>) {
   const document = {
     title: 'Inicio',
     querySelector: () => main,
-    getElementById: () => null,
+    getElementById: (id: string) => dialogs[id] ?? null,
     createElement: () => ({ textContent: '', className: '', setAttribute() {}, scrollIntoView() {} }),
     addEventListener: (t: string, fn: (e: any) => void) => (oyentes[t] = fn),
   };
@@ -89,8 +90,21 @@ function navegador(...respuestas: Array<() => Promise<Pagina>>) {
     oyentes.click(e);
     return e;
   };
+  const dialog = (id: string) => (dialogs[id] = { showModal: vi.fn(), close: vi.fn(), tagName: 'DIALOG' });
+  const abrir = (id: string) => {
+    const btn = { getAttribute: (n: string) => (n === 'data-open' ? id : null), closest: (s: string) => (s === '[data-open]' ? btn : null) };
+    const e = { target: { closest: (s: string) => (s === '[data-open]' ? btn : null) }, preventDefault: vi.fn() };
+    oyentes.click(e);
+    return e;
+  };
+  const cerrar = (dlg: { close: ReturnType<typeof vi.fn> }) => {
+    const btn = { closest: (s: string) => (s === '[data-close]' ? btn : s === 'dialog' ? dlg : null) };
+    const e = { target: { closest: (s: string) => (s === '[data-open]' ? null : s === '[data-close]' ? btn : null) }, preventDefault: vi.fn() };
+    oyentes.click(e);
+    return e;
+  };
   const listo = () => new Promise((r) => setTimeout(r, 0));
-  return { clave, main, document, location, history, fetch, avisos, boton, formulario, enviar, clic, listo, oyentes };
+  return { clave, main, document, location, history, fetch, avisos, boton, formulario, enviar, clic, dialog, abrir, cerrar, listo, oyentes };
 }
 
 describe('console navigation without reloads', () => {
@@ -200,6 +214,18 @@ describe('console navigation without reloads', () => {
     expect(n.fetch.mock.calls[0][0]).toBe(ORIGIN + '/admin/investors');
     expect(n.main.innerHTML).toBe('lista');
     expect(n.history.pushState).not.toHaveBeenCalled();
+  });
+
+  it('opens a modal from a data-open button and closes it, without navigating', () => {
+    const n = navegador(async () => ({ html: 'a|b' }));
+    const dlg = n.dialog('dlg-crear-url');
+    const abrir = n.abrir('dlg-crear-url');
+    expect(abrir.preventDefault).toHaveBeenCalled();
+    expect(dlg.showModal).toHaveBeenCalled();
+    const cerrar = n.cerrar(dlg);
+    expect(cerrar.preventDefault).toHaveBeenCalled();
+    expect(dlg.close).toHaveBeenCalled();
+    expect(n.fetch).not.toHaveBeenCalled();
   });
 
   it('keeps the page and explains a failure', async () => {

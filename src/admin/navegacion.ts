@@ -99,6 +99,20 @@ export const NAVEGACION_SCRIPT = `
   });
 
   document.addEventListener('click', function (e) {
+    var abrir = e.target.closest('[data-open]');
+    if (abrir) {
+      var dlg = document.getElementById(abrir.getAttribute('data-open'));
+      if (dlg && dlg.showModal) { e.preventDefault(); dlg.showModal(); }
+      return;
+    }
+    var cerrar = e.target.closest('[data-close]');
+    if (cerrar) {
+      var propio = cerrar.closest('dialog');
+      if (propio) { e.preventDefault(); propio.close(); }
+      return;
+    }
+    // A click on the dialog element itself is its backdrop.
+    if (e.target.tagName === 'DIALOG') { e.target.close(); return; }
     var copiar = e.target.closest('button.copy');
     if (copiar) {
       navigator.clipboard.writeText(copiar.getAttribute('data-url')).then(function () {

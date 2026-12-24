@@ -184,6 +184,18 @@ function page(title: string, body: string, status = 200, headers: Record<string,
   .side .salir{margin-top:.35rem; padding-top:.5rem; border-top:1px solid var(--border-subtle);}
   .side .salir button{width:100%;}
   .content{flex:1 1 auto; min-width:0;}
+  .toolbar{display:flex; flex-wrap:wrap; gap:.6rem; margin:1.1rem 0 0;}
+  dialog.modal{width:min(560px,92vw); border:1px solid var(--border-default); border-radius:var(--radius-lg);
+    padding:1.2rem 1.3rem 1.4rem; background:var(--surface-card); color:var(--text-body); box-shadow:var(--shadow-md);}
+  dialog.modal::backdrop{background:color-mix(in srgb, #0c1208 50%, transparent);}
+  .modal-head{display:flex; align-items:center; justify-content:space-between; gap:1rem; margin:0 0 .6rem;}
+  .modal-head h2{margin:0;}
+  button.icon{background:none; border:0; font-size:1.05rem; line-height:1; padding:.3rem .5rem; min-height:auto;
+    color:var(--text-muted); cursor:pointer;}
+  button.icon:hover{color:var(--text-strong);}
+  dialog.modal .card{border:0; padding:0; box-shadow:none; background:none; margin:0;}
+  .fila-acciones{display:flex; flex-wrap:wrap; gap:.4rem;}
+  td.acciones{white-space:nowrap;}
   main:focus{outline:none;}
   .wrap{max-width:1040px; margin:0 auto; padding:clamp(1.4rem,4vw,2.4rem) clamp(1rem,4vw,2rem) 4rem;}
   h1{font-size:1.7rem; line-height:1.2; color:var(--text-strong); margin:.1rem 0 1.1rem; font-weight:700; letter-spacing:-.01em;}
@@ -350,7 +362,7 @@ function adminPage(tokens: AccessTokenRow[], ctx: AdminPageCtx): string {
 
   const rows =
     tokens.length === 0
-      ? `<tr><td colspan="7">Sin accesos emitidos todavía.</td></tr>`
+      ? `<tr><td colspan="8">Sin accesos emitidos todavía.</td></tr>`
       : tokens
           .map((t) => {
             const estado = t.activo
@@ -373,32 +385,62 @@ function adminPage(tokens: AccessTokenRow[], ctx: AdminPageCtx): string {
               <td><code>${esc(t.subject)}</code></td>
               <td>${urlCell}</td>
               <td>${estado}</td>
+              <td><button type="button" data-open="dlg-editar-${esc(t.subject)}">Editar</button></td>
             </tr>`;
           })
           .join('');
 
+  const editar = tokens.map(editDialog).join('\n');
   return `<h1>Accesos</h1>
 ${created}${err}
-<h2>Emitir nueva URL de acceso</h2>
-<form class="card" method="post" action="/admin/tokens">
+<h2>Accesos emitidos</h2>
+<table>
+  <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Creado</th><th>Subject</th><th>URL</th><th>Estado</th><th>Acciones</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>
+<div class="toolbar">
+  <button type="button" data-open="dlg-crear-url">Emitir nueva URL</button>
+  <button type="button" class="secondary" data-open="dlg-carga-masiva">Carga masiva</button>
+</div>
+${modal('dlg-crear-url', 'Emitir nueva URL de acceso', `<form class="card" method="post" action="/admin/tokens">
   <label for="nombre">Nombre *</label><input id="nombre" name="nombre" required>
   <label for="apellidos">Apellidos *</label><input id="apellidos" name="apellidos" required>
   <label for="email">Email</label><input id="email" name="email" type="email">
   <label for="empresa">Empresa</label><input id="empresa" name="empresa">
   <label for="notas">Notas</label><textarea id="notas" name="notas" rows="2"></textarea>
   <button type="submit">Crear URL</button>
-</form>
-<h2>Carga masiva</h2>
-<form class="card" method="post" action="/admin/tokens/bulk">
+</form>`)}
+${modal('dlg-carga-masiva', 'Carga masiva', `<form class="card" method="post" action="/admin/tokens/bulk">
   <label for="roster">Una persona por línea — <code>Nombre</code> &lt;TAB&gt; <code>Apellidos</code> (opcional: &lt;TAB&gt;email&lt;TAB&gt;empresa). También sirve con 2+ espacios entre columnas.</label>
   <textarea id="roster" name="roster" rows="8" placeholder="Geraldo&#9;Arosemena Hague&#10;Jose&#9;Benavides Ratto"></textarea>
   <button type="submit">Crear URLs en bloque</button>
-</form>
-<h2>Accesos emitidos</h2>
-<table>
-  <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Creado</th><th>Subject</th><th>URL</th><th>Estado</th></tr></thead>
-  <tbody>${rows}</tbody>
-</table>`;
+</form>`)}
+${editar}`;
+}
+
+/** A modal dialog with a titled header and a close button. */
+function modal(id: string, titulo: string, inner: string): string {
+  return `<dialog id="${esc(id)}" class="modal">
+  <div class="modal-head"><h2>${esc(titulo)}</h2><button type="button" class="icon" data-close aria-label="Cerrar">✕</button></div>
+  ${inner}
+</dialog>`;
+}
+
+/** Per-row modal to edit an issued access's identity (same fields as a new one). */
+function editDialog(t: AccessTokenRow): string {
+  return modal(
+    `dlg-editar-${esc(t.subject)}`,
+    'Editar acceso',
+    `<form class="card" method="post" action="/admin/tokens/edit">
+  <input type="hidden" name="subject" value="${esc(t.subject)}">
+  <label>Nombre *<input name="nombre" required value="${esc(t.nombre)}"></label>
+  <label>Apellidos *<input name="apellidos" required value="${esc(t.apellidos)}"></label>
+  <label>Email<input name="email" type="email" value="${esc(t.email)}"></label>
+  <label>Empresa<input name="empresa" value="${esc(t.empresa ?? '')}"></label>
+  <label>Notas<textarea name="notas" rows="2">${esc(t.notas ?? '')}</textarea></label>
+  <button type="submit">Guardar cambios</button>
+</form>`,
+  );
 }
 
 interface BulkCreated {
@@ -448,10 +490,10 @@ function personName(i: InvestorSummary): string {
   return full || i.display_name || '—';
 }
 
-function investorsPage(list: InvestorSummary[]): string {
+function investorsPage(list: InvestorSummary[], reseteo: string | null = null, error: string | null = null): string {
   const rows =
     list.length === 0
-      ? `<tr><td colspan="6">Sin inversionistas todavía.</td></tr>`
+      ? `<tr><td colspan="7">Sin inversionistas todavía.</td></tr>`
       : list
           .map((i) => {
             const id = encodeURIComponent(i.userId);
@@ -462,18 +504,50 @@ function investorsPage(list: InvestorSummary[]): string {
               <td>${esc(i.created_at)}</td>
               <td>${tokenStatus(i.activo)}</td>
               <td><a href="/admin/investors/${id}/excel">Excel ↓</a></td>
+              <td class="acciones">${investorRowActions(i)}</td>
             </tr>`;
           })
           .join('');
+  const editar = list.filter((i) => i.activo !== null).map(investorEditDialog).join('\n');
   return `<h1>Inversionistas</h1>
-<p><a href="/admin">← Volver a accesos</a></p>
-<form method="post" action="/admin/investors/acceso-masivo" onsubmit="return confirm('Se creará usuario y contraseña para cada inversionista que todavía no tenga acceso (los que ya tienen no se tocan). Verás las contraseñas una sola vez. ¿Continuar?')" style="margin:0 0 1rem">
+${error ? `<div class="banner err" role="alert">${esc(error)}</div>` : ''}
+${mensajeReseteo(reseteo)}
+<form method="post" action="/admin/investors/acceso-masivo" onsubmit="return confirm('Se creará usuario y contraseña para cada inversionista que todavía no tenga acceso (los que ya tienen no se tocan). Verás las contraseñas una sola vez. ¿Continuar?')" style="margin:0 0 1.2rem">
   <button type="submit">Crear acceso para los inversionistas que faltan</button>
 </form>
 <table>
-  <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Primer uso</th><th>Token</th><th>Portafolio</th></tr></thead>
+  <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Primer uso</th><th>Token</th><th>Portafolio</th><th>Acciones</th></tr></thead>
   <tbody>${rows}</tbody>
-</table>`;
+</table>
+${editar}`;
+}
+
+/** Per-row actions on the investors table: edit identity, reset portfolio, reset manifesto. */
+function investorRowActions(i: InvestorSummary): string {
+  const id = encodeURIComponent(i.userId);
+  const editar = i.activo !== null ? `<button type="button" data-open="dlg-editar-inv-${esc(i.userId)}">Editar</button>` : '';
+  const reset = (tipo: TipoArchivo) =>
+    `<form method="post" action="/admin/investors/${id}/resetear/${tipo}" onsubmit="return confirm('${esc(RESET[tipo].confirmar)}')" style="display:inline">
+  <input type="hidden" name="volver" value="investors">
+  <button type="submit" class="danger">${RESET[tipo].boton}</button>
+</form>`;
+  return `<div class="fila-acciones">${editar}${reset('portafolio')}${reset('filosofia')}</div>`;
+}
+
+/** Per-row modal to edit an investor's identity (the same access-token fields). */
+function investorEditDialog(i: InvestorSummary): string {
+  return modal(
+    `dlg-editar-inv-${esc(i.userId)}`,
+    `Editar ${personName(i)}`,
+    `<form class="card" method="post" action="/admin/investors/${encodeURIComponent(i.userId)}/editar">
+  <label>Nombre *<input name="nombre" required value="${esc(i.nombre ?? '')}"></label>
+  <label>Apellidos *<input name="apellidos" required value="${esc(i.apellidos ?? '')}"></label>
+  <label>Email<input name="email" type="email" value="${esc(i.tokenEmail ?? '')}"></label>
+  <label>Empresa<input name="empresa" value="${esc(i.empresa ?? '')}"></label>
+  <label>Notas<textarea name="notas" rows="2">${esc(i.notas ?? '')}</textarea></label>
+  <button type="submit">Guardar cambios</button>
+</form>`,
+  );
 }
 
 /** One-time page listing the credentials created by the bulk action (passwords shown once). */
@@ -980,7 +1054,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
 
   if (pathname === '/admin/investors' && method === 'GET') {
     const investors = deps.listInvestors ? await deps.listInvestors() : [];
-    return vista('Inversionistas', investorsPage(investors));
+    return vista('Inversionistas', investorsPage(investors, searchParams.get('reseteo')));
   }
 
   if (pathname === '/admin/investors/acceso-masivo' && method === 'POST' && deps.crearAccesosFaltantes) {
@@ -1022,11 +1096,40 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     return redirect(`/admin/investors/${encodeURIComponent(userId)}`);
   }
 
+  const editInvMatch = /^\/admin\/investors\/([^/]+)\/editar$/.exec(pathname);
+  if (editInvMatch && method === 'POST' && deps.updateAccessToken && deps.getInvestor) {
+    const userId = decodeURIComponent(editInvMatch[1]);
+    const f = await request.formData();
+    const nombre = String(f.get('nombre') ?? '').trim();
+    const apellidos = String(f.get('apellidos') ?? '').trim();
+    const investors = deps.listInvestors ? await deps.listInvestors() : [];
+    if (!nombre || !apellidos) {
+      return vista('Inversionistas', investorsPage(investors, null, 'Nombre y apellidos son obligatorios.'), 400);
+    }
+    const inv = await deps.getInvestor(userId);
+    if (inv) {
+      await deps.updateAccessToken(inv.investor.oauth_sub, {
+        nombre,
+        apellidos,
+        email: String(f.get('email') ?? '').trim() || null,
+        empresa: String(f.get('empresa') ?? '').trim() || null,
+        notas: String(f.get('notas') ?? '').trim() || null,
+      });
+    }
+    return redirect('/admin/investors');
+  }
+
   const resetMatch = /^\/admin\/investors\/([^/]+)\/resetear\/([^/]+)$/.exec(pathname);
   if (resetMatch && method === 'POST') {
     const tipo = TIPOS_ARCHIVO.find((t) => t === resetMatch[2]);
     if (tipo && deps.resetear) {
       const userId = decodeURIComponent(resetMatch[1]);
+      let volver = '';
+      try {
+        volver = String((await request.formData()).get('volver') ?? '');
+      } catch {
+        // A bodyless POST (e.g. from the detail page's button) has no form data.
+      }
       let reseteo: string;
       try {
         reseteo = (await deps.resetear(userId, tipo)) ? tipo : 'nada';
@@ -1034,7 +1137,8 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
         console.error('resetear error:', e instanceof Error ? e.message : e);
         reseteo = 'error';
       }
-      return redirect(`/admin/investors/${encodeURIComponent(userId)}?reseteo=${reseteo}`);
+      const destino = volver === 'investors' ? '/admin/investors' : `/admin/investors/${encodeURIComponent(userId)}`;
+      return redirect(`${destino}?reseteo=${reseteo}`);
     }
   }
 
@@ -1164,6 +1268,28 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
       created.push({ nombre: r.nombre, apellidos: r.apellidos, url: `${deps.publicUrl}/mcp/${encodeURIComponent(raw)}` });
     }
     return vista('Carga masiva', bulkResultPage(created, skipped));
+  }
+
+  if (pathname === '/admin/tokens/edit' && method === 'POST' && deps.updateAccessToken) {
+    const f = await request.formData();
+    const subject = String(f.get('subject') ?? '').trim();
+    const nombre = String(f.get('nombre') ?? '').trim();
+    const apellidos = String(f.get('apellidos') ?? '').trim();
+    if (!subject || !nombre || !apellidos) {
+      return vista(
+        'Accesos',
+        adminPage(await deps.listAccessTokens(), { ...pageCtx(), error: 'Nombre y apellidos son obligatorios.' }),
+        400,
+      );
+    }
+    await deps.updateAccessToken(subject, {
+      nombre,
+      apellidos,
+      email: String(f.get('email') ?? '').trim() || null,
+      empresa: String(f.get('empresa') ?? '').trim() || null,
+      notas: String(f.get('notas') ?? '').trim() || null,
+    });
+    return redirect('/admin');
   }
 
   if (pathname === '/admin/tokens/deactivate' && method === 'POST') {

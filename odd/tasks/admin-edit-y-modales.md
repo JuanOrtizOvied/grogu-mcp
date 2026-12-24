@@ -12,10 +12,11 @@ Test runner: `npx vitest run --exclude '**/*.live.test.ts'`; types: `tsc -p tsco
 - S5 "cada registro debe tener una opción para poder resetear su portafolio y otra opción para resetear su manifiesto de inversión" — each investor row has reset-portfolio and reset-manifesto (filosofia) actions, reusing the existing reset route, staying on the list.
 
 ## Tasks
-- T1 (S2,S4) DB+wiring: `updateAccessToken(subject, identity)` in db/accessTokens.ts; AdminDeps.updateAccessToken + worker wiring. Route inline. — status: done — e-commit pending
-- T2 (S1,S2,S3) Accesos UI: table first; create/bulk modals; per-row edit modal + POST /admin/tokens/edit; modal handlers in navegacion.ts + CSS. — status: pending
-- T3 (S4,S5) Inversionistas UI: per-row edit modal + POST /admin/investors/:id/editar; per-row reset portfolio/manifesto returning to the list. — status: pending
+- T1 (S2,S4) DB+wiring: `updateAccessToken` + AdminDeps/worker wiring. — status: done — commit 6006af4
+- T2 (S1,S2,S3) Accesos UI: table first; create/bulk modals; per-row edit modal + POST /admin/tokens/edit; modal handlers in navegacion.ts + CSS. — status: done
+- T3 (S4,S5) Inversionistas UI: per-row edit modal + POST /admin/investors/:id/editar; per-row reset portfolio/manifesto returning to the list; notas added to InvestorSummary. — status: done
 
 ## Log
 - L1 (2026-12-25) User request: "En la sección de accesos debe existir primero la tabla y en cada registro de la tabla debe haber una opción para poder editar cada acceso ya registrado. Segundo, debe existir un botón para emitir una nueva URL de acceso que abre un modal con todo el formulario y lo mismo para carga masiva. En la sección de inversionistas, cada registro debe tener una opción para poder editar todos sus campos. En la tabla de inversionistas, cada registro debe tener una opción para poder resetear su portafolio y otra opción para resetear su manifiesto de inversión."
 - L2 Investor edit scope confirmed: "Identidad del acceso" (nombre, apellidos, email, empresa, notas); access row keyed by subject = users.oauth_sub. Access edit and investor edit share `updateAccessToken`.
+- L3 Verified in Chrome (throwaway DB): create/bulk/edit modals open and close, edit updates and refreshes, investor reset returns to the list; 0 reloads. 779 tests, both tsc clean.

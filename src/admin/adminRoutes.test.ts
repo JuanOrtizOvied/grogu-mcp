@@ -1042,6 +1042,134 @@ describe('console shell and sections', () => {
   });
 });
 
+describe('accesos: table first, modals and edit', () => {
+  const TOK = { subject: 'tok_abc', nombre: 'Ana', apellidos: 'Díaz', email: 'a@x.io', empresa: 'ACME', notas: 'vip', activo: true, token_enc: null };
+  const conTokens = (over = {}) => fakeDeps({ listAccessTokens: async () => [TOK], updateAccessToken: vi.fn(async () => ({ ...TOK })), ...over });
+  const home = async (deps: AdminDeps, cookie: string) =>
+    (await handleAdmin(new Request('https://x/admin', { headers: { Cookie: cookie } }), deps)).text();
+
+  it('renders the issued-accesses table before the create controls', async () => {
+    const { deps } = conTokens();
+    const body = await home(deps, await login(deps));
+    expect(body).toContain('<table');
+    expect(body.indexOf('<table')).toBeLessThan(body.indexOf('data-open="dlg-crear-url"'));
+  });
+
+  it('puts the create and bulk forms inside modals opened by buttons', async () => {
+    const { deps } = conTokens();
+    const body = await home(deps, await login(deps));
+    for (const id of ['dlg-crear-url', 'dlg-carga-masiva']) {
+      expect(body).toContain(`data-open="${id}"`);
+      expect(body).toContain(`<dialog id="${id}"`);
+    }
+    expect(body.indexOf('<dialog id="dlg-crear-url"')).toBeLessThan(body.indexOf('action="/admin/tokens"'));
+  });
+
+  it('offers a prefilled edit modal on each row', async () => {
+    const { deps } = conTokens();
+    const body = await home(deps, await login(deps));
+    expect(body).toContain('data-open="dlg-editar-tok_abc"');
+    expect(body).toContain('<dialog id="dlg-editar-tok_abc"');
+    expect(body).toContain('action="/admin/tokens/edit"');
+    expect(body).toContain('name="subject" value="tok_abc"');
+    expect(body).toContain('value="Ana"');
+    expect(body).toContain('value="a@x.io"');
+  });
+
+  it('updates an access identity and returns to the accesos home', async () => {
+    const update = vi.fn(async () => ({ ...TOK, nombre: 'Ana María' }));
+    const { deps } = conTokens({ updateAccessToken: update });
+    const cookie = await login(deps);
+    const res = await handleAdmin(form('https://x/admin/tokens/edit', { subject: 'tok_abc', nombre: 'Ana María', apellidos: 'Díaz', email: 'am@x.io', empresa: '', notas: '' }, cookie), deps);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('Location')).toBe('/admin');
+    expect(update).toHaveBeenCalledWith('tok_abc', { nombre: 'Ana María', apellidos: 'Díaz', email: 'am@x.io', empresa: null, notas: null });
+  });
+
+  it('rejects an edit without name or subject and does not update', async () => {
+    const update = vi.fn(async () => null);
+    const { deps } = conTokens({ updateAccessToken: update });
+    const cookie = await login(deps);
+    const sinNombre = await handleAdmin(form('https://x/admin/tokens/edit', { subject: 'tok_abc', nombre: '', apellidos: 'Díaz' }, cookie), deps);
+    expect(sinNombre.status).toBe(400);
+    const sinSubject = await handleAdmin(form('https://x/admin/tokens/edit', { subject: '', nombre: 'Ana', apellidos: 'Díaz' }, cookie), deps);
+    expect(sinSubject.status).toBe(400);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('requires a session for the edit route', async () => {
+    const res = await handleAdmin(form('https://x/admin/tokens/edit', { subject: 'tok_abc', nombre: 'A', apellidos: 'B' }), conTokens().deps);
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('inversionistas: edit and per-row resets', () => {
+  const INV = { userId: 'u1', oauth_sub: 'tok_aaa', email: 'u1@mcp', display_name: null, created_at: '2026-02-01', nombre: 'Juan', apellidos: 'Pérez', tokenEmail: 'juan@sabbi.io', empresa: 'SABBI', notas: 'nota', activo: true };
+  const base = (over = {}) => fakeDeps({ listInvestors: async () => [INV], getInvestor: async () => ({ investor: INV }) as never, updateAccessToken: vi.fn(async () => null), resetear: vi.fn(async () => true), ...over });
+  const lista = async (deps: AdminDeps, cookie: string, q = '') =>
+    (await handleAdmin(new Request('https://x/admin/investors' + q, { headers: { Cookie: cookie } }), deps)).text();
+
+  it('offers a prefilled edit modal per investor', async () => {
+    const { deps } = base();
+    const body = await lista(deps, await login(deps));
+    expect(body).toContain('data-open="dlg-editar-inv-u1"');
+    expect(body).toContain('<dialog id="dlg-editar-inv-u1"');
+    expect(body).toContain('action="/admin/investors/u1/editar"');
+    expect(body).toContain('value="Juan"');
+    expect(body).toContain('value="juan@sabbi.io"');
+    expect(body).toContain('value="SABBI"');
+  });
+
+  it('edits an investor by updating the access identity via oauth_sub', async () => {
+    const update = vi.fn(async () => null);
+    const { deps } = base({ updateAccessToken: update });
+    const cookie = await login(deps);
+    const res = await handleAdmin(form('https://x/admin/investors/u1/editar', { nombre: 'Juan Carlos', apellidos: 'Pérez', email: 'jc@sabbi.io', empresa: 'SABBI', notas: '' }, cookie), deps);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('Location')).toBe('/admin/investors');
+    expect(update).toHaveBeenCalledWith('tok_aaa', { nombre: 'Juan Carlos', apellidos: 'Pérez', email: 'jc@sabbi.io', empresa: 'SABBI', notas: null });
+  });
+
+  it('rejects an investor edit without name and does not update', async () => {
+    const update = vi.fn();
+    const { deps } = base({ updateAccessToken: update });
+    const res = await handleAdmin(form('https://x/admin/investors/u1/editar', { nombre: '', apellidos: 'Pérez' }, await login(deps)), deps);
+    expect(res.status).toBe(400);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('requires a session for the investor edit route', async () => {
+    const res = await handleAdmin(form('https://x/admin/investors/u1/editar', { nombre: 'A', apellidos: 'B' }), base().deps);
+    expect(res.status).toBe(401);
+  });
+
+  it('offers reset portfolio and reset manifesto on each row, returning to the list', async () => {
+    const { deps } = base();
+    const body = await lista(deps, await login(deps));
+    expect(body).toContain('action="/admin/investors/u1/resetear/portafolio"');
+    expect(body).toContain('action="/admin/investors/u1/resetear/filosofia"');
+    expect(body).toContain('name="volver" value="investors"');
+  });
+
+  it('resets from the table and returns to the list with a confirmation', async () => {
+    const resetear = vi.fn(async () => true);
+    const { deps } = base({ resetear });
+    const cookie = await login(deps);
+    const res = await handleAdmin(form('https://x/admin/investors/u1/resetear/portafolio', { volver: 'investors' }, cookie), deps);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('Location')).toBe('/admin/investors?reseteo=portafolio');
+    expect(resetear).toHaveBeenCalledWith('u1', 'portafolio');
+    const body = await lista(deps, cookie, '?reseteo=portafolio');
+    expect(body).toContain('El portafolio se desactivó correctamente');
+  });
+
+  it('still returns to the detail when the reset did not come from the list', async () => {
+    const { deps } = base();
+    const res = await handleAdmin(form('https://x/admin/investors/u1/resetear/filosofia', {}, await login(deps)), deps);
+    expect(res.headers.get('Location')).toBe('/admin/investors/u1?reseteo=filosofia');
+  });
+});
+
 describe('bulk investor access', () => {
   it('POST /admin/investors/acceso-masivo runs the bulk action and shows credentials once', async () => {
     const crearAccesosFaltantes = vi.fn(async () => ({

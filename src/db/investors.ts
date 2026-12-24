@@ -17,11 +17,12 @@ export interface InvestorSummary {
   apellidos: string | null;
   tokenEmail: string | null;
   empresa: string | null;
+  notas: string | null;
   activo: boolean | null; // null = no registered token; true/false = token state
 }
 
 const COLS = `u.id, u.oauth_sub, u.email, u.display_name, u.created_at,
-       a.nombre, a.apellidos, a.email AS token_email, a.empresa, a.activo
+       a.nombre, a.apellidos, a.email AS token_email, a.empresa, a.notas, a.activo
 FROM users u
 LEFT JOIN access_tokens a ON a.subject = u.oauth_sub`;
 
@@ -36,6 +37,7 @@ function toSummary(r: Record<string, unknown>): InvestorSummary {
     apellidos: r.apellidos == null ? null : String(r.apellidos),
     tokenEmail: r.token_email == null ? null : String(r.token_email),
     empresa: r.empresa == null ? null : String(r.empresa),
+    notas: r.notas == null ? null : String(r.notas),
     activo: r.activo == null ? null : r.activo === true,
   };
 }
