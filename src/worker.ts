@@ -66,6 +66,7 @@ import {
   registerAccessToken,
   listAccessTokens,
   deactivateAccessToken,
+  updateAccessToken,
   getAccessToken,
 } from './db/accessTokens.js';
 import { listInvestors, getInvestor } from './db/investors.js';
@@ -504,6 +505,7 @@ export default {
           decryptToken: encKey ? (enc) => decryptToken(enc, encKey) : undefined,
           listAccessTokens: () => listAccessTokens(grogu.executor),
           deactivateAccessToken: (s) => deactivateAccessToken(grogu.executor, s),
+          updateAccessToken: (s, id) => updateAccessToken(grogu.executor, s, id),
           listInvestors: () => listInvestors(grogu.executor),
           getInvestor: (userId) => loadInvestorDetail(investorReads, userId),
           getInteractions: (userId, opts) => loadInteractionsPage(investorReads, userId, opts),

@@ -96,6 +96,32 @@ export async function listAccessTokens(exec: QueryExecutor): Promise<AccessToken
   return rows.map(toRow);
 }
 
+/**
+ * Update the identity fields of a registered token (never the token itself, the
+ * subject, or its active state). Returns the updated row, or null when the subject
+ * is unknown.
+ */
+export async function updateAccessToken(
+  exec: QueryExecutor,
+  subject: string,
+  identity: AccessTokenIdentity,
+): Promise<AccessTokenRow | null> {
+  const { rows } = await exec(
+    `UPDATE access_tokens SET nombre = $2, apellidos = $3, email = $4, empresa = $5, notas = $6
+     WHERE subject = $1
+     RETURNING ${SELECT_COLS}`,
+    [
+      subject,
+      identity.nombre,
+      identity.apellidos,
+      identity.email ?? null,
+      identity.empresa ?? null,
+      identity.notas ?? null,
+    ],
+  );
+  return rows[0] ? toRow(rows[0]) : null;
+}
+
 /** Deactivate a token so /mcp rejects it (identity is kept for the audit trail). */
 export async function deactivateAccessToken(
   exec: QueryExecutor,

@@ -54,6 +54,8 @@ export interface AdminDeps {
   registerAccessToken: (rawToken: string, identity: AccessTokenIdentity) => Promise<string>;
   listAccessTokens: () => Promise<AccessTokenRow[]>;
   deactivateAccessToken: (subject: string) => Promise<void>;
+  /** Update an issued access's identity by subject. Absent → the edit route is 404. */
+  updateAccessToken?: (subject: string, identity: AccessTokenIdentity) => Promise<AccessTokenRow | null>;
   /** Investor console (read-only). Absent → the console links/pages are hidden/404. */
   listInvestors?: () => Promise<InvestorSummary[]>;
   getInvestor?: (userId: string) => Promise<InvestorDetail | null>;

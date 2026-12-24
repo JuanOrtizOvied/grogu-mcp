@@ -5,6 +5,7 @@ import {
   getAccessToken,
   listAccessTokens,
   deactivateAccessToken,
+  updateAccessToken,
 } from './accessTokens.js';
 
 /** In-memory fake of the grogu executor for the four access_tokens statements. */
@@ -33,6 +34,13 @@ function fakeDb() {
     }
     if (s.startsWith('SELECT')) {
       return { rows: [...store.values()] };
+    }
+    if (s.startsWith('UPDATE access_tokens SET nombre')) {
+      const [subject, nombre, apellidos, email, empresa, notas] = params as unknown[];
+      const r = store.get(String(subject));
+      if (!r) return { rows: [] };
+      Object.assign(r, { nombre, apellidos, email, empresa, notas });
+      return { rows: [r] };
     }
     if (s.startsWith('UPDATE access_tokens SET activo')) {
       const r = store.get(String((params as unknown[])[0]));
@@ -121,5 +129,21 @@ describe('accessTokens registry', () => {
     await deactivateAccessToken(exec, subject);
     const row = await getAccessToken(exec, subject);
     expect(row?.activo).toBe(false);
+  });
+});
+
+describe('updateAccessToken', () => {
+  it('updates the identity fields and returns the updated row', async () => {
+    const { exec } = fakeDb();
+    const subject = await registerAccessToken(exec, 'another-long-enough-token-abc999', { nombre: 'Ana', apellidos: 'Díaz', email: 'a@x.io', empresa: 'ACME', notas: 'vip' });
+    const updated = await updateAccessToken(exec, subject, { nombre: 'Ana María', apellidos: 'Díaz', email: 'am@x.io', empresa: null, notas: null });
+    expect(updated).toMatchObject({ subject, nombre: 'Ana María', email: 'am@x.io', empresa: null, notas: null });
+    const row = await getAccessToken(exec, subject);
+    expect(row).toMatchObject({ nombre: 'Ana María', email: 'am@x.io', empresa: null, notas: null, activo: true });
+  });
+
+  it('returns null for an unknown subject', async () => {
+    const { exec } = fakeDb();
+    expect(await updateAccessToken(exec, 'tok_missing', { nombre: 'X', apellidos: 'Y' })).toBeNull();
   });
 });
