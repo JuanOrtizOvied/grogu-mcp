@@ -167,6 +167,21 @@ function page(title: string, body: string, status = 200, headers: Record<string,
   .topbar .mark::before{content:""; width:.7rem; height:.7rem; border-radius:3px;
     background:var(--action-primary); box-shadow:0 0 0 3px color-mix(in srgb, var(--action-primary) 22%, transparent);}
   .topbar .mark b{color:var(--text-brand); font-weight:700;}
+  .topbar a.mark{text-decoration:none;}
+  .topbar a.mark:hover{opacity:.82;}
+  /* Console shell: a side menu next to the content. It lives inside <main>, so the
+     single-page navigation swaps it too and the active section stays in step. */
+  .shell{display:flex; gap:clamp(1rem,3vw,1.8rem); align-items:flex-start;}
+  .side{flex:0 0 190px; position:sticky; top:72px; display:flex; flex-direction:column; gap:.2rem;
+    background:var(--surface-card); border:1px solid var(--border-subtle); border-radius:var(--radius-md);
+    padding:.55rem; box-shadow:var(--shadow-sm);}
+  .side a{display:block; padding:.6rem .8rem; border-radius:var(--radius-sm); color:var(--text-body);
+    text-decoration:none; font-weight:600; font-size:.95rem;}
+  .side a:hover{background:var(--surface-hover);}
+  .side a[aria-current]{background:var(--surface-sunken); color:var(--text-brand);}
+  .side .salir{margin-top:.35rem; padding-top:.5rem; border-top:1px solid var(--border-subtle);}
+  .side .salir button{width:100%;}
+  .content{flex:1 1 auto; min-width:0;}
   main:focus{outline:none;}
   .wrap{max-width:1040px; margin:0 auto; padding:clamp(1.4rem,4vw,2.4rem) clamp(1rem,4vw,2rem) 4rem;}
   h1{font-size:1.7rem; line-height:1.2; color:var(--text-strong); margin:.1rem 0 1.1rem; font-weight:700; letter-spacing:-.01em;}
@@ -248,14 +263,41 @@ function page(title: string, body: string, status = 200, headers: Record<string,
     button.danger{min-height:40px;}
     .auth{min-height:auto; margin-top:1rem;}
     .auth-card{padding:1.5rem 1.3rem;}
+    .shell{flex-direction:column;}
+    .side{position:static; flex-basis:auto; width:100%; flex-direction:row; overflow-x:auto;
+      align-items:center; gap:.3rem;}
+    .side a{white-space:nowrap;}
+    .side .salir{margin:0 0 0 auto; padding:0; border:0;}
+    .side .salir button{width:auto; min-height:40px;}
   }
 </style></head><body>
-<header class="topbar"><div class="topbar-inner"><span class="mark">SABBI <b>Admin</b></span></div></header>
+<header class="topbar"><div class="topbar-inner"><a class="mark" href="/admin">SABBI <b>Admin</b></a></div></header>
 <main class="wrap" tabindex="-1">${body}</main><script>${NAVEGACION_SCRIPT}</script></body></html>`;
   return new Response(doc, {
     status,
     headers: { 'Content-Type': 'text/html; charset=utf-8', ...headers },
   });
+}
+
+type Seccion = 'accesos' | 'inversionistas' | 'admins';
+const SECCIONES: Array<{ id: Seccion; href: string; label: string }> = [
+  { id: 'accesos', href: '/admin', label: 'Accesos' },
+  { id: 'inversionistas', href: '/admin/investors', label: 'Inversionistas' },
+  { id: 'admins', href: '/admin/admins', label: 'Administradores' },
+];
+
+/** Wraps a console page with the side menu. The active section is highlighted. */
+function shell(activo: Seccion, cuerpo: string): string {
+  const items = SECCIONES.map(
+    (s) => `<a href="${s.href}"${s.id === activo ? ' aria-current="page"' : ''}>${esc(s.label)}</a>`,
+  ).join('\n    ');
+  return `<div class="shell">
+  <nav class="side" aria-label="Secciones">
+    ${items}
+    <form class="salir" method="post" action="/admin/logout"><button type="submit" class="secondary">Salir</button></form>
+  </nav>
+  <div class="content">${cuerpo}</div>
+</div>`;
 }
 
 function loginPage(error?: string, usuario = ''): string {
@@ -333,9 +375,7 @@ function adminPage(tokens: AccessTokenRow[], ctx: AdminPageCtx): string {
           })
           .join('');
 
-  return `<h1>Administración de accesos</h1>
-<form method="post" action="/admin/logout" style="float:right;margin:0"><button type="submit" class="secondary">Salir</button></form>
-<p><a href="/admin/investors">Ver inversionistas →</a></p>
+  return `<h1>Accesos</h1>
 ${created}${err}
 <h2>Emitir nueva URL de acceso</h2>
 <form class="card" method="post" action="/admin/tokens">
@@ -777,9 +817,11 @@ function accesoCredencialPage(investor: InvestorSummary, username: string, passw
 }
 
 /** Admin accounts: list plus a form to create another one. */
-function adminsSection(
+function adminsPage(
   admins: Array<{ id: string; username: string; email: string | null; activo: boolean; createdAt: string }>,
+  disponible: boolean,
 ): string {
+  if (!disponible) return `<h1>Administradores</h1><p>La gestión de administradores no está disponible.</p>`;
   const filas = admins
     .map(
       (a) => `<tr>
@@ -797,10 +839,10 @@ function adminsSection(
 </tr>`,
     )
     .join('');
-  return `${section(
-    'Administradores',
-    `<p>Solo las cuentas de administrador entran a esta plataforma.</p>
+  return `<h1>Administradores</h1>
+<p>Solo las cuentas de administrador entran a esta plataforma.</p>
 <table><thead><tr><th>Usuario</th><th>Email</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>
+<h2>Crear administrador</h2>
 <form class="card" method="post" action="/admin/admins/crear">
   <label for="adm-usuario">Usuario</label>
   <input id="adm-usuario" name="usuario" type="text" autocomplete="off">
@@ -809,8 +851,7 @@ function adminsSection(
   <label for="adm-password">Contraseña</label>
   <input id="adm-password" name="password" type="password" autocomplete="new-password">
   <button type="submit">Crear administrador</button>
-</form>`,
-  )}`;
+</form>`;
 }
 
 function investorDetailPage(d: InvestorDetail, reseteo: string | null, acceso: string | null): string {
@@ -902,10 +943,22 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
 
   const pageCtx = (): AdminPageCtx => ({ publicUrl: deps.publicUrl, decryptToken: deps.decryptToken });
 
+  const activo: Seccion = pathname.startsWith('/admin/investors')
+    ? 'inversionistas'
+    : pathname.startsWith('/admin/admins')
+      ? 'admins'
+      : 'accesos';
+  // Every page below the session guard wears the console shell.
+  const vista = (title: string, body: string, status = 200, headers: Record<string, string> = {}): Response =>
+    page(title, shell(activo, body), status, headers);
+
   if (pathname === '/admin' && method === 'GET') {
+    return vista('Accesos', adminPage(await deps.listAccessTokens(), pageCtx()));
+  }
+
+  if (pathname === '/admin/admins' && method === 'GET') {
     const admins = deps.listarAdmins ? await deps.listarAdmins() : [];
-    const extra = deps.listarAdmins ? adminsSection(admins) : '';
-    return page('Administración', adminPage(await deps.listAccessTokens(), pageCtx()) + extra);
+    return vista('Administradores', adminsPage(admins, !!deps.listarAdmins));
   }
 
   if (pathname === '/admin/admins/crear' && method === 'POST' && deps.crearAdmin) {
@@ -914,23 +967,23 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const email = String(f.get('email') ?? '').trim() || null;
     const password = String(f.get('password') ?? '');
     if (usuario && password) await deps.crearAdmin({ username: usuario, email, password });
-    return redirect('/admin');
+    return redirect('/admin/admins');
   }
 
   if (pathname === '/admin/admins/desactivar' && method === 'POST' && deps.desactivarAdmin) {
     const id = String((await request.formData()).get('id') ?? '').trim();
     if (id) await deps.desactivarAdmin(id);
-    return redirect('/admin');
+    return redirect('/admin/admins');
   }
 
   if (pathname === '/admin/investors' && method === 'GET') {
     const investors = deps.listInvestors ? await deps.listInvestors() : [];
-    return page('Inversionistas', investorsPage(investors));
+    return vista('Inversionistas', investorsPage(investors));
   }
 
   if (pathname === '/admin/investors/acceso-masivo' && method === 'POST' && deps.crearAccesosFaltantes) {
     const resultado = await deps.crearAccesosFaltantes();
-    return page('Accesos creados', accesosMasivoPage(resultado));
+    return vista('Accesos creados', accesosMasivoPage(resultado));
   }
 
   const excelMatch = /^\/admin\/investors\/([^/]+)\/excel$/.exec(pathname);
@@ -940,7 +993,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
       ? await deps.descargarExcelInversionista(userId)
       : null;
     if (!file) {
-      return page(
+      return vista(
         'Inversionista',
         '<h1>Portafolio</h1><p>Sin portafolio para exportar.</p><p><a href="/admin/investors">← Volver</a></p>',
         404,
@@ -994,12 +1047,12 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
         const usuario = String(f.get('usuario') ?? '').trim() || (investor.investor.tokenEmail ?? investor.investor.email ?? '');
         const password = String(f.get('password') ?? '').trim();
         const cred = await deps.crearAcceso(userId, { username: usuario, password: password || undefined });
-        return page('Acceso creado', accesoCredencialPage(investor.investor, cred.username, cred.password, false));
+        return vista('Acceso creado', accesoCredencialPage(investor.investor, cred.username, cred.password, false));
       }
       if (accion === 'reset' && deps.resetearAcceso) {
         const cred = await deps.resetearAcceso(userId);
         if (!cred) return redirect(`/admin/investors/${encodeURIComponent(userId)}?acceso=sin-cuenta`);
-        return page('Contraseña restablecida', accesoCredencialPage(investor.investor, cred.username, cred.password, true));
+        return vista('Contraseña restablecida', accesoCredencialPage(investor.investor, cred.username, cred.password, true));
       }
       if (accion === 'desactivar' && deps.desactivarAcceso) {
         await deps.desactivarAcceso(userId);
@@ -1014,13 +1067,13 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
       ? await deps.getArchivo(decodeURIComponent(archivoMatch[1]), decodeURIComponent(archivoMatch[2]))
       : null;
     if (!archivo) {
-      return page(
+      return vista(
         'Información inactiva',
         '<h1>Información inactiva</h1><p>No encontrada.</p><p><a href="/admin/investors">← Volver</a></p>',
         404,
       );
     }
-    return page('Información inactiva', archivoPage(archivo));
+    return vista('Información inactiva', archivoPage(archivo));
   }
 
   const interMatch = /^\/admin\/investors\/([^/]+)\/interacciones$/.exec(pathname);
@@ -1031,26 +1084,26 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
       ? await deps.getInteractions(decodeURIComponent(interMatch[1]), { tema, pagina })
       : null;
     if (!datos) {
-      return page(
+      return vista(
         'Interacciones',
         '<h1>Interacciones</h1><p>No encontrado.</p><p><a href="/admin/investors">← Volver</a></p>',
         404,
       );
     }
-    return page('Interacciones', interactionsPage(datos));
+    return vista('Interacciones', interactionsPage(datos));
   }
 
   if (pathname.startsWith('/admin/investors/') && method === 'GET') {
     const userId = decodeURIComponent(pathname.slice('/admin/investors/'.length));
     const detail = deps.getInvestor ? await deps.getInvestor(userId) : null;
     if (!detail) {
-      return page(
+      return vista(
         'Inversionista',
         '<h1>Inversionista</h1><p>No encontrado.</p><p><a href="/admin/investors">← Volver</a></p>',
         404,
       );
     }
-    return page('Inversionista', investorDetailPage(detail, searchParams.get('reseteo'), searchParams.get('acceso')));
+    return vista('Inversionista', investorDetailPage(detail, searchParams.get('reseteo'), searchParams.get('acceso')));
   }
 
   if (pathname === '/admin/tokens' && method === 'POST') {
@@ -1061,7 +1114,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const empresa = String(f.get('empresa') ?? '').trim() || null;
     const notas = String(f.get('notas') ?? '').trim() || null;
     if (!nombre || !apellidos) {
-      return page(
+      return vista(
         'Administración de accesos',
         adminPage(await deps.listAccessTokens(), {
           ...pageCtx(),
@@ -1073,7 +1126,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const rawToken = (deps.generateToken ?? defaultGenerateToken)();
     await deps.registerAccessToken(rawToken, { nombre, apellidos, email: email || null, empresa, notas });
     const createdUrl = `${deps.publicUrl}/mcp/${encodeURIComponent(rawToken)}`;
-    return page(
+    return vista(
       'Administración de accesos',
       adminPage(await deps.listAccessTokens(), {
         ...pageCtx(),
@@ -1087,7 +1140,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const roster = String((await request.formData()).get('roster') ?? '');
     const { rows, skipped } = parseRoster(roster);
     if (rows.length === 0) {
-      return page(
+      return vista(
         'Administración de accesos',
         adminPage(await deps.listAccessTokens(), {
           ...pageCtx(),
@@ -1108,7 +1161,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
       });
       created.push({ nombre: r.nombre, apellidos: r.apellidos, url: `${deps.publicUrl}/mcp/${encodeURIComponent(raw)}` });
     }
-    return page('Carga masiva', bulkResultPage(created, skipped));
+    return vista('Carga masiva', bulkResultPage(created, skipped));
   }
 
   if (pathname === '/admin/tokens/deactivate' && method === 'POST') {

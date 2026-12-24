@@ -962,10 +962,11 @@ describe('admin management', () => {
     const listarAdmins = vi.fn(async () => [{ id: 'a1', username: 'root', email: null, activo: true, createdAt: '' }]);
     const { deps } = fakeDeps({ listarAdmins, crearAdmin });
     const cookie = await login(deps);
-    const home = await handleAdmin(new Request('https://x/admin', { headers: { Cookie: cookie } }), deps);
+    const home = await handleAdmin(new Request('https://x/admin/admins', { headers: { Cookie: cookie } }), deps);
     expect(await home.text()).toContain('root');
     const res = await handleAdmin(form('https://x/admin/admins/crear', { usuario: 'nuevo', email: 'n@x', password: 'pw' }, cookie), deps);
     expect(res.status).toBe(303);
+    expect(res.headers.get('Location')).toBe('/admin/admins');
     expect(crearAdmin).toHaveBeenCalledWith({ username: 'nuevo', email: 'n@x', password: 'pw' });
   });
 
@@ -976,6 +977,68 @@ describe('admin management', () => {
     const res = await handleAdmin(form('https://x/admin/admins/desactivar', { id: 'a9' }, cookie), deps);
     expect(res.status).toBe(303);
     expect(desactivarAdmin).toHaveBeenCalledWith('a9');
+  });
+});
+
+describe('console shell and sections', () => {
+  const ADMIN = { id: 'a1', username: 'root', email: null, activo: true, createdAt: '' };
+  const consola = (over = {}) => fakeDeps({ listInvestors: async () => [], listarAdmins: async () => [ADMIN], ...over });
+
+  it('links the logo to the home and marks the active section on each page', async () => {
+    const { deps } = consola();
+    const cookie = await login(deps);
+    const casos: Array<[string, string]> = [
+      ['/admin', '/admin'],
+      ['/admin/investors', '/admin/investors'],
+      ['/admin/admins', '/admin/admins'],
+    ];
+    for (const [path, activo] of casos) {
+      const body = await (await handleAdmin(new Request('https://x' + path, { headers: { Cookie: cookie } }), deps)).text();
+      expect(body).toContain('<a class="mark" href="/admin">');
+      expect(body).toContain('<nav class="side"');
+      for (const href of ['/admin', '/admin/investors', '/admin/admins']) expect(body).toContain(`href="${href}"`);
+      expect(body).toMatch(new RegExp(`href="${activo.replace(/\//g, '\\/')}"[^>]*aria-current="page"`));
+      expect(body).toContain('action="/admin/logout"');
+    }
+  });
+
+  it('shows no sidebar on the login page', async () => {
+    const body = await (await handleAdmin(new Request('https://x/admin'), fakeDeps().deps)).text();
+    expect(body).not.toContain('nav class="side"');
+    expect(body).toContain('/admin/login');
+  });
+
+  it('keeps access creation on the home and moves administrators out of it', async () => {
+    const { deps } = consola();
+    const cookie = await login(deps);
+    const home = await (await handleAdmin(new Request('https://x/admin', { headers: { Cookie: cookie } }), deps)).text();
+    expect(home).toContain('/admin/tokens');
+    expect(home).toContain('/admin/tokens/bulk');
+    expect(home).toContain('Accesos emitidos');
+    expect(home).not.toContain('Crear administrador');
+  });
+
+  it('serves the administrators section with its list and create form', async () => {
+    const { deps } = consola();
+    const cookie = await login(deps);
+    const res = await handleAdmin(new Request('https://x/admin/admins', { headers: { Cookie: cookie } }), deps);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('root');
+    expect(body).toContain('action="/admin/admins/crear"');
+    expect(body).toContain('Crear administrador');
+  });
+
+  it('requires a session for the administrators section', async () => {
+    const res = await handleAdmin(new Request('https://x/admin/admins'), consola().deps);
+    expect(res.status).toBe(401);
+  });
+
+  it('returns to the administrators section after deactivating one', async () => {
+    const { deps } = consola({ desactivarAdmin: vi.fn(async () => {}) });
+    const cookie = await login(deps);
+    const res = await handleAdmin(form('https://x/admin/admins/desactivar', { id: 'a9' }, cookie), deps);
+    expect(res.headers.get('Location')).toBe('/admin/admins');
   });
 });
 
