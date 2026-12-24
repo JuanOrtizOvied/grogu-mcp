@@ -53,22 +53,28 @@ export async function hashPassword(password: string): Promise<string> {
 
 /**
  * Check a password against a stored hash. Constant-time on the hash bytes. Never
- * throws: a malformed or unknown-format stored value simply fails to verify.
+ * throws: a malformed or unknown-format stored value simply fails to verify. That case
+ * is logged (never the value), because no password will ever match such a hash.
  */
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   try {
     if (typeof password !== 'string' || password.length === 0) return false;
     const parts = typeof stored === 'string' ? stored.split('$') : [];
-    if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+    const ilegible = () => {
+      console.error('stored password hash is unreadable: expected pbkdf2$<iterations>$<salt>$<hash>');
+      return false;
+    };
+    if (parts.length !== 4 || parts[0] !== 'pbkdf2') return ilegible();
     const iterations = Number(parts[1]);
     const salt = Buffer.from(parts[2], 'base64');
     const expected = Buffer.from(parts[3], 'base64');
     if (!Number.isInteger(iterations) || iterations < 1 || salt.length === 0 || expected.length === 0) {
-      return false;
+      return ilegible();
     }
     const actual = await derive(password, new Uint8Array(salt), iterations);
     return actual.length === expected.length && timingSafeEqual(actual, expected);
-  } catch {
+  } catch (e) {
+    console.error('password check failed:', e instanceof Error ? e.message : e);
     return false;
   }
 }

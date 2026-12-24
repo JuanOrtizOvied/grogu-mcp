@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { hashPassword, verifyPassword } from './password.js';
 
 describe('password hashing (PBKDF2 / WebCrypto)', () => {
@@ -22,6 +22,26 @@ describe('password hashing (PBKDF2 / WebCrypto)', () => {
   it('never throws on a malformed stored hash, just returns false', async () => {
     for (const bad of ['', 'x', 'pbkdf2$abc', 'pbkdf2$1000$$', 'md5$1$a$b']) {
       expect(await verifyPassword('x', bad)).toBe(false);
+    }
+  });
+
+  it('logs an unusable stored hash, which no password can ever match, without printing it', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const derivar = vi.spyOn(globalThis.crypto.subtle, 'deriveBits');
+    try {
+      const h = await hashPassword('p');
+      await verifyPassword('otra', h);
+      expect(error).not.toHaveBeenCalled();
+
+      await verifyPassword('p', '00000$c2FsdA==$aGFzaA==');
+      expect(error).toHaveBeenLastCalledWith('stored password hash is unreadable: expected pbkdf2$<iterations>$<salt>$<hash>');
+
+      derivar.mockRejectedValueOnce(new Error('iteration counts above 100000 are not supported'));
+      expect(await verifyPassword('p', h)).toBe(false);
+      expect(error).toHaveBeenLastCalledWith('password check failed:', 'iteration counts above 100000 are not supported');
+    } finally {
+      error.mockRestore();
+      derivar.mockRestore();
     }
   });
 

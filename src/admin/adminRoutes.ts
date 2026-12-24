@@ -208,6 +208,7 @@ function page(title: string, body: string, status = 200, headers: Record<string,
   /* Banners */
   .banner{padding:.9rem 1.05rem; border-radius:var(--radius-md); margin:1.1rem 0; border:1px solid transparent;
     display:flex; flex-direction:column; gap:.5rem; box-shadow:var(--shadow-sm);}
+  .banner[hidden]{display:none;}
   .banner.ok{background:var(--status-success-bg); border-color:color-mix(in srgb,var(--status-success) 45%,transparent); color:var(--text-strong);}
   .banner.err{background:var(--status-danger-bg); border-color:color-mix(in srgb,var(--status-danger) 50%,transparent); color:var(--text-strong);}
   .off{opacity:.5;}
@@ -249,13 +250,47 @@ function page(title: string, body: string, status = 200, headers: Record<string,
   });
 }
 
+// Sends the login in the background, so a rejection shows in place and keeps the typed
+// username. Without JavaScript the form still posts and the server renders the page.
+const LOGIN_SCRIPT = `<script>
+(function () {
+  var form = document.getElementById('login-form');
+  var aviso = document.getElementById('login-error');
+  var clave = document.getElementById('password');
+  var boton = form.querySelector('button');
+  var FALLA = 'No se pudo iniciar sesión. Inténtalo de nuevo.';
+  function rechazar(mensaje) {
+    aviso.textContent = mensaje;
+    aviso.hidden = false;
+    boton.disabled = false;
+    clave.value = '';
+    clave.focus();
+  }
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (boton.disabled) return;
+    var datos = new URLSearchParams(new FormData(form));
+    aviso.hidden = true;
+    boton.disabled = true;
+    fetch('/admin/login', { method: 'POST', headers: { Accept: 'application/json' }, body: datos })
+      .then(function (res) {
+        return res.json().then(function (cuerpo) {
+          if (res.ok && cuerpo.ok) location.assign('/admin');
+          else rechazar(cuerpo.error || FALLA);
+        });
+      })
+      .catch(function () { rechazar(FALLA); });
+  });
+})();
+</script>`;
+
 function loginPage(error?: string): string {
   return `<div class="auth">
   <div class="auth-card">
     <h1>Iniciar sesión</h1>
     <p class="auth-sub">Panel de administración de SABBI.</p>
-    ${error ? `<div class="banner err">${esc(error)}</div>` : ''}
-    <form method="post" action="/admin/login">
+    <div id="login-error" class="banner err" role="alert"${error ? '' : ' hidden'}>${esc(error ?? '')}</div>
+    <form id="login-form" method="post" action="/admin/login">
       <label for="usuario">Usuario o email</label>
       <input id="usuario" name="usuario" type="text" autocomplete="username" autofocus>
       <label for="password">Contraseña</label>
@@ -263,7 +298,7 @@ function loginPage(error?: string): string {
       <button class="block" type="submit">Ingresar</button>
     </form>
   </div>
-</div>`;
+</div>${LOGIN_SCRIPT}`;
 }
 
 interface AdminPageCtx {
@@ -867,19 +902,26 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const f = await request.formData();
     const usuario = String(f.get('usuario') ?? '').trim();
     const password = String(f.get('password') ?? '');
-    const rechazo = () => page('Administración de accesos', loginPage('Usuario o contraseña incorrectos.'), 401);
+    // The page's script asks for JSON; a plain form post gets the page or a redirect.
+    const json = (request.headers.get('Accept') ?? '').includes('application/json');
+    const negar = (mensaje: string, status: number, headers: Record<string, string> = {}) =>
+      json
+        ? Response.json({ error: mensaje }, { status, headers })
+        : page('Administración de accesos', loginPage(mensaje), status, headers);
+    const rechazo = () => negar('Usuario o contraseña incorrectos.', 401);
     if (!usuario || !password) return rechazo();
     const clave = claveLimite(request.headers.get('CF-Connecting-IP') ?? '', usuario);
     const espera = (await sinFallar('admin login throttle', async () => deps.loginGate?.(clave))) ?? 0;
     if (espera > 0) {
       const min = Math.ceil(espera / 60);
       const aviso = `Demasiados intentos. Inténtalo de nuevo en ${min} ${min === 1 ? 'minuto' : 'minutos'}.`;
-      return page('Administración de accesos', loginPage(aviso), 429, { 'Retry-After': String(espera) });
+      return negar(aviso, 429, { 'Retry-After': String(espera) });
     }
     const token = await deps.login(usuario, password);
     if (!token) return rechazo();
     await sinFallar('clear admin login attempts', async () => deps.loginOk?.(clave));
-    return redirect('/admin', { 'Set-Cookie': `${COOKIE}=${token}; ${COOKIE_ATTRS}; Max-Age=28800` });
+    const cookie = { 'Set-Cookie': `${COOKIE}=${token}; ${COOKIE_ATTRS}; Max-Age=28800` };
+    return json ? Response.json({ ok: true }, { headers: cookie }) : redirect('/admin', cookie);
   }
 
   if (pathname === '/admin/logout' && method === 'POST') {

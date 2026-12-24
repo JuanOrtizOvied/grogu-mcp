@@ -53,6 +53,97 @@ describe('handleAdmin', () => {
     expect(res.status).toBe(503);
   });
 
+  describe('login without reloading the page', () => {
+    const intento = (deps: AdminDeps, password: string) => {
+      const req = form('https://x/admin/login', { usuario: 'root', password });
+      req.headers.set('Accept', 'application/json');
+      return handleAdmin(req, deps);
+    };
+
+    it('answers a valid login with JSON and the session cookie, not a redirect', async () => {
+      const { deps } = fakeDeps();
+      const res = await intento(deps, 'pw');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+      expect(res.headers.get('Set-Cookie')).toMatch(/^grogu_admin=session-token-abc; HttpOnly; Secure; SameSite=Strict/);
+    });
+
+    it('answers a rejected login with the message only', async () => {
+      const { deps } = fakeDeps();
+      const res = await intento(deps, 'nope');
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'Usuario o contraseña incorrectos.' });
+      expect(res.headers.get('Set-Cookie')).toBeNull();
+    });
+
+    it('answers a blocked login with the wait', async () => {
+      const { deps } = fakeDeps({ loginGate: async () => 125 });
+      const res = await intento(deps, 'pw');
+      expect(res.status).toBe(429);
+      expect(res.headers.get('Retry-After')).toBe('125');
+      expect(await res.json()).toEqual({ error: 'Demasiados intentos. Inténtalo de nuevo en 3 minutos.' });
+    });
+
+    // Runs the page's own script against a minimal stand-in for the browser.
+    async function enviar(respuesta: () => Promise<Response>) {
+      const { deps } = fakeDeps();
+      const html = await (await handleAdmin(new Request('https://x/admin'), deps)).text();
+      const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+      let submit: (e: unknown) => void = () => {};
+      const boton = { disabled: false };
+      const clave = { value: 'pw', focus: vi.fn() };
+      const aviso = { textContent: '', hidden: true };
+      const formulario = {
+        action: '/admin/login',
+        addEventListener: (_: string, fn: (e: unknown) => void) => (submit = fn),
+        querySelector: () => boton,
+      };
+      const porId: Record<string, unknown> = { 'login-form': formulario, 'login-error': aviso, password: clave };
+      const location = { assign: vi.fn() };
+      const fetchFalso = vi.fn(respuesta);
+      new Function('document', 'fetch', 'location', 'FormData', 'URLSearchParams', script)(
+        { getElementById: (id: string) => porId[id] },
+        fetchFalso,
+        location,
+        class {},
+        class {},
+      );
+      const preventDefault = vi.fn();
+      submit({ preventDefault });
+      const enCurso = boton.disabled;
+      await new Promise((r) => setTimeout(r, 0));
+      return { preventDefault, enCurso, boton, clave, aviso, location, fetchFalso };
+    }
+
+    it('shows the error in place, without navigating', async () => {
+      const r = await enviar(async () => Response.json({ error: 'Usuario o contraseña incorrectos.' }, { status: 401 }));
+      expect(r.preventDefault).toHaveBeenCalled();
+      expect(r.enCurso).toBe(true);
+      expect(r.aviso).toEqual({ textContent: 'Usuario o contraseña incorrectos.', hidden: false });
+      expect(r.location.assign).not.toHaveBeenCalled();
+      expect(r.boton.disabled).toBe(false);
+      expect(r.clave.value).toBe('');
+    });
+
+    it('enters the console only after a valid login', async () => {
+      const r = await enviar(async () => Response.json({ ok: true }));
+      expect(r.location.assign).toHaveBeenCalledWith('/admin');
+      expect(r.aviso.hidden).toBe(true);
+    });
+
+    it('explains a server or network failure instead of staying silent', async () => {
+      for (const falla of [
+        async () => new Response('<html>', { status: 500 }),
+        async (): Promise<Response> => Promise.reject(new Error('offline')),
+      ]) {
+        const r = await enviar(falla);
+        expect(r.aviso).toEqual({ textContent: 'No se pudo iniciar sesión. Inténtalo de nuevo.', hidden: false });
+        expect(r.boton.disabled).toBe(false);
+        expect(r.location.assign).not.toHaveBeenCalled();
+      }
+    });
+  });
+
   describe('login attempt limit', () => {
     const intento = (deps: AdminDeps, password = 'pw', usuario = 'root') => {
       const req = form('https://x/admin/login', { usuario, password });

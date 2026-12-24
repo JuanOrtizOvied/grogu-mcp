@@ -27,14 +27,26 @@ export interface AccesoDeps {
   generarPassword: () => string;
 }
 
-/** Validate admin credentials against `cuentas`; returns a raw session token, or null. */
+/**
+ * Validate admin credentials against `cuentas`; returns a raw session token, or null.
+ * The caller shows one generic message for every rejection; the reason goes only to the
+ * log, without the username or password.
+ */
 export async function adminLogin(deps: AccesoDeps, identificador: string, password: string): Promise<string | null> {
   if (!identificador?.trim() || !password) return null;
   const cuenta = await deps.getCuentaPorLogin(identificador);
-  if (cuenta && cuenta.rol === 'admin' && (await deps.verifyPassword(password, cuenta.passwordHash))) {
-    return deps.issueSession(cuenta.id);
+  const motivo = !cuenta
+    ? 'no active account'
+    : cuenta.rol !== 'admin'
+      ? 'the account is not an admin'
+      : !(await deps.verifyPassword(password, cuenta.passwordHash))
+        ? 'the password does not verify'
+        : null;
+  if (!cuenta || motivo) {
+    console.warn(`admin login rejected: ${motivo}`);
+    return null;
   }
-  return null;
+  return deps.issueSession(cuenta.id);
 }
 
 /** Resolve a session token to the signed-in admin, or null for a non-admin/invalid token. */

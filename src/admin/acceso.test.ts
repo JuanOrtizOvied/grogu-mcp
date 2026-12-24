@@ -47,6 +47,35 @@ describe('adminLogin', () => {
   });
 });
 
+describe('adminLogin rejection log', () => {
+  const motivo = async (over: object) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await adminLogin(base(over), 'root', 'pw-secreta');
+      return warn.mock.calls.map((c) => c.join(' ')).join('|');
+    } finally {
+      warn.mockRestore();
+    }
+  };
+
+  it('says why, without the username or password', async () => {
+    const casos = [
+      await motivo({}),
+      await motivo({ getCuentaPorLogin: vi.fn(async () => cuentaInv) }),
+      await motivo({ getCuentaPorLogin: vi.fn(async () => cuentaAdmin), verifyPassword: vi.fn(async () => false) }),
+    ];
+    expect(casos).toEqual([
+      'admin login rejected: no active account',
+      'admin login rejected: the account is not an admin',
+      'admin login rejected: the password does not verify',
+    ]);
+  });
+
+  it('logs nothing on success', async () => {
+    expect(await motivo({ getCuentaPorLogin: vi.fn(async () => cuentaAdmin) })).toBe('');
+  });
+});
+
 describe('adminSesion', () => {
   it('accepts an admin token and rejects a non-admin or unknown one', async () => {
     expect(await adminSesion(base(), 'x')).toEqual({ username: 'root' });
