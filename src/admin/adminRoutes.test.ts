@@ -100,19 +100,23 @@ describe('handleAdmin', () => {
       };
       const porId: Record<string, unknown> = { 'login-form': formulario, 'login-error': aviso, password: clave };
       const location = { assign: vi.fn() };
-      const fetchFalso = vi.fn(respuesta);
+      const fetchFalso = vi.fn((_url: string, _init: Record<string, unknown>) => respuesta());
       new Function('document', 'fetch', 'location', 'FormData', 'URLSearchParams', script)(
         { getElementById: (id: string) => porId[id] },
         fetchFalso,
         location,
-        class {},
-        class {},
+        class {
+          constructor(readonly de: unknown) {}
+        },
+        class {
+          constructor(readonly datos: { de: unknown }) {}
+        },
       );
       const preventDefault = vi.fn();
       submit({ preventDefault });
       const enCurso = boton.disabled;
       await new Promise((r) => setTimeout(r, 0));
-      return { preventDefault, enCurso, boton, clave, aviso, location, fetchFalso };
+      return { preventDefault, enCurso, boton, clave, aviso, location, fetchFalso, formulario };
     }
 
     it('shows the error in place, without navigating', async () => {
@@ -128,6 +132,10 @@ describe('handleAdmin', () => {
     it('enters the console only after a valid login', async () => {
       const r = await enviar(async () => Response.json({ ok: true }));
       expect(r.location.assign).toHaveBeenCalledWith('/admin');
+      const [url, init] = r.fetchFalso.mock.calls[0];
+      expect(url).toBe('/admin/login');
+      expect(init).toMatchObject({ method: 'POST', headers: { Accept: 'application/json' } });
+      expect((init.body as { datos: { de: unknown } }).datos.de).toBe(r.formulario);
       expect(r.aviso.hidden).toBe(true);
     });
 
