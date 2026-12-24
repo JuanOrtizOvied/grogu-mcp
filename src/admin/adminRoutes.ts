@@ -122,6 +122,21 @@ function esc(v: unknown): string {
 
 const defaultGenerateToken = (): string => randomUUID() + '-' + randomUUID();
 
+/** A search box that filters the rows of the table with the given id (client-side). */
+function campoBusqueda(tablaId: string): string {
+  return `<input type="search" class="buscar" data-filtro="${esc(tablaId)}" placeholder="Buscar en la tabla…" aria-label="Buscar en la tabla">`;
+}
+
+/** The lowercased, searchable text of a row (its attributes, no action labels). */
+function textoBuscable(...vals: Array<string | null | undefined>): string {
+  return esc(vals.filter(Boolean).join(' ').toLowerCase());
+}
+
+/** A hidden row shown by the filter when nothing matches the query. */
+function filaVacia(colspan: number): string {
+  return `<tr data-vacio hidden><td colspan="${colspan}">Sin resultados para la búsqueda.</td></tr>`;
+}
+
 /** Read the shared identity fields from a form; empty optionals become null. */
 function parseIdentityForm(f: FormData): { nombre: string; apellidos: string; identity: AccessTokenIdentity } {
   const nombre = String(f.get('nombre') ?? '').trim();
@@ -202,6 +217,9 @@ function page(title: string, body: string, status = 200, headers: Record<string,
   .side .salir button{width:100%;}
   .content{flex:1 1 auto; min-width:0;}
   .toolbar{display:flex; flex-wrap:wrap; gap:.6rem; margin:1.1rem 0 0;}
+  input.buscar{display:block; width:100%; max-width:340px; margin:0 0 .7rem; padding:.55rem .75rem;
+    border:1px solid var(--border-default); border-radius:var(--radius-md); background:var(--surface-card);
+    color:var(--text-body); font-size:.95rem;}
   dialog.modal{width:min(560px,92vw); border:1px solid var(--border-default); border-radius:var(--radius-lg);
     padding:1.2rem 1.3rem 1.4rem; background:var(--surface-card); color:var(--text-body); box-shadow:var(--shadow-md);}
   dialog.modal::backdrop{background:color-mix(in srgb, #0c1208 50%, transparent);}
@@ -381,7 +399,7 @@ function adminPage(tokens: AccessTokenRow[], ctx: AdminPageCtx): string {
 
   const rows =
     tokens.length === 0
-      ? `<tr><td colspan="8">Sin accesos emitidos todavía.</td></tr>`
+      ? `<tr data-buscar=""><td colspan="8">Sin accesos emitidos todavía.</td></tr>`
       : tokens
           .map((t) => {
             const estado = t.activo
@@ -396,7 +414,7 @@ function adminPage(tokens: AccessTokenRow[], ctx: AdminPageCtx): string {
               : t.activo
                 ? '<span class="off">no recuperable</span>'
                 : '';
-            return `<tr class="${t.activo ? '' : 'off'}">
+            return `<tr class="${t.activo ? '' : 'off'}" data-buscar="${textoBuscable(t.nombre, t.apellidos, t.email, t.empresa, t.subject, t.activo ? 'activo' : 'desactivado')}">
               <td>${esc(t.nombre)} ${esc(t.apellidos)}</td>
               <td>${esc(t.email)}</td>
               <td>${esc(t.empresa ?? '')}</td>
@@ -413,9 +431,10 @@ function adminPage(tokens: AccessTokenRow[], ctx: AdminPageCtx): string {
   return `<h1>Accesos</h1>
 ${created}${err}
 <h2>Accesos emitidos</h2>
-<table>
+${campoBusqueda('tabla-accesos')}
+<table id="tabla-accesos">
   <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Creado</th><th>Subject</th><th>URL</th><th>Estado</th><th>Acciones</th></tr></thead>
-  <tbody>${rows}</tbody>
+  <tbody>${rows}${filaVacia(8)}</tbody>
 </table>
 <div class="toolbar">
   <button type="button" data-open="dlg-crear-url">Emitir nueva URL</button>
@@ -512,11 +531,11 @@ function personName(i: InvestorSummary): string {
 function investorsPage(list: InvestorSummary[], reseteo: string | null = null, error: string | null = null, editable = false): string {
   const rows =
     list.length === 0
-      ? `<tr><td colspan="7">Sin inversionistas todavía.</td></tr>`
+      ? `<tr data-buscar=""><td colspan="7">Sin inversionistas todavía.</td></tr>`
       : list
           .map((i) => {
             const id = encodeURIComponent(i.userId);
-            return `<tr class="${i.activo === false ? 'off' : ''}">
+            return `<tr class="${i.activo === false ? 'off' : ''}" data-buscar="${textoBuscable(personName(i), i.tokenEmail ?? i.email, i.empresa, i.created_at, i.activo == null ? 'sin token' : i.activo ? 'activo' : 'desactivado')}">
               <td><a href="/admin/investors/${id}">${esc(personName(i))}</a></td>
               <td>${esc(i.tokenEmail ?? i.email ?? '')}</td>
               <td>${esc(i.empresa ?? '')}</td>
@@ -534,9 +553,10 @@ ${mensajeReseteo(reseteo)}
 <form method="post" action="/admin/investors/acceso-masivo" onsubmit="return confirm('Se creará usuario y contraseña para cada inversionista que todavía no tenga acceso (los que ya tienen no se tocan). Verás las contraseñas una sola vez. ¿Continuar?')" style="margin:0 0 1.2rem">
   <button type="submit">Crear acceso para los inversionistas que faltan</button>
 </form>
-<table>
+${campoBusqueda('tabla-inversionistas')}
+<table id="tabla-inversionistas">
   <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Primer uso</th><th>Token</th><th>Portafolio</th><th>Acciones</th></tr></thead>
-  <tbody>${rows}</tbody>
+  <tbody>${rows}${filaVacia(7)}</tbody>
 </table>
 ${editar}`;
 }
@@ -919,7 +939,7 @@ function adminsPage(
   if (!disponible) return `<h1>Administradores</h1><p>La gestión de administradores no está disponible.</p>`;
   const filas = admins
     .map(
-      (a) => `<tr>
+      (a) => `<tr data-buscar="${textoBuscable(a.username, a.email, a.activo ? 'activo' : 'desactivado')}">
   <td><code>${esc(a.username)}</code></td>
   <td>${esc(a.email ?? '')}</td>
   <td>${a.activo ? 'activo' : '<span class="off">desactivado</span>'}</td>
@@ -936,7 +956,8 @@ function adminsPage(
     .join('');
   return `<h1>Administradores</h1>
 <p>Solo las cuentas de administrador entran a esta plataforma.</p>
-<table><thead><tr><th>Usuario</th><th>Email</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>
+${campoBusqueda('tabla-admins')}
+<table id="tabla-admins"><thead><tr><th>Usuario</th><th>Email</th><th>Estado</th><th></th></tr></thead><tbody>${filas}${filaVacia(4)}</tbody></table>
 <h2>Crear administrador</h2>
 <form class="card" method="post" action="/admin/admins/crear">
   <label for="adm-usuario">Usuario</label>

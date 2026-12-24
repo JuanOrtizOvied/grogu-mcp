@@ -82,6 +82,28 @@ export const NAVEGACION_SCRIPT = `
   var FALLA_PAGINA = 'No se pudo cargar la página. Inténtalo de nuevo.';
   var FALLA_FORM = 'No se recibió una respuesta válida. Comprueba si el cambio se aplicó antes de repetirlo.';
 
+  // Client-side table search: an input[data-filtro="<tableId>"] shows only the rows
+  // of that table whose data-buscar contains the query. A tr[data-vacio] row appears
+  // when nothing matches.
+  document.addEventListener('input', function (e) {
+    var campo = e.target.closest && e.target.closest('[data-filtro]');
+    if (!campo) return;
+    var tabla = document.getElementById(campo.getAttribute('data-filtro'));
+    if (!tabla) return;
+    var q = campo.value.trim().toLowerCase();
+    var visibles = 0;
+    tabla.querySelectorAll('tbody tr').forEach(function (tr) {
+      if (tr.hasAttribute('data-vacio')) return;
+      var txt = tr.getAttribute('data-buscar');
+      if (txt == null) txt = tr.textContent.toLowerCase();
+      var ok = !q || txt.indexOf(q) !== -1;
+      tr.hidden = !ok;
+      if (ok) visibles++;
+    });
+    var vacio = tabla.querySelector('tr[data-vacio]');
+    if (vacio) vacio.hidden = visibles !== 0;
+  });
+
   document.addEventListener('submit', function (e) {
     if (e.defaultPrevented) return;
     e.preventDefault();

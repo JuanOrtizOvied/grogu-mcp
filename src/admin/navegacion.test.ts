@@ -17,6 +17,7 @@ function navegador(...respuestas: Array<() => Promise<Pagina>>) {
   const oyentes: Record<string, (e: any) => void> = {};
   const avisos: Array<{ textContent: string; className: string }> = [];
   const dialogs: Record<string, { showModal: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; tagName: string }> = {};
+  const tablas: Record<string, unknown> = {};
   const main = {
     innerHTML: 'inicial',
     querySelector: () => null,
@@ -29,7 +30,7 @@ function navegador(...respuestas: Array<() => Promise<Pagina>>) {
   const document = {
     title: 'Inicio',
     querySelector: () => main,
-    getElementById: (id: string) => dialogs[id] ?? null,
+    getElementById: (id: string) => dialogs[id] ?? tablas[id] ?? null,
     createElement: () => ({ textContent: '', className: '', setAttribute() {}, scrollIntoView() {} }),
     addEventListener: (t: string, fn: (e: any) => void) => (oyentes[t] = fn),
   };
@@ -108,8 +109,23 @@ function navegador(...respuestas: Array<() => Promise<Pagina>>) {
     oyentes.click(e);
     return e;
   };
+  const tabla = (id: string, buscables: string[]) => {
+    const filas = buscables.map((b) => ({ hidden: false, getAttribute: (n: string) => (n === 'data-buscar' ? b : null), hasAttribute: () => false }));
+    const vacio = { hidden: true, getAttribute: () => null, hasAttribute: (n: string) => n === 'data-vacio' };
+    const all = [...filas, vacio];
+    tablas[id] = {
+      querySelectorAll: (sel: string) => (sel.indexOf('tbody tr') !== -1 ? all : []),
+      querySelector: (sel: string) => (sel === 'tr[data-vacio]' ? vacio : null),
+    };
+    return { filas, vacio };
+  };
+  const buscar = (id: string, q: string) => {
+    const field: any = { value: q, getAttribute: (n: string) => (n === 'data-filtro' ? id : null) };
+    field.closest = (sel: string) => (sel === '[data-filtro]' ? field : null);
+    oyentes.input({ target: field });
+  };
   const listo = () => new Promise((r) => setTimeout(r, 0));
-  return { clave, main, document, location, history, fetch, avisos, boton, formulario, enviar, clic, dialog, abrir, cerrar, fondo, listo, oyentes };
+  return { clave, main, document, location, history, fetch, avisos, boton, formulario, enviar, clic, dialog, abrir, cerrar, fondo, tabla, buscar, listo, oyentes };
 }
 
 describe('console navigation without reloads', () => {
@@ -219,6 +235,21 @@ describe('console navigation without reloads', () => {
     expect(n.fetch.mock.calls[0][0]).toBe(ORIGIN + '/admin/investors');
     expect(n.main.innerHTML).toBe('lista');
     expect(n.history.pushState).not.toHaveBeenCalled();
+  });
+
+  it('filters a table by any attribute as you type, with a no-results row', () => {
+    const n = navegador(async () => ({ html: 'a|b' }));
+    const t = n.tabla('tabla-accesos', ['ana díaz ana@x.io acme activo', 'beto ruiz beto@y.io globex activo']);
+    n.buscar('tabla-accesos', 'GLOBEX');
+    expect(t.filas[0].hidden).toBe(true);
+    expect(t.filas[1].hidden).toBe(false);
+    expect(t.vacio.hidden).toBe(true);
+    n.buscar('tabla-accesos', 'zzz');
+    expect(t.filas.every((f) => f.hidden)).toBe(true);
+    expect(t.vacio.hidden).toBe(false);
+    n.buscar('tabla-accesos', '');
+    expect(t.filas.every((f) => !f.hidden)).toBe(true);
+    expect(t.vacio.hidden).toBe(true);
   });
 
   it('closes on a backdrop click but not on a click inside the modal box', () => {

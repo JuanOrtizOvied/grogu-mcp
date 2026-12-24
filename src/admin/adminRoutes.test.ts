@@ -1213,6 +1213,39 @@ describe('inversionistas: edit and per-row resets', () => {
   });
 });
 
+describe('table search', () => {
+  const TOK = { subject: 'tok_abc', nombre: 'Ana', apellidos: 'Díaz', email: 'ana@x.io', empresa: 'ACME', notas: '', activo: true, token_enc: null };
+  const INV = { userId: 'u1', oauth_sub: 'tok_aaa', email: 'u1@mcp', display_name: null, created_at: '2026-02-01', nombre: 'Juan', apellidos: 'Pérez', tokenEmail: 'juan@sabbi.io', empresa: 'SABBI', notas: null, activo: true };
+  const ADMIN = { id: 'a1', username: 'root', email: 'root@sabbi.io', activo: true, createdAt: '' };
+
+  it('makes the Accesos table searchable by any attribute', async () => {
+    const { deps } = fakeDeps({ listAccessTokens: async () => [TOK] });
+    const body = await (await handleAdmin(new Request('https://x/admin', { headers: { Cookie: await login(deps) } }), deps)).text();
+    expect(body).toContain('id="tabla-accesos"');
+    expect(body).toContain('data-filtro="tabla-accesos"');
+    expect(body).toMatch(/<tr[^>]*data-buscar="[^"]*ana[^"]*acme[^"]*tok_abc[^"]*"/i);
+    expect(body).toContain('data-vacio');
+  });
+
+  it('makes the Inversionistas table searchable by any attribute', async () => {
+    const { deps } = fakeDeps({ listInvestors: async () => [INV] });
+    const body = await (await handleAdmin(new Request('https://x/admin/investors', { headers: { Cookie: await login(deps) } }), deps)).text();
+    expect(body).toContain('id="tabla-inversionistas"');
+    expect(body).toContain('data-filtro="tabla-inversionistas"');
+    expect(body).toMatch(/<tr[^>]*data-buscar="[^"]*juan[^"]*sabbi[^"]*"/i);
+    expect(body).toContain('data-vacio');
+  });
+
+  it('makes the Administradores table searchable by any attribute', async () => {
+    const { deps } = fakeDeps({ listarAdmins: async () => [ADMIN] });
+    const body = await (await handleAdmin(new Request('https://x/admin/admins', { headers: { Cookie: await login(deps) } }), deps)).text();
+    expect(body).toContain('id="tabla-admins"');
+    expect(body).toContain('data-filtro="tabla-admins"');
+    expect(body).toMatch(/<tr[^>]*data-buscar="[^"]*root[^"]*"/i);
+    expect(body).toContain('data-vacio');
+  });
+});
+
 describe('bulk investor access', () => {
   it('POST /admin/investors/acceso-masivo runs the bulk action and shows credentials once', async () => {
     const crearAccesosFaltantes = vi.fn(async () => ({
