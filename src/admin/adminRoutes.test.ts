@@ -1101,6 +1101,28 @@ describe('accesos: table first, modals and edit', () => {
     const res = await handleAdmin(form('https://x/admin/tokens/edit', { subject: 'tok_abc', nombre: 'A', apellidos: 'B' }), conTokens().deps);
     expect(res.status).toBe(401);
   });
+
+  it('explains when the subject is missing instead of blaming the name', async () => {
+    const { deps } = conTokens();
+    const res = await handleAdmin(form('https://x/admin/tokens/edit', { subject: '', nombre: 'A', apellidos: 'B' }, await login(deps)), deps);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain('No se pudo identificar el acceso');
+  });
+
+  it('shows an error and does not redirect when the access no longer exists', async () => {
+    const { deps } = conTokens({ updateAccessToken: vi.fn(async () => null) });
+    const res = await handleAdmin(form('https://x/admin/tokens/edit', { subject: 'tok_x', nombre: 'A', apellidos: 'B' }, await login(deps)), deps);
+    expect(res.status).toBe(404);
+    expect(res.headers.get('Location')).toBeNull();
+    expect(await res.text()).toContain('No se encontró el acceso');
+  });
+
+  it('hides the edit action when editing is not wired', async () => {
+    const { deps } = fakeDeps({ listAccessTokens: async () => [TOK] });
+    const body = await home(deps, await login(deps));
+    expect(body).not.toContain('data-open="dlg-editar-tok_abc"');
+    expect(body).not.toContain('<dialog id="dlg-editar-tok_abc"');
+  });
 });
 
 describe('inversionistas: edit and per-row resets', () => {
@@ -1121,7 +1143,7 @@ describe('inversionistas: edit and per-row resets', () => {
   });
 
   it('edits an investor by updating the access identity via oauth_sub', async () => {
-    const update = vi.fn(async () => null);
+    const update = vi.fn(async () => ({ subject: 'tok_aaa', nombre: 'Juan Carlos', apellidos: 'Pérez', email: 'jc@sabbi.io', empresa: 'SABBI', notas: null, activo: true, token_enc: null }));
     const { deps } = base({ updateAccessToken: update });
     const cookie = await login(deps);
     const res = await handleAdmin(form('https://x/admin/investors/u1/editar', { nombre: 'Juan Carlos', apellidos: 'Pérez', email: 'jc@sabbi.io', empresa: 'SABBI', notas: '' }, cookie), deps);
@@ -1167,6 +1189,27 @@ describe('inversionistas: edit and per-row resets', () => {
     const { deps } = base();
     const res = await handleAdmin(form('https://x/admin/investors/u1/resetear/filosofia', {}, await login(deps)), deps);
     expect(res.headers.get('Location')).toBe('/admin/investors/u1?reseteo=filosofia');
+  });
+
+  it('shows an error when the investor has no access to edit', async () => {
+    const { deps } = base({ updateAccessToken: vi.fn(async () => null) });
+    const res = await handleAdmin(form('https://x/admin/investors/u1/editar', { nombre: 'A', apellidos: 'B' }, await login(deps)), deps);
+    expect(res.status).toBe(404);
+    expect(res.headers.get('Location')).toBeNull();
+    expect(await res.text()).toContain('no tiene un acceso');
+  });
+
+  it('shows an error when the investor does not exist', async () => {
+    const { deps } = base({ getInvestor: async () => null });
+    const res = await handleAdmin(form('https://x/admin/investors/u1/editar', { nombre: 'A', apellidos: 'B' }, await login(deps)), deps);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toContain('No se encontró el inversionista');
+  });
+
+  it('hides the edit action when editing is not wired', async () => {
+    const { deps } = fakeDeps({ listInvestors: async () => [INV] });
+    const body = await lista(deps, await login(deps));
+    expect(body).not.toContain('data-open="dlg-editar-inv-u1"');
   });
 });
 

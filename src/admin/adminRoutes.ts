@@ -122,6 +122,23 @@ function esc(v: unknown): string {
 
 const defaultGenerateToken = (): string => randomUUID() + '-' + randomUUID();
 
+/** Read the shared identity fields from a form; empty optionals become null. */
+function parseIdentityForm(f: FormData): { nombre: string; apellidos: string; identity: AccessTokenIdentity } {
+  const nombre = String(f.get('nombre') ?? '').trim();
+  const apellidos = String(f.get('apellidos') ?? '').trim();
+  return {
+    nombre,
+    apellidos,
+    identity: {
+      nombre,
+      apellidos,
+      email: String(f.get('email') ?? '').trim() || null,
+      empresa: String(f.get('empresa') ?? '').trim() || null,
+      notas: String(f.get('notas') ?? '').trim() || null,
+    },
+  };
+}
+
 function page(title: string, body: string, status = 200, headers: Record<string, string> = {}): Response {
   const doc = `<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -333,6 +350,8 @@ function loginPage(error?: string, usuario = ''): string {
 
 interface AdminPageCtx {
   publicUrl: string;
+  /** Whether identity editing is wired (updateAccessToken present). */
+  editable?: boolean;
   decryptToken?: (enc: string | null) => string | null;
   createdUrl?: string;
   createdFor?: string;
@@ -385,12 +404,12 @@ function adminPage(tokens: AccessTokenRow[], ctx: AdminPageCtx): string {
               <td><code>${esc(t.subject)}</code></td>
               <td>${urlCell}</td>
               <td>${estado}</td>
-              <td><button type="button" data-open="dlg-editar-${esc(t.subject)}">Editar</button></td>
+              <td>${ctx.editable ? `<button type="button" data-open="dlg-editar-${esc(t.subject)}">Editar</button>` : ''}</td>
             </tr>`;
           })
           .join('');
 
-  const editar = tokens.map(editDialog).join('\n');
+  const editar = ctx.editable ? tokens.map(editDialog).join('\n') : '';
   return `<h1>Accesos</h1>
 ${created}${err}
 <h2>Accesos emitidos</h2>
@@ -429,7 +448,7 @@ function modal(id: string, titulo: string, inner: string): string {
 /** Per-row modal to edit an issued access's identity (same fields as a new one). */
 function editDialog(t: AccessTokenRow): string {
   return modal(
-    `dlg-editar-${esc(t.subject)}`,
+    `dlg-editar-${t.subject}`,
     'Editar acceso',
     `<form class="card" method="post" action="/admin/tokens/edit">
   <input type="hidden" name="subject" value="${esc(t.subject)}">
@@ -490,7 +509,7 @@ function personName(i: InvestorSummary): string {
   return full || i.display_name || '—';
 }
 
-function investorsPage(list: InvestorSummary[], reseteo: string | null = null, error: string | null = null): string {
+function investorsPage(list: InvestorSummary[], reseteo: string | null = null, error: string | null = null, editable = false): string {
   const rows =
     list.length === 0
       ? `<tr><td colspan="7">Sin inversionistas todavía.</td></tr>`
@@ -504,11 +523,11 @@ function investorsPage(list: InvestorSummary[], reseteo: string | null = null, e
               <td>${esc(i.created_at)}</td>
               <td>${tokenStatus(i.activo)}</td>
               <td><a href="/admin/investors/${id}/excel">Excel ↓</a></td>
-              <td class="acciones">${investorRowActions(i)}</td>
+              <td class="acciones">${investorRowActions(i, editable)}</td>
             </tr>`;
           })
           .join('');
-  const editar = list.filter((i) => i.activo !== null).map(investorEditDialog).join('\n');
+  const editar = editable ? list.filter((i) => i.activo !== null).map(investorEditDialog).join('\n') : '';
   return `<h1>Inversionistas</h1>
 ${error ? `<div class="banner err" role="alert">${esc(error)}</div>` : ''}
 ${mensajeReseteo(reseteo)}
@@ -523,9 +542,9 @@ ${editar}`;
 }
 
 /** Per-row actions on the investors table: edit identity, reset portfolio, reset manifesto. */
-function investorRowActions(i: InvestorSummary): string {
+function investorRowActions(i: InvestorSummary, editable: boolean): string {
   const id = encodeURIComponent(i.userId);
-  const editar = i.activo !== null ? `<button type="button" data-open="dlg-editar-inv-${esc(i.userId)}">Editar</button>` : '';
+  const editar = editable && i.activo !== null ? `<button type="button" data-open="dlg-editar-inv-${esc(i.userId)}">Editar</button>` : '';
   const reset = (tipo: TipoArchivo) =>
     `<form method="post" action="/admin/investors/${id}/resetear/${tipo}" onsubmit="return confirm('${esc(RESET[tipo].confirmar)}')" style="display:inline">
   <input type="hidden" name="volver" value="investors">
@@ -537,7 +556,7 @@ function investorRowActions(i: InvestorSummary): string {
 /** Per-row modal to edit an investor's identity (the same access-token fields). */
 function investorEditDialog(i: InvestorSummary): string {
   return modal(
-    `dlg-editar-inv-${esc(i.userId)}`,
+    `dlg-editar-inv-${i.userId}`,
     `Editar ${personName(i)}`,
     `<form class="card" method="post" action="/admin/investors/${encodeURIComponent(i.userId)}/editar">
   <label>Nombre *<input name="nombre" required value="${esc(i.nombre ?? '')}"></label>
@@ -1017,7 +1036,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     return page('Administración de accesos', loginPage('Inicia sesión para continuar.'), 401);
   }
 
-  const pageCtx = (): AdminPageCtx => ({ publicUrl: deps.publicUrl, decryptToken: deps.decryptToken });
+  const pageCtx = (): AdminPageCtx => ({ publicUrl: deps.publicUrl, decryptToken: deps.decryptToken, editable: !!deps.updateAccessToken });
 
   const activo: Seccion = pathname.startsWith('/admin/investors')
     ? 'inversionistas'
@@ -1054,7 +1073,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
 
   if (pathname === '/admin/investors' && method === 'GET') {
     const investors = deps.listInvestors ? await deps.listInvestors() : [];
-    return vista('Inversionistas', investorsPage(investors, searchParams.get('reseteo')));
+    return vista('Inversionistas', investorsPage(investors, searchParams.get('reseteo'), null, !!deps.updateAccessToken));
   }
 
   if (pathname === '/admin/investors/acceso-masivo' && method === 'POST' && deps.crearAccesosFaltantes) {
@@ -1100,22 +1119,18 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
   if (editInvMatch && method === 'POST' && deps.updateAccessToken && deps.getInvestor) {
     const userId = decodeURIComponent(editInvMatch[1]);
     const f = await request.formData();
-    const nombre = String(f.get('nombre') ?? '').trim();
-    const apellidos = String(f.get('apellidos') ?? '').trim();
-    const investors = deps.listInvestors ? await deps.listInvestors() : [];
-    if (!nombre || !apellidos) {
-      return vista('Inversionistas', investorsPage(investors, null, 'Nombre y apellidos son obligatorios.'), 400);
-    }
+    const { nombre, apellidos, identity } = parseIdentityForm(f);
+    const errorPage = async (mensaje: string, status: number) =>
+      vista(
+        'Inversionistas',
+        investorsPage(deps.listInvestors ? await deps.listInvestors() : [], null, mensaje, !!deps.updateAccessToken),
+        status,
+      );
+    if (!nombre || !apellidos) return errorPage('Nombre y apellidos son obligatorios.', 400);
     const inv = await deps.getInvestor(userId);
-    if (inv) {
-      await deps.updateAccessToken(inv.investor.oauth_sub, {
-        nombre,
-        apellidos,
-        email: String(f.get('email') ?? '').trim() || null,
-        empresa: String(f.get('empresa') ?? '').trim() || null,
-        notas: String(f.get('notas') ?? '').trim() || null,
-      });
-    }
+    if (!inv) return errorPage('No se encontró el inversionista a editar.', 404);
+    const actualizado = await deps.updateAccessToken(inv.investor.oauth_sub, identity);
+    if (!actualizado) return errorPage('Este inversionista no tiene un acceso que editar.', 404);
     return redirect('/admin/investors');
   }
 
@@ -1273,22 +1288,15 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
   if (pathname === '/admin/tokens/edit' && method === 'POST' && deps.updateAccessToken) {
     const f = await request.formData();
     const subject = String(f.get('subject') ?? '').trim();
-    const nombre = String(f.get('nombre') ?? '').trim();
-    const apellidos = String(f.get('apellidos') ?? '').trim();
-    if (!subject || !nombre || !apellidos) {
-      return vista(
-        'Accesos',
-        adminPage(await deps.listAccessTokens(), { ...pageCtx(), error: 'Nombre y apellidos son obligatorios.' }),
-        400,
-      );
-    }
-    await deps.updateAccessToken(subject, {
-      nombre,
-      apellidos,
-      email: String(f.get('email') ?? '').trim() || null,
-      empresa: String(f.get('empresa') ?? '').trim() || null,
-      notas: String(f.get('notas') ?? '').trim() || null,
-    });
+    const { nombre, apellidos, identity } = parseIdentityForm(f);
+    const errorPage = (mensaje: string, status: number) =>
+      deps.updateAccessToken
+        ? vista('Accesos', adminPage([], { ...pageCtx(), error: mensaje }), status)
+        : redirect('/admin');
+    if (!subject) return errorPage('No se pudo identificar el acceso a editar.', 400);
+    if (!nombre || !apellidos) return errorPage('Nombre y apellidos son obligatorios.', 400);
+    const actualizado = await deps.updateAccessToken(subject, identity);
+    if (!actualizado) return errorPage('No se encontró el acceso a editar.', 404);
     return redirect('/admin');
   }
 

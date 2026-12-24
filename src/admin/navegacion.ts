@@ -111,8 +111,14 @@ export const NAVEGACION_SCRIPT = `
       if (propio) { e.preventDefault(); propio.close(); }
       return;
     }
-    // A click on the dialog element itself is its backdrop.
-    if (e.target.tagName === 'DIALOG') { e.target.close(); return; }
+    // A click whose target is the dialog element is on its backdrop ONLY when it
+    // falls outside the dialog box; a click in the dialog's own padding still
+    // targets it but must not close it.
+    if (e.target.tagName === 'DIALOG') {
+      var r = e.target.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close();
+      return;
+    }
     var copiar = e.target.closest('button.copy');
     if (copiar) {
       navigator.clipboard.writeText(copiar.getAttribute('data-url')).then(function () {

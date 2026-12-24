@@ -90,7 +90,7 @@ function navegador(...respuestas: Array<() => Promise<Pagina>>) {
     oyentes.click(e);
     return e;
   };
-  const dialog = (id: string) => (dialogs[id] = { showModal: vi.fn(), close: vi.fn(), tagName: 'DIALOG' });
+  const dialog = (id: string) => (dialogs[id] = { showModal: vi.fn(), close: vi.fn(), tagName: 'DIALOG', closest: () => null, getBoundingClientRect: () => ({ left: 100, right: 500, top: 100, bottom: 400 }) });
   const abrir = (id: string) => {
     const btn = { getAttribute: (n: string) => (n === 'data-open' ? id : null), closest: (s: string) => (s === '[data-open]' ? btn : null) };
     const e = { target: { closest: (s: string) => (s === '[data-open]' ? btn : null) }, preventDefault: vi.fn() };
@@ -103,8 +103,13 @@ function navegador(...respuestas: Array<() => Promise<Pagina>>) {
     oyentes.click(e);
     return e;
   };
+  const fondo = (dlg: { close: ReturnType<typeof vi.fn>; tagName: string }, x: number, y: number) => {
+    const e = { target: dlg, clientX: x, clientY: y };
+    oyentes.click(e);
+    return e;
+  };
   const listo = () => new Promise((r) => setTimeout(r, 0));
-  return { clave, main, document, location, history, fetch, avisos, boton, formulario, enviar, clic, dialog, abrir, cerrar, listo, oyentes };
+  return { clave, main, document, location, history, fetch, avisos, boton, formulario, enviar, clic, dialog, abrir, cerrar, fondo, listo, oyentes };
 }
 
 describe('console navigation without reloads', () => {
@@ -214,6 +219,15 @@ describe('console navigation without reloads', () => {
     expect(n.fetch.mock.calls[0][0]).toBe(ORIGIN + '/admin/investors');
     expect(n.main.innerHTML).toBe('lista');
     expect(n.history.pushState).not.toHaveBeenCalled();
+  });
+
+  it('closes on a backdrop click but not on a click inside the modal box', () => {
+    const n = navegador(async () => ({ html: 'a|b' }));
+    const dlg = n.dialog('dlg-crear-url');
+    n.fondo(dlg, 50, 50); // outside the 100..500 / 100..400 box
+    expect(dlg.close).toHaveBeenCalledTimes(1);
+    n.fondo(dlg, 200, 200); // inside the padding, still on the dialog element
+    expect(dlg.close).toHaveBeenCalledTimes(1);
   });
 
   it('opens a modal from a data-open button and closes it, without navigating', () => {
