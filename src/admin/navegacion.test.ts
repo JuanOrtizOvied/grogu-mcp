@@ -13,7 +13,7 @@ interface Pagina {
   tipo?: string;
 }
 
-function navegador(responder: () => Promise<Pagina>) {
+function navegador(...respuestas: Array<() => Promise<Pagina>>) {
   const oyentes: Record<string, (e: any) => void> = {};
   const avisos: Array<{ textContent: string; className: string }> = [];
   const main = {
@@ -39,13 +39,14 @@ function navegador(responder: () => Promise<Pagina>) {
   };
   const history = { pushState: vi.fn(poner), replaceState: vi.fn(poner) };
   const fetch = vi.fn(async (_url: string, _init?: Record<string, unknown>) => {
-    const r = await responder();
+    const r = await (respuestas.length > 1 ? respuestas.shift()! : respuestas[0])();
     return {
       status: r.status ?? 200,
       url: r.url ?? ORIGIN + '/admin',
       redirected: r.redirected ?? false,
       headers: { get: () => r.tipo ?? 'text/html; charset=utf-8' },
       text: async () => r.html,
+      json: async () => JSON.parse(r.html),
     };
   });
   class DOMParser {
@@ -65,7 +66,10 @@ function navegador(responder: () => Promise<Pagina>) {
   new Function(...Object.keys(deps), NAVEGACION_SCRIPT)(...Object.values(deps));
 
   const boton = { disabled: false };
+  const clave = { value: 'pw', focus: vi.fn() };
   const formulario = (action = '/admin/login', falla: string | null = null) => ({
+    before: (a: (typeof avisos)[number]) => avisos.push(a),
+    querySelector: () => clave,
     getAttribute: (n: string) => (n === 'action' ? action : n === 'data-falla' ? falla : null),
   });
   const enviar = (f = formulario(), defaultPrevented = false) => {
@@ -86,7 +90,7 @@ function navegador(responder: () => Promise<Pagina>) {
     return e;
   };
   const listo = () => new Promise((r) => setTimeout(r, 0));
-  return { main, document, location, history, fetch, avisos, boton, formulario, enviar, clic, listo, oyentes };
+  return { clave, main, document, location, history, fetch, avisos, boton, formulario, enviar, clic, listo, oyentes };
 }
 
 describe('console navigation without reloads', () => {
@@ -105,6 +109,31 @@ describe('console navigation without reloads', () => {
     expect(n.boton.disabled).toBe(false);
     expect(n.location.pathname).toBe('/admin');
     expect(n.history.pushState).not.toHaveBeenCalled();
+  });
+
+  it('asks for JSON and shows its error next to the form, leaving the page as it was', async () => {
+    const n = navegador(async () => ({ html: '{"ok":false,"error":"Usuario o contraseña incorrectos."}', status: 401, tipo: 'application/json' }));
+    n.enviar(n.formulario('/admin/login', 'falla'));
+    expect((n.fetch.mock.calls[0][1]?.headers as any).Accept).toBe('application/json, text/html');
+    await n.listo();
+    expect(n.avisos.map((a) => a.textContent)).toEqual(['Usuario o contraseña incorrectos.']);
+    expect(n.main.innerHTML).toBe('inicial');
+    expect(n.clave.value).toBe('');
+    expect(n.clave.focus).toHaveBeenCalled();
+    expect(n.boton.disabled).toBe(false);
+  });
+
+  it('opens the page a JSON answer points to', async () => {
+    const n = navegador(
+      async () => ({ html: '{"ok":true,"redirect":"/admin"}', tipo: 'application/json' }),
+      async () => ({ html: 'Administración|panel' }),
+    );
+    n.enviar();
+    await n.listo();
+    expect(n.fetch.mock.calls.map((c) => c[0])).toEqual(['/admin/login', '/admin']);
+    expect(n.main.innerHTML).toBe('panel');
+    expect(n.document.title).toBe('Administración');
+    expect(n.boton.disabled).toBe(false);
   });
 
   it('follows the redirect of a form and takes its address and title', async () => {

@@ -76,6 +76,36 @@ describe('handleAdmin', () => {
     });
   });
 
+  describe('login in JSON', () => {
+    const intento = (deps: AdminDeps, password: string) => {
+      const req = form('https://x/admin/login', { usuario: 'root', password });
+      req.headers.set('Accept', 'application/json, text/html');
+      return handleAdmin(req, deps);
+    };
+
+    it('answers a valid login with the next page and the session cookie', async () => {
+      const res = await intento(fakeDeps().deps, 'pw');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Content-Type')).toContain('application/json');
+      expect(await res.json()).toEqual({ ok: true, redirect: '/admin' });
+      expect(res.headers.get('Set-Cookie')).toContain(`grogu_admin=${SESSION}; HttpOnly; Secure;`);
+    });
+
+    it('answers a rejected login with the message', async () => {
+      const res = await intento(fakeDeps().deps, 'nope');
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ ok: false, error: 'Usuario o contraseña incorrectos.' });
+      expect(res.headers.get('Set-Cookie')).toBeNull();
+    });
+
+    it('answers a blocked login with the wait', async () => {
+      const res = await intento(fakeDeps({ loginGate: async () => 125 }).deps, 'pw');
+      expect(res.status).toBe(429);
+      expect(res.headers.get('Retry-After')).toBe('125');
+      expect(await res.json()).toEqual({ ok: false, error: 'Demasiados intentos. Inténtalo de nuevo en 3 minutos.' });
+    });
+  });
+
   it('keeps the typed username (escaped) after a rejected login, never the password', async () => {
     const res = await handleAdmin(form('https://x/admin/login', { usuario: '"><b>ana', password: 'clave-mala' }), fakeDeps().deps);
     const html = await res.text();

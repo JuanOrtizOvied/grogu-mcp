@@ -865,8 +865,12 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const f = await request.formData();
     const usuario = String(f.get('usuario') ?? '').trim();
     const password = String(f.get('password') ?? '');
+    // The console's script asks for JSON; a plain form post gets the page or a redirect.
+    const json = (request.headers.get('Accept') ?? '').includes('application/json');
     const negar = (mensaje: string, status: number, headers: Record<string, string> = {}) =>
-      page('Administración de accesos', loginPage(mensaje, usuario), status, headers);
+      json
+        ? Response.json({ ok: false, error: mensaje }, { status, headers })
+        : page('Administración de accesos', loginPage(mensaje, usuario), status, headers);
     const rechazo = () => negar('Usuario o contraseña incorrectos.', 401);
     if (!usuario || !password) return rechazo();
     const clave = claveLimite(request.headers.get('CF-Connecting-IP') ?? '', usuario);
@@ -879,7 +883,8 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const token = await deps.login(usuario, password);
     if (!token) return rechazo();
     await sinFallar('clear admin login attempts', async () => deps.loginOk?.(clave));
-    return redirect('/admin', { 'Set-Cookie': `${COOKIE}=${token}; ${attrs}; Max-Age=28800` });
+    const cookie = { 'Set-Cookie': `${COOKIE}=${token}; ${attrs}; Max-Age=28800` };
+    return json ? Response.json({ ok: true, redirect: '/admin' }, { headers: cookie }) : redirect('/admin', cookie);
   }
 
   if (pathname === '/admin/logout' && method === 'POST') {
