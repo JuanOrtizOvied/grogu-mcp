@@ -13,6 +13,7 @@ import type { ConteoInteracciones, InteractionRow } from '../db/interactions.js'
 import { TIPOS_ARCHIVO, type Archivo, type TipoArchivo } from '../db/archivos.js';
 import type { ArchivoDetail, InteractionsPage, InvestorDetail } from './investorData.js';
 import type { ResultadoMasivo } from './acceso.js';
+import { NAVEGACION_SCRIPT } from './navegacion.js';
 import { parseRoster } from './roster.js';
 
 /**
@@ -87,7 +88,14 @@ export interface AdminDeps {
 }
 
 const COOKIE = 'grogu_admin';
-const COOKIE_ATTRS = 'HttpOnly; Secure; SameSite=Strict; Path=/admin';
+/**
+ * Safari drops Secure cookies on http://localhost, so a valid login would come back to
+ * the form. Only plain http on the local machine goes without it.
+ */
+function cookieAttrs(url: URL): string {
+  const local = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  return `HttpOnly;${local ? '' : ' Secure;'} SameSite=Strict; Path=/admin`;
+}
 
 function parseCookies(header: string | null): Record<string, string> {
   const out: Record<string, string> = {};
@@ -159,6 +167,7 @@ function page(title: string, body: string, status = 200, headers: Record<string,
   .topbar .mark::before{content:""; width:.7rem; height:.7rem; border-radius:3px;
     background:var(--action-primary); box-shadow:0 0 0 3px color-mix(in srgb, var(--action-primary) 22%, transparent);}
   .topbar .mark b{color:var(--text-brand); font-weight:700;}
+  main:focus{outline:none;}
   .wrap{max-width:1040px; margin:0 auto; padding:clamp(1.4rem,4vw,2.4rem) clamp(1rem,4vw,2rem) 4rem;}
   h1{font-size:1.7rem; line-height:1.2; color:var(--text-strong); margin:.1rem 0 1.1rem; font-weight:700; letter-spacing:-.01em;}
   h2{font-size:1.12rem; color:var(--text-strong); margin:2.2rem 0 .7rem; font-weight:650; letter-spacing:-.005em;}
@@ -208,7 +217,6 @@ function page(title: string, body: string, status = 200, headers: Record<string,
   /* Banners */
   .banner{padding:.9rem 1.05rem; border-radius:var(--radius-md); margin:1.1rem 0; border:1px solid transparent;
     display:flex; flex-direction:column; gap:.5rem; box-shadow:var(--shadow-sm);}
-  .banner[hidden]{display:none;}
   .banner.ok{background:var(--status-success-bg); border-color:color-mix(in srgb,var(--status-success) 45%,transparent); color:var(--text-strong);}
   .banner.err{background:var(--status-danger-bg); border-color:color-mix(in srgb,var(--status-danger) 50%,transparent); color:var(--text-strong);}
   .off{opacity:.5;}
@@ -243,62 +251,28 @@ function page(title: string, body: string, status = 200, headers: Record<string,
   }
 </style></head><body>
 <header class="topbar"><div class="topbar-inner"><span class="mark">SABBI <b>Admin</b></span></div></header>
-<main class="wrap">${body}</main></body></html>`;
+<main class="wrap" tabindex="-1">${body}</main><script>${NAVEGACION_SCRIPT}</script></body></html>`;
   return new Response(doc, {
     status,
     headers: { 'Content-Type': 'text/html; charset=utf-8', ...headers },
   });
 }
 
-// Sends the login in the background, so a rejection shows in place and keeps the typed
-// username. Without JavaScript the form still posts and the server renders the page.
-const LOGIN_SCRIPT = `<script>
-(function () {
-  var form = document.getElementById('login-form');
-  var aviso = document.getElementById('login-error');
-  var clave = document.getElementById('password');
-  var boton = form.querySelector('button');
-  var FALLA = 'No se pudo iniciar sesión. Inténtalo de nuevo.';
-  function rechazar(mensaje) {
-    aviso.textContent = mensaje;
-    aviso.hidden = false;
-    boton.disabled = false;
-    clave.value = '';
-    clave.focus();
-  }
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    if (boton.disabled) return;
-    var datos = new URLSearchParams(new FormData(form));
-    aviso.hidden = true;
-    boton.disabled = true;
-    fetch('/admin/login', { method: 'POST', headers: { Accept: 'application/json' }, body: datos })
-      .then(function (res) {
-        return res.json().then(function (cuerpo) {
-          if (res.ok && cuerpo.ok) location.assign('/admin');
-          else rechazar(cuerpo.error || FALLA);
-        });
-      })
-      .catch(function () { rechazar(FALLA); });
-  });
-})();
-</script>`;
-
-function loginPage(error?: string): string {
+function loginPage(error?: string, usuario = ''): string {
   return `<div class="auth">
   <div class="auth-card">
     <h1>Iniciar sesión</h1>
     <p class="auth-sub">Panel de administración de SABBI.</p>
-    <div id="login-error" class="banner err" role="alert"${error ? '' : ' hidden'}>${esc(error ?? '')}</div>
-    <form id="login-form" method="post" action="/admin/login">
+    ${error ? `<div class="banner err" role="alert">${esc(error)}</div>` : ''}
+    <form method="post" action="/admin/login" data-falla="No se pudo iniciar sesión. Inténtalo de nuevo.">
       <label for="usuario">Usuario o email</label>
-      <input id="usuario" name="usuario" type="text" autocomplete="username" autofocus>
+      <input id="usuario" name="usuario" type="text" autocomplete="username" value="${esc(usuario)}"${usuario ? '' : ' autofocus'}>
       <label for="password">Contraseña</label>
-      <input id="password" name="password" type="password" autocomplete="current-password">
+      <input id="password" name="password" type="password" autocomplete="current-password"${usuario ? ' autofocus' : ''}>
       <button class="block" type="submit">Ingresar</button>
     </form>
   </div>
-</div>${LOGIN_SCRIPT}`;
+</div>`;
 }
 
 interface AdminPageCtx {
@@ -308,17 +282,6 @@ interface AdminPageCtx {
   createdFor?: string;
   error?: string;
 }
-
-const COPY_SCRIPT = `<script>
-document.addEventListener('click', function (e) {
-  var b = e.target.closest && e.target.closest('button.copy');
-  if (!b) return;
-  navigator.clipboard.writeText(b.getAttribute('data-url')).then(function () {
-    var prev = b.textContent; b.textContent = '¡Copiado!';
-    setTimeout(function () { b.textContent = prev; }, 1500);
-  });
-});
-</script>`;
 
 function copyButton(url: string): string {
   return `<button type="button" class="copy" data-url="${esc(url)}">Copiar URL</button>`;
@@ -393,8 +356,7 @@ ${created}${err}
 <table>
   <thead><tr><th>Persona</th><th>Email</th><th>Empresa</th><th>Creado</th><th>Subject</th><th>URL</th><th>Estado</th></tr></thead>
   <tbody>${rows}</tbody>
-</table>
-${COPY_SCRIPT}`;
+</table>`;
 }
 
 interface BulkCreated {
@@ -431,8 +393,7 @@ function bulkResultPage(created: BulkCreated[], skipped: Array<{ line: string; r
   return `<h1>Carga masiva de accesos</h1>
 <p><a href="/admin">← Volver a accesos</a></p>
 ${createdBlock}
-${skippedBlock}
-${COPY_SCRIPT}`;
+${skippedBlock}`;
 }
 
 function tokenStatus(activo: boolean | null): string {
@@ -894,7 +855,9 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     );
   }
 
-  const { pathname, searchParams } = new URL(request.url);
+  const url = new URL(request.url);
+  const { pathname, searchParams } = url;
+  const attrs = cookieAttrs(url);
   const method = request.method;
   const cookieToken = (): string => parseCookies(request.headers.get('Cookie'))[COOKIE] ?? '';
 
@@ -902,12 +865,8 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const f = await request.formData();
     const usuario = String(f.get('usuario') ?? '').trim();
     const password = String(f.get('password') ?? '');
-    // The page's script asks for JSON; a plain form post gets the page or a redirect.
-    const json = (request.headers.get('Accept') ?? '').includes('application/json');
     const negar = (mensaje: string, status: number, headers: Record<string, string> = {}) =>
-      json
-        ? Response.json({ error: mensaje }, { status, headers })
-        : page('Administración de accesos', loginPage(mensaje), status, headers);
+      page('Administración de accesos', loginPage(mensaje, usuario), status, headers);
     const rechazo = () => negar('Usuario o contraseña incorrectos.', 401);
     if (!usuario || !password) return rechazo();
     const clave = claveLimite(request.headers.get('CF-Connecting-IP') ?? '', usuario);
@@ -920,14 +879,13 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     const token = await deps.login(usuario, password);
     if (!token) return rechazo();
     await sinFallar('clear admin login attempts', async () => deps.loginOk?.(clave));
-    const cookie = { 'Set-Cookie': `${COOKIE}=${token}; ${COOKIE_ATTRS}; Max-Age=28800` };
-    return json ? Response.json({ ok: true }, { headers: cookie }) : redirect('/admin', cookie);
+    return redirect('/admin', { 'Set-Cookie': `${COOKIE}=${token}; ${attrs}; Max-Age=28800` });
   }
 
   if (pathname === '/admin/logout' && method === 'POST') {
     const t = cookieToken();
     if (t && deps.logout) await deps.logout(t);
-    return redirect('/admin', { 'Set-Cookie': `${COOKIE}=; ${COOKIE_ATTRS}; Max-Age=0` });
+    return redirect('/admin', { 'Set-Cookie': `${COOKIE}=; ${attrs}; Max-Age=0` });
   }
 
   // Every route below requires a valid admin session.

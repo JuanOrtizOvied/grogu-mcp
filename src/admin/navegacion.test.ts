@@ -1,0 +1,195 @@
+import { describe, it, expect, vi } from 'vitest';
+import { NAVEGACION_SCRIPT } from './navegacion.js';
+
+// Runs the console's navigation script against a minimal stand-in for the browser.
+// The page "HTML" here is "title|content".
+const ORIGIN = 'https://x';
+
+interface Pagina {
+  html: string;
+  status?: number;
+  url?: string;
+  redirected?: boolean;
+  tipo?: string;
+}
+
+function navegador(responder: () => Promise<Pagina>) {
+  const oyentes: Record<string, (e: any) => void> = {};
+  const avisos: Array<{ textContent: string; className: string }> = [];
+  const main = {
+    innerHTML: 'inicial',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    setAttribute: vi.fn(),
+    removeAttribute: vi.fn(),
+    focus: vi.fn(),
+    prepend: (a: (typeof avisos)[number]) => avisos.push(a),
+  };
+  const document = {
+    title: 'Inicio',
+    querySelector: () => main,
+    getElementById: () => null,
+    createElement: () => ({ textContent: '', className: '', setAttribute() {}, scrollIntoView() {} }),
+    addEventListener: (t: string, fn: (e: any) => void) => (oyentes[t] = fn),
+  };
+  const location = { origin: ORIGIN, pathname: '/admin', href: ORIGIN + '/admin' };
+  const poner = (_: unknown, __: string, url: string) => {
+    location.href = url;
+    location.pathname = new URL(url).pathname;
+  };
+  const history = { pushState: vi.fn(poner), replaceState: vi.fn(poner) };
+  const fetch = vi.fn(async (_url: string, _init?: Record<string, unknown>) => {
+    const r = await responder();
+    return {
+      status: r.status ?? 200,
+      url: r.url ?? ORIGIN + '/admin',
+      redirected: r.redirected ?? false,
+      headers: { get: () => r.tipo ?? 'text/html; charset=utf-8' },
+      text: async () => r.html,
+    };
+  });
+  class DOMParser {
+    parseFromString(html: string) {
+      const [title, contenido] = html.split('|');
+      return { title, querySelector: () => (contenido === undefined ? null : { innerHTML: contenido }) };
+    }
+  }
+  class FormData {
+    constructor(readonly de: unknown) {}
+  }
+  class URLSearchParams {
+    constructor(readonly datos: FormData) {}
+  }
+  const window = { addEventListener: (t: string, fn: (e: any) => void) => (oyentes[t] = fn), scrollTo: vi.fn() };
+  const deps = { document, window, location, history, fetch, DOMParser, FormData, URLSearchParams, URL };
+  new Function(...Object.keys(deps), NAVEGACION_SCRIPT)(...Object.values(deps));
+
+  const boton = { disabled: false };
+  const formulario = (action = '/admin/login', falla: string | null = null) => ({
+    getAttribute: (n: string) => (n === 'action' ? action : n === 'data-falla' ? falla : null),
+  });
+  const enviar = (f = formulario(), defaultPrevented = false) => {
+    const e = { target: f, submitter: boton, defaultPrevented, preventDefault: vi.fn() };
+    oyentes.submit(e);
+    return e;
+  };
+  const clic = (href: string, extra: Record<string, unknown> = {}) => {
+    const a = { href: new URL(href, ORIGIN).href, target: '' };
+    const e = {
+      target: { closest: (s: string) => (s.startsWith('a') ? a : null) },
+      button: 0,
+      defaultPrevented: false,
+      preventDefault: vi.fn(),
+      ...extra,
+    };
+    oyentes.click(e);
+    return e;
+  };
+  const listo = () => new Promise((r) => setTimeout(r, 0));
+  return { main, document, location, history, fetch, avisos, boton, formulario, enviar, clic, listo, oyentes };
+}
+
+describe('console navigation without reloads', () => {
+  it('sends a form in the background and shows a rejection in place, keeping the address', async () => {
+    const n = navegador(async () => ({ html: 'Login|Usuario o contraseña incorrectos.', status: 401, url: ORIGIN + '/admin/login' }));
+    const f = n.formulario();
+    const e = n.enviar(f);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(n.boton.disabled).toBe(true);
+    const [url, init] = n.fetch.mock.calls[0];
+    expect(url).toBe('/admin/login');
+    expect(init?.method).toBe('POST');
+    expect((init?.body as any).datos.de).toBe(f);
+    await n.listo();
+    expect(n.main.innerHTML).toBe('Usuario o contraseña incorrectos.');
+    expect(n.boton.disabled).toBe(false);
+    expect(n.location.pathname).toBe('/admin');
+    expect(n.history.pushState).not.toHaveBeenCalled();
+  });
+
+  it('follows the redirect of a form and takes its address and title', async () => {
+    const n = navegador(async () => ({ html: 'Ficha|datos', redirected: true, url: ORIGIN + '/admin/investors/u1' }));
+    n.enviar();
+    await n.listo();
+    expect(n.history.pushState).toHaveBeenCalledWith(null, '', ORIGIN + '/admin/investors/u1');
+    expect(n.document.title).toBe('Ficha');
+    expect(n.main.innerHTML).toBe('datos');
+  });
+
+  it('does not add a history entry when the address stays the same', async () => {
+    const n = navegador(async () => ({ html: 'Panel|panel', redirected: true }));
+    n.enviar();
+    await n.listo();
+    expect(n.history.pushState).not.toHaveBeenCalled();
+    expect(n.main.innerHTML).toBe('panel');
+  });
+
+  it('respects a cancelled confirmation', () => {
+    const n = navegador(async () => ({ html: 'a|b' }));
+    n.enviar(n.formulario('/admin/tokens/deactivate'), true);
+    expect(n.fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not send twice or leave while a form is on its way', async () => {
+    const n = navegador(async () => ({ html: 'Acceso creado|clave única', url: ORIGIN + '/admin/x' }));
+    n.enviar();
+    n.enviar();
+    expect(n.clic('/admin/investors').preventDefault).toHaveBeenCalled();
+    expect(n.fetch).toHaveBeenCalledTimes(1);
+    await n.listo();
+    expect(n.main.innerHTML).toBe('clave única');
+  });
+
+  it('opens console links in place', async () => {
+    const n = navegador(async () => ({ html: 'Inversionistas|lista', url: ORIGIN + '/admin/investors' }));
+    expect(n.clic('/admin/investors').preventDefault).toHaveBeenCalled();
+    await n.listo();
+    expect(n.location.pathname).toBe('/admin/investors');
+    expect(n.main.innerHTML).toBe('lista');
+  });
+
+  it('leaves downloads, other sites, other paths and new-tab clicks to the browser', () => {
+    const n = navegador(async () => ({ html: 'a|b' }));
+    const eventos = [
+      n.clic('/admin/investors/u1/excel'),
+      n.clic('https://otro.com/admin'),
+      n.clic('/api/docs'),
+      n.clic('/administrar'),
+      n.clic('/admin/investors', { metaKey: true }),
+      n.clic('/admin/investors', { ctrlKey: true }),
+      n.clic('/admin/investors', { button: 1 }),
+    ];
+    for (const e of eventos) expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(n.fetch).not.toHaveBeenCalled();
+  });
+
+  it('loads the page again on back/forward without adding history', async () => {
+    const n = navegador(async () => ({ html: 'Inversionistas|lista', url: ORIGIN + '/admin/investors' }));
+    n.location.href = ORIGIN + '/admin/investors';
+    n.oyentes.popstate({});
+    await n.listo();
+    expect(n.fetch.mock.calls[0][0]).toBe(ORIGIN + '/admin/investors');
+    expect(n.main.innerHTML).toBe('lista');
+    expect(n.history.pushState).not.toHaveBeenCalled();
+  });
+
+  it('keeps the page and explains a failure', async () => {
+    const fallas: Array<() => Promise<Pagina>> = [
+      async () => Promise.reject(new Error('offline')),
+      async () => ({ html: 'Error 1101', status: 500 }),
+      async () => ({ html: '{}', tipo: 'application/json' }),
+    ];
+    for (const falla of fallas) {
+      const n = navegador(falla);
+      n.enviar(n.formulario('/admin/login', 'No se pudo iniciar sesión. Inténtalo de nuevo.'));
+      await n.listo();
+      expect(n.avisos.map((a) => a.textContent)).toEqual(['No se pudo iniciar sesión. Inténtalo de nuevo.']);
+      expect(n.main.innerHTML).toBe('inicial');
+      expect(n.boton.disabled).toBe(false);
+    }
+    const n = navegador(fallas[0]);
+    n.enviar(n.formulario('/admin/tokens'));
+    await n.listo();
+    expect(n.avisos[0].textContent).toContain('Comprueba si el cambio se aplicó');
+  });
+});

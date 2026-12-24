@@ -1,0 +1,105 @@
+/**
+ * Makes the server-rendered console behave like a single-page app: links and forms are
+ * fetched in the background and only <main> is replaced. Every route keeps answering
+ * full pages and redirects, so the console still works without JavaScript.
+ *
+ * - A form's result page (it may hold a one-time password) never takes a new address,
+ *   so reloading cannot repeat the action.
+ * - While a form is on its way nothing else is sent or opened, so its answer is not lost.
+ * - Excel downloads and new-tab clicks are left to the browser.
+ */
+export const NAVEGACION_SCRIPT = `
+(function () {
+  var main = document.querySelector('main');
+  var turno = 0;
+  var enviando = false;
+
+  function mostrar(html, url, agregar) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var nuevo = doc.querySelector('main');
+    if (!nuevo) throw new Error('unexpected page');
+    var otraPagina = !agregar || (url && new URL(url).pathname !== location.pathname);
+    if (url && agregar && url !== location.href) history.pushState(null, '', url);
+    document.title = doc.title;
+    main.innerHTML = nuevo.innerHTML;
+    // Scripts set through innerHTML do not run; the notices use one to clean the address.
+    main.querySelectorAll('script').forEach(function (viejo) {
+      var s = document.createElement('script');
+      s.textContent = viejo.textContent;
+      viejo.replaceWith(s);
+    });
+    var foco = main.querySelector('[autofocus]');
+    (foco || main).focus({ preventScroll: true });
+    var aviso = main.querySelector('.banner');
+    if (aviso) aviso.scrollIntoView({ block: 'nearest' });
+    else if (otraPagina) window.scrollTo(0, 0);
+  }
+
+  function fallar(mensaje) {
+    var previo = document.getElementById('aviso-red');
+    if (previo) previo.remove();
+    var aviso = document.createElement('div');
+    aviso.id = 'aviso-red';
+    aviso.className = 'banner err';
+    aviso.setAttribute('role', 'alert');
+    aviso.textContent = mensaje;
+    main.prepend(aviso);
+    aviso.scrollIntoView({ block: 'nearest' });
+  }
+
+  function pedir(url, opciones, agregar, mensajeFalla) {
+    var mio = ++turno;
+    main.setAttribute('aria-busy', 'true');
+    return fetch(url, opciones)
+      .then(function (res) {
+        if ((res.headers.get('Content-Type') || '').indexOf('text/html') !== 0) throw new Error('not a page');
+        return res.text().then(function (html) {
+          if (mio === turno) mostrar(html, !opciones || res.redirected ? res.url : null, agregar);
+        });
+      })
+      .catch(function () { if (mio === turno) fallar(mensajeFalla); })
+      .then(function () { if (mio === turno) main.removeAttribute('aria-busy'); });
+  }
+
+  var FALLA_PAGINA = 'No se pudo cargar la página. Inténtalo de nuevo.';
+  var FALLA_FORM = 'No se recibió una respuesta válida. Comprueba si el cambio se aplicó antes de repetirlo.';
+
+  document.addEventListener('submit', function (e) {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    if (enviando) return;
+    var form = e.target;
+    var boton = e.submitter;
+    var datos = new URLSearchParams(new FormData(form));
+    enviando = true;
+    if (boton) boton.disabled = true;
+    pedir(form.getAttribute('action'), { method: 'POST', body: datos }, true, form.getAttribute('data-falla') || FALLA_FORM)
+      .then(function () {
+        enviando = false;
+        if (boton) boton.disabled = false;
+      });
+  });
+
+  document.addEventListener('click', function (e) {
+    var copiar = e.target.closest('button.copy');
+    if (copiar) {
+      navigator.clipboard.writeText(copiar.getAttribute('data-url')).then(function () {
+        copiar.textContent = '¡Copiado!';
+        setTimeout(function () { copiar.textContent = 'Copiar URL'; }, 1500);
+      });
+      return;
+    }
+    var a = e.target.closest('a[href]');
+    if (!a || a.target || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var url = new URL(a.href);
+    var consola = url.pathname === '/admin' || url.pathname.indexOf('/admin/') === 0;
+    if (url.origin !== location.origin || !consola || url.pathname.slice(-6) === '/excel') return;
+    e.preventDefault();
+    if (!enviando) pedir(url.href, undefined, true, FALLA_PAGINA);
+  });
+
+  window.addEventListener('popstate', function () {
+    if (!enviando) pedir(location.href, undefined, false, FALLA_PAGINA);
+  });
+})();
+`;

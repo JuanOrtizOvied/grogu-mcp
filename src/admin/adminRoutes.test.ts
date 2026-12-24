@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { handleAdmin, type AdminDeps } from './adminRoutes.js';
+import { NAVEGACION_SCRIPT } from './navegacion.js';
 import type { AccessTokenRow } from '../db/accessTokens.js';
 
 const PUBLIC_URL = 'https://grogu.example.workers.dev';
@@ -53,103 +54,41 @@ describe('handleAdmin', () => {
     expect(res.status).toBe(503);
   });
 
-  describe('login without reloading the page', () => {
-    const intento = (deps: AdminDeps, password: string) => {
-      const req = form('https://x/admin/login', { usuario: 'root', password });
-      req.headers.set('Accept', 'application/json');
-      return handleAdmin(req, deps);
-    };
+  describe('session cookie', () => {
+    const cookie = async (url: string) =>
+      (await handleAdmin(form(url, { usuario: 'root', password: 'pw' }), fakeDeps().deps)).headers.get('Set-Cookie');
 
-    it('answers a valid login with JSON and the session cookie, not a redirect', async () => {
-      const { deps } = fakeDeps();
-      const res = await intento(deps, 'pw');
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ ok: true });
-      expect(res.headers.get('Set-Cookie')).toMatch(/^grogu_admin=session-token-abc; HttpOnly; Secure; SameSite=Strict/);
-    });
-
-    it('answers a rejected login with the message only', async () => {
-      const { deps } = fakeDeps();
-      const res = await intento(deps, 'nope');
-      expect(res.status).toBe(401);
-      expect(await res.json()).toEqual({ error: 'Usuario o contraseña incorrectos.' });
-      expect(res.headers.get('Set-Cookie')).toBeNull();
-    });
-
-    it('answers a blocked login with the wait', async () => {
-      const { deps } = fakeDeps({ loginGate: async () => 125 });
-      const res = await intento(deps, 'pw');
-      expect(res.status).toBe(429);
-      expect(res.headers.get('Retry-After')).toBe('125');
-      expect(await res.json()).toEqual({ error: 'Demasiados intentos. Inténtalo de nuevo en 3 minutos.' });
-    });
-
-    // Runs the page's own script against a minimal stand-in for the browser.
-    async function enviar(respuesta: () => Promise<Response>) {
-      const { deps } = fakeDeps();
-      const html = await (await handleAdmin(new Request('https://x/admin'), deps)).text();
-      const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
-      let submit: (e: unknown) => void = () => {};
-      const boton = { disabled: false };
-      const clave = { value: 'pw', focus: vi.fn() };
-      const aviso = { textContent: '', hidden: true };
-      const formulario = {
-        action: '/admin/login',
-        addEventListener: (_: string, fn: (e: unknown) => void) => (submit = fn),
-        querySelector: () => boton,
-      };
-      const porId: Record<string, unknown> = { 'login-form': formulario, 'login-error': aviso, password: clave };
-      const location = { assign: vi.fn() };
-      const fetchFalso = vi.fn((_url: string, _init: Record<string, unknown>) => respuesta());
-      new Function('document', 'fetch', 'location', 'FormData', 'URLSearchParams', script)(
-        { getElementById: (id: string) => porId[id] },
-        fetchFalso,
-        location,
-        class {
-          constructor(readonly de: unknown) {}
-        },
-        class {
-          constructor(readonly datos: { de: unknown }) {}
-        },
-      );
-      const preventDefault = vi.fn();
-      submit({ preventDefault });
-      const enCurso = boton.disabled;
-      await new Promise((r) => setTimeout(r, 0));
-      return { preventDefault, enCurso, boton, clave, aviso, location, fetchFalso, formulario };
-    }
-
-    it('shows the error in place, without navigating', async () => {
-      const r = await enviar(async () => Response.json({ error: 'Usuario o contraseña incorrectos.' }, { status: 401 }));
-      expect(r.preventDefault).toHaveBeenCalled();
-      expect(r.enCurso).toBe(true);
-      expect(r.aviso).toEqual({ textContent: 'Usuario o contraseña incorrectos.', hidden: false });
-      expect(r.location.assign).not.toHaveBeenCalled();
-      expect(r.boton.disabled).toBe(false);
-      expect(r.clave.value).toBe('');
-    });
-
-    it('enters the console only after a valid login', async () => {
-      const r = await enviar(async () => Response.json({ ok: true }));
-      expect(r.location.assign).toHaveBeenCalledWith('/admin');
-      const [url, init] = r.fetchFalso.mock.calls[0];
-      expect(url).toBe('/admin/login');
-      expect(init).toMatchObject({ method: 'POST', headers: { Accept: 'application/json' } });
-      expect((init.body as { datos: { de: unknown } }).datos.de).toBe(r.formulario);
-      expect(r.aviso.hidden).toBe(true);
-    });
-
-    it('explains a server or network failure instead of staying silent', async () => {
-      for (const falla of [
-        async () => new Response('<html>', { status: 500 }),
-        async (): Promise<Response> => Promise.reject(new Error('offline')),
-      ]) {
-        const r = await enviar(falla);
-        expect(r.aviso).toEqual({ textContent: 'No se pudo iniciar sesión. Inténtalo de nuevo.', hidden: false });
-        expect(r.boton.disabled).toBe(false);
-        expect(r.location.assign).not.toHaveBeenCalled();
+    // Safari drops Secure cookies on http://localhost, so a valid login came back to the form.
+    it('drops Secure only for http on the local machine', async () => {
+      for (const host of ['localhost:8787', '127.0.0.1:8787', '[::1]:8787']) {
+        expect(await cookie(`http://${host}/admin/login`)).toBe(
+          `grogu_admin=${SESSION}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=28800`,
+        );
+      }
+      for (const url of ['https://x/admin/login', 'https://localhost/admin/login', 'http://x/admin/login', 'http://localhost.x.com/admin/login']) {
+        expect(await cookie(url)).toContain('; Secure;');
       }
     });
+
+    it('clears the cookie with the same attributes on logout', async () => {
+      const res = await handleAdmin(form('http://localhost:8787/admin/logout', {}, `grogu_admin=${SESSION}`), fakeDeps().deps);
+      expect(res.headers.get('Set-Cookie')).toBe('grogu_admin=; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=0');
+    });
+  });
+
+  it('keeps the typed username (escaped) after a rejected login, never the password', async () => {
+    const res = await handleAdmin(form('https://x/admin/login', { usuario: '"><b>ana', password: 'clave-mala' }), fakeDeps().deps);
+    const html = await res.text();
+    expect(html).toContain('value="&quot;&gt;&lt;b&gt;ana"');
+    expect(html).not.toContain('clave-mala');
+  });
+
+  it('serves the navigation script on every page, with and without a session', async () => {
+    const { deps } = fakeDeps();
+    for (const c of ['', `grogu_admin=${SESSION}`]) {
+      const res = await handleAdmin(new Request('https://x/admin', { headers: { Cookie: c } }), deps);
+      expect(await res.text()).toContain(`<script>${NAVEGACION_SCRIPT}</script></body>`);
+    }
   });
 
   describe('login attempt limit', () => {
