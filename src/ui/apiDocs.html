@@ -208,6 +208,18 @@ refresh revocado ya no sirve para renovar, y el access revocado deja de validar.
   "portafolio": {
     "version": 3,
     "completo": true,
+    "categorias": [
+      {
+        "numero": "04",
+        "nombre": "Acciones y bonos en bolsa",
+        "peso_pct": 42.5,
+        "subcategorias": [
+          { "id": "pub-rv-us-large", "nombre": "US Large Cap", "grupo": "Renta Variable Mercados Publicos", "peso_pct": 42.5 },
+          { "id": "pub-rv-us-mid-small", "nombre": "US Mid and Small Cap", "grupo": "Renta Variable Mercados Publicos", "peso_pct": 0 }
+        ]
+      }
+    ],
+    "sin_clasificar_pct": 0,
     "posiciones": [
       {
         "nombre": "Fondo Global de Acciones",
@@ -224,7 +236,30 @@ refresh revocado ya no sirve para renovar, y el access revocado deja de validar.
   <li><code>inversionista.id</code>: identificador del inversionista.</li>
   <li><code>portafolio.version</code>: número de versión del portafolio guardado (o <code>null</code>).</li>
   <li><code>portafolio.completo</code>: si el portafolio está marcado como completo (o <code>null</code>).</li>
+  <li><code>portafolio.categorias</code>: el portafolio con la <strong>misma estructura que el Excel descargable</strong>:
+  sus 6 categorías y, dentro de cada una, todas las subcategorías (líneas) de la plantilla, con los nombres
+  tal como aparecen en el Excel y su peso. Siempre vienen todas, en el orden de la plantilla, aunque estén en 0.</li>
+  <li><code>portafolio.sin_clasificar_pct</code>: peso que no se pudo asignar a ninguna subcategoría de la plantilla.</li>
+  <li><code>portafolio.posiciones</code>: la lista de posiciones, una por producto.</li>
 </ul>
+<table>
+  <thead><tr><th>Campo de <code>categorias[]</code></th><th>Tipo</th><th>Descripción</th></tr></thead>
+  <tbody>
+    <tr><td><code>numero</code></td><td>string</td><td>Número de la sección en la plantilla (<code>"01"</code> a <code>"06"</code>).</td></tr>
+    <tr><td><code>nombre</code></td><td>string</td><td>Nombre de la categoría, igual que en el Excel (p. ej. <code>"Acciones y bonos en bolsa"</code>).</td></tr>
+    <tr><td><code>peso_pct</code></td><td>number</td><td>Suma de los pesos de sus subcategorías, en <strong>%</strong>.</td></tr>
+    <tr><td><code>subcategorias</code></td><td>array</td><td>Las líneas de la categoría, con los campos de abajo.</td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th>Campo de <code>subcategorias[]</code></th><th>Tipo</th><th>Descripción</th></tr></thead>
+  <tbody>
+    <tr><td><code>id</code></td><td>string</td><td>Identificador estable de la subcategoría (no cambia aunque cambie el nombre).</td></tr>
+    <tr><td><code>nombre</code></td><td>string</td><td>Nombre de la línea, igual que en el Excel (p. ej. <code>"US Large Cap"</code>).</td></tr>
+    <tr><td><code>grupo</code></td><td>string</td><td>Grupo de la línea en el Excel (p. ej. <code>"Real Estate"</code>). Distingue líneas con el mismo nombre, como <code>"Perú"</code> en Club deals.</td></tr>
+    <tr><td><code>peso_pct</code></td><td>number</td><td>Peso de la subcategoría en el portafolio, en <strong>%</strong> (el valor de su celda Actual% en el Excel).</td></tr>
+  </tbody>
+</table>
 <table>
   <thead><tr><th>Campo de <code>posiciones[]</code></th><th>Tipo</th><th>Descripción</th></tr></thead>
   <tbody>

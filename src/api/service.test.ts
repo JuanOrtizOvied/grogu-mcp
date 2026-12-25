@@ -78,6 +78,26 @@ describe('portafolioService', () => {
     expect(JSON.stringify(body)).not.toMatch(/monto|"a":/);
   });
 
+  it('also lays the portfolio out in the Excel template sections and lines, with their weights', async () => {
+    const clasificado = {
+      ...portfolio,
+      items: [
+        { producto: 'A', metadata: { n: 'A', c: 'Renta variable', g: 'EEUU', liq: 'Alta', peso: 60, clasificacionTemplate: [{ leafId: 'pub-rv-us-large', portion: 1 }] } },
+        { producto: 'B', metadata: { n: 'B', c: 'Renta fija', g: 'Perú', liq: 'Media', peso: 40 } },
+      ],
+    };
+    const r = await portafolioService(deps({ getPortfolio: vi.fn(async () => clasificado) }), 'TKN');
+    const p = (r.body as any).portafolio;
+    const bolsa = p.categorias.find((c: any) => c.numero === '04');
+    expect(bolsa.nombre).toBe('Acciones y bonos en bolsa');
+    expect(bolsa.peso_pct).toBe(60);
+    expect(bolsa.subcategorias[0]).toEqual({ id: 'pub-rv-us-large', nombre: 'US Large Cap', grupo: 'Renta Variable Mercados Publicos', peso_pct: 60 });
+    expect(p.categorias).toHaveLength(6);
+    expect(p.sin_clasificar_pct).toBe(40);
+    expect(p.posiciones).toHaveLength(2);
+    expect(JSON.stringify(r.body)).not.toMatch(/clasificacionTemplate|sinClasificar|monto/);
+  });
+
   it('401 for a missing, invalid or expired token', async () => {
     expect((await portafolioService(deps(), '')).status).toBe(401);
     const bad = deps({ verifyApiToken: vi.fn(async () => null) });

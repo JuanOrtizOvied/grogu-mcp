@@ -1,6 +1,7 @@
 import { itemsToPosiciones } from '../mcp/userContext.js';
 import type { PortfolioItem } from '../db/portfolios.js';
 import type { ManifestoSnapshot } from '../db/manifestos.js';
+import { estructuraPortafolio } from '../domain/estructuraPlantilla.js';
 import type { TokenEmitido, PropositoToken, ParTokens } from '../db/apiTokens.js';
 import type { TokenIdentidad } from '../db/apiTokens.js';
 import type { Cuenta } from '../db/cuentas.js';
@@ -135,7 +136,9 @@ export async function portafolioService(deps: PortafolioDeps, rawToken: string):
   const portfolio = await deps.getPortfolio(ident.userId);
   if (!portfolio) return { status: 200, body: { inversionista: { id: ident.userId }, portafolio: null } };
 
-  const posiciones: PosicionApi[] = itemsToPosiciones(portfolio.items).map((p) => ({
+  const guardadas = itemsToPosiciones(portfolio.items);
+  const { categorias, sin_clasificar_pct } = estructuraPortafolio(guardadas);
+  const posiciones: PosicionApi[] = guardadas.map((p) => ({
     nombre: p.n,
     peso_pct: p.a,
     clase: p.c,
@@ -151,6 +154,9 @@ export async function portafolioService(deps: PortafolioDeps, rawToken: string):
       portafolio: {
         version: portfolio.version ?? null,
         completo: portfolio.completo ?? null,
+        // Same sections, lines and labels as the downloadable Excel template.
+        categorias,
+        sin_clasificar_pct,
         posiciones,
       },
     },
