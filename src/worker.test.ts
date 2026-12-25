@@ -59,6 +59,8 @@ describe('REST API (/api)', () => {
       apiLogout: async () => ({ status: 204, body: null }),
       apiPortafolio: async (raw) =>
         raw === 'TKN' ? { status: 200, body: { portafolio: { posiciones: [] } } } : { status: 401, body: { error: 'invalid_token' } },
+      apiManifiesto: async (raw) =>
+        raw === 'TKN' ? { status: 200, body: { manifiesto: { version: 1 } } } : { status: 401, body: { error: 'invalid_token' } },
       ...over,
     });
   const req = (path, init) => handleFetch(new Request(`${PUBLIC_URL}${path}`, init), apiDeps());
@@ -241,6 +243,20 @@ describe('REST API (/api)', () => {
     expect(off.status).toBe(404);
   });
 
+  it('GET /api/manifiesto passes the bearer token through and returns its status/body', async () => {
+    const ok = await req('/api/manifiesto', { headers: { Authorization: 'Bearer TKN' } });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ manifiesto: { version: 1 } });
+    const no = await req('/api/manifiesto', {});
+    expect(no.status).toBe(401);
+  });
+
+  it('manifiesto rejects the wrong method and 404s when not wired', async () => {
+    expect((await req('/api/manifiesto', { method: 'POST' })).status).toBe(405);
+    const off = await handleFetch(new Request(`${PUBLIC_URL}/api/manifiesto`), baseDeps());
+    expect(off.status).toBe(404);
+  });
+
   it('answers CORS preflight', async () => {
     const res = await req('/api/portafolio', { method: 'OPTIONS' });
     expect(res.status).toBe(204);
@@ -254,6 +270,7 @@ describe('REST API (/api)', () => {
     const body = await res.text();
     expect(body).toContain('/api/auth/login');
     expect(body).toContain('/api/portafolio');
+    expect(body).toContain('/api/manifiesto');
     // HEAD returns the headers with no body.
     const head = await handleFetch(new Request(`${PUBLIC_URL}/api/docs`, { method: 'HEAD' }), baseDeps());
     expect(head.status).toBe(200);

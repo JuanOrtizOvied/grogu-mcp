@@ -1,5 +1,6 @@
 import { itemsToPosiciones } from '../mcp/userContext.js';
 import type { PortfolioItem } from '../db/portfolios.js';
+import type { ManifestoSnapshot } from '../db/manifestos.js';
 import type { TokenEmitido, PropositoToken, ParTokens } from '../db/apiTokens.js';
 import type { TokenIdentidad } from '../db/apiTokens.js';
 import type { Cuenta } from '../db/cuentas.js';
@@ -151,6 +152,49 @@ export async function portafolioService(deps: PortafolioDeps, rawToken: string):
         version: portfolio.version ?? null,
         completo: portfolio.completo ?? null,
         posiciones,
+      },
+    },
+  };
+}
+
+export interface ManifiestoDeps {
+  verifyApiToken: (raw: string) => Promise<TokenIdentidad | null>;
+  getLatestManifesto: (userId: string) => Promise<ManifestoSnapshot | null>;
+}
+
+/**
+ * Resolve a token to its investor and return the latest version of their
+ * manifesto (its 5 sections, plus version and traceability). The manifesto is
+ * the investor's own prose, returned only to the holder of their access token;
+ * it carries no amounts, so there is nothing confidential to strip.
+ */
+export async function manifiestoService(deps: ManifiestoDeps, rawToken: string): Promise<RespuestaServicio> {
+  const ident = rawToken?.trim() ? await deps.verifyApiToken(rawToken) : null;
+  if (!ident) {
+    return { status: 401, body: { error: 'invalid_token', error_description: 'Token ausente, inválida o expirada.' } };
+  }
+  if (ident.proposito !== 'api') {
+    return { status: 401, body: { error: 'invalid_token', error_description: 'Usa el token de acceso, no el de refresh.' } };
+  }
+  if (!ident.userId) {
+    return {
+      status: 403,
+      body: { error: 'forbidden', error_description: 'Esta cuenta no es de un inversionista: no tiene manifiesto.' },
+    };
+  }
+  const snapshot = await deps.getLatestManifesto(ident.userId);
+  if (!snapshot) return { status: 200, body: { inversionista: { id: ident.userId }, manifiesto: null } };
+
+  return {
+    status: 200,
+    body: {
+      inversionista: { id: ident.userId },
+      manifiesto: {
+        version: snapshot.version,
+        titulo: snapshot.titulo,
+        creado_en: snapshot.createdAt,
+        ...(typeof snapshot.portfolioVersion === 'number' ? { version_portafolio: snapshot.portfolioVersion } : {}),
+        secciones: snapshot.secciones,
       },
     },
   };

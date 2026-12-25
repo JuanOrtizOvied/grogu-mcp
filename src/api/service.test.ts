@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { loginService, portafolioService, refreshService, logoutService } from './service.js';
+import { loginService, portafolioService, manifiestoService, refreshService, logoutService } from './service.js';
 
 const cuenta = { id: 'c1', userId: 'u1', username: 'ana', email: 'ana@x', passwordHash: 'H', rol: 'inversionista' as const, activo: true, createdAt: '' };
 
@@ -103,6 +103,77 @@ describe('portafolioService', () => {
     const r = await portafolioService(asRefresh, 'REF');
     expect(r.status).toBe(401);
     expect(asRefresh.getPortfolio).not.toHaveBeenCalled();
+  });
+});
+
+describe('manifiestoService', () => {
+  const ident = { tokenId: 't', cuentaId: 'c1', proposito: 'api' as const, rol: 'inversionista' as const, userId: 'u1', username: 'ana' };
+  const snapshot = {
+    titulo: 'Mi Filosofía de Inversión',
+    secciones: {
+      filosofia: 'Invierto a largo plazo.',
+      digo_vs_tengo: 'Digo pasivo, tengo activo.',
+      me_formo: 'Leo cartas anuales.',
+      principios: 'Diversificar.',
+      puntos_ciegos: 'Sesgo local.',
+    },
+    version: 2,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    portfolioVersion: 5,
+  };
+  const deps = (over = {}) => ({
+    verifyApiToken: vi.fn(async () => ident),
+    getLatestManifesto: vi.fn(async () => snapshot),
+    ...over,
+  });
+
+  it('returns the authenticated investor manifesto with its sections and traceability', async () => {
+    const d = deps();
+    const r = await manifiestoService(d, 'TKN');
+    expect(d.verifyApiToken).toHaveBeenCalledWith('TKN');
+    expect(d.getLatestManifesto).toHaveBeenCalledWith('u1');
+    expect(r.status).toBe(200);
+    const body = r.body as any;
+    expect(body.inversionista.id).toBe('u1');
+    expect(body.manifiesto.version).toBe(2);
+    expect(body.manifiesto.titulo).toBe('Mi Filosofía de Inversión');
+    expect(body.manifiesto.creado_en).toBe('2026-01-01T00:00:00.000Z');
+    expect(body.manifiesto.version_portafolio).toBe(5);
+    expect(body.manifiesto.secciones).toEqual(snapshot.secciones);
+  });
+
+  it('omits version_portafolio when the snapshot has none', async () => {
+    const { portfolioVersion: _omit, ...sinPortafolio } = snapshot;
+    const r = await manifiestoService(deps({ getLatestManifesto: vi.fn(async () => sinPortafolio) }), 'TKN');
+    expect((r.body as any).manifiesto.version_portafolio).toBeUndefined();
+  });
+
+  it('200 with a null manifiesto when the investor has none', async () => {
+    const r = await manifiestoService(deps({ getLatestManifesto: vi.fn(async () => null) }), 'TKN');
+    expect(r.status).toBe(200);
+    expect((r.body as any).manifiesto).toBeNull();
+    expect((r.body as any).inversionista.id).toBe('u1');
+  });
+
+  it('401 for a missing, invalid or expired token', async () => {
+    expect((await manifiestoService(deps(), '')).status).toBe(401);
+    const bad = deps({ verifyApiToken: vi.fn(async () => null) });
+    expect((await manifiestoService(bad, 'x')).status).toBe(401);
+    expect(bad.getLatestManifesto).not.toHaveBeenCalled();
+  });
+
+  it('401 when a refresh token is used as an access token', async () => {
+    const asRefresh = deps({ verifyApiToken: vi.fn(async () => ({ ...ident, proposito: 'refresh' as const })) });
+    const r = await manifiestoService(asRefresh, 'REF');
+    expect(r.status).toBe(401);
+    expect(asRefresh.getLatestManifesto).not.toHaveBeenCalled();
+  });
+
+  it('403 for an admin token: it has no investor manifesto', async () => {
+    const admin = deps({ verifyApiToken: vi.fn(async () => ({ ...ident, rol: 'admin' as const, userId: null })) });
+    const r = await manifiestoService(admin, 'A');
+    expect(r.status).toBe(403);
+    expect(admin.getLatestManifesto).not.toHaveBeenCalled();
   });
 });
 

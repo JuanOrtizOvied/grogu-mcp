@@ -44,7 +44,7 @@ import {
 } from './db/cuentas.js';
 import { issueApiToken, verifyApiToken, revokeApiToken, rotarRefreshToken } from './db/apiTokens.js';
 import { hashPassword, verifyPassword } from './auth/password.js';
-import { loginService, portafolioService, refreshService, logoutService } from './api/service.js';
+import { loginService, portafolioService, manifiestoService, refreshService, logoutService } from './api/service.js';
 import { registrarIntentoLogin, limpiarIntentosLogin, purgarIntentosLogin } from './db/intentosLogin.js';
 import { segundosDeEspera, claveLimite, sinFallar, VENTANA_MS } from './api/rateLimit.js';
 import { loadApiDocsHtml } from './ui/apiDocs.js';
@@ -108,6 +108,8 @@ export interface FetchDeps {
   loginOk?: (clave: string) => Promise<void>;
   /** Portfolio service: a bearer token -> { status, body }. Absent → /api/portafolio is 404. */
   apiPortafolio?: (rawToken: string) => Promise<{ status: number; body: unknown }>;
+  /** Manifesto service: a bearer token -> { status, body }. Absent → /api/manifiesto is 404. */
+  apiManifiesto?: (rawToken: string) => Promise<{ status: number; body: unknown }>;
 }
 
 const METADATA_PATH = '/.well-known/oauth-protected-resource';
@@ -167,7 +169,8 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
     pathname === '/api/auth/login' ||
     pathname === '/api/auth/refresh' ||
     pathname === '/api/auth/logout' ||
-    pathname === '/api/portafolio'
+    pathname === '/api/portafolio' ||
+    pathname === '/api/manifiesto'
   ) {
     const cors = {
       'Access-Control-Allow-Origin': '*',
@@ -237,11 +240,13 @@ export async function handleFetch(request: Request, deps: FetchDeps): Promise<Re
       return status === 204 ? new Response(null, { status, headers: cors }) : apiJson(out, status);
     }
 
-    // GET /api/portafolio
+    // GET /api/portafolio and GET /api/manifiesto both read the authenticated
+    // investor's data with the bearer access token.
     if (method !== 'GET') return apiJson({ error: 'method_not_allowed' }, 405);
-    if (!deps.apiPortafolio) return apiJson({ error: 'not_found' }, 404);
+    const servicio = pathname === '/api/manifiesto' ? deps.apiManifiesto : deps.apiPortafolio;
+    if (!servicio) return apiJson({ error: 'not_found' }, 404);
     const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.get('Authorization') ?? '');
-    const { status, body } = await deps.apiPortafolio(bearer?.[1] ?? '');
+    const { status, body } = await servicio(bearer?.[1] ?? '');
     return apiJson(body, status);
   }
 
@@ -572,6 +577,14 @@ export default {
             {
               verifyApiToken: (t) => verifyApiToken(grogu.executor, t),
               getPortfolio: (u) => getPortfolio(grogu.executor, u),
+            },
+            raw,
+          ),
+        apiManifiesto: (raw) =>
+          manifiestoService(
+            {
+              verifyApiToken: (t) => verifyApiToken(grogu.executor, t),
+              getLatestManifesto: (u) => getLatestManifesto(grogu.executor, u),
             },
             raw,
           ),

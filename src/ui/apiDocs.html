@@ -60,8 +60,8 @@
 <body>
 <div class="wrap">
 <header>
-  <h1>API de SABBI — Autenticación y Portafolio</h1>
-  <p class="lead">API REST para que otro sistema autentique a un inversionista y lea su portafolio.</p>
+  <h1>API de SABBI — Autenticación, Portafolio y Manifiesto</h1>
+  <p class="lead">API REST para que otro sistema autentique a un inversionista y lea su portafolio y su manifiesto.</p>
 </header>
 
 <p>Son dos servicios:</p>
@@ -70,6 +70,7 @@
   <li><code>POST /api/auth/refresh</code> — canjea el refresh token por un par nuevo, sin volver a pedir credenciales.</li>
   <li><code>POST /api/auth/logout</code> — revoca los tokens para cerrar sesión.</li>
   <li><code>GET /api/portafolio</code> — con el token de acceso, devuelve el portafolio del inversionista.</li>
+  <li><code>GET /api/manifiesto</code> — con el token de acceso, devuelve el manifiesto del inversionista.</li>
 </ol>
 
 <div class="note">
@@ -260,6 +261,67 @@ refresh revocado ya no sirve para renovar, y el access revocado deja de validar.
 <pre><code>curl -s https://&lt;tu-worker&gt;.workers.dev/api/portafolio \
   -H "Authorization: Bearer $TOKEN"</code></pre>
 
+<h2>5. Obtener el manifiesto</h2>
+<p>Devuelve la última versión del manifiesto ("Mi Filosofía de Inversión") del inversionista dueño del token de acceso.</p>
+<div class="endpoint"><span class="method get">GET</span> /api/manifiesto</div>
+<p><code>Authorization: Bearer &lt;token&gt;</code></p>
+<p>El token va en la cabecera <code>Authorization</code> con el prefijo <code>Bearer&nbsp;</code>.</p>
+
+<h3>Respuesta <code>200 OK</code> (con manifiesto)</h3>
+<pre><code>{
+  "inversionista": { "id": "a1b2c3d4-..." },
+  "manifiesto": {
+    "version": 3,
+    "titulo": "Mi Filosofía de Inversión",
+    "creado_en": "2026-01-01T00:00:00.000Z",
+    "version_portafolio": 5,
+    "secciones": {
+      "filosofia": "…",
+      "digo_vs_tengo": "…",
+      "me_formo": "…",
+      "principios": "…",
+      "puntos_ciegos": "…"
+    }
+  }
+}</code></pre>
+<ul>
+  <li><code>inversionista.id</code>: identificador del inversionista.</li>
+  <li><code>manifiesto.version</code>: número de versión del manifiesto (el historial es incremental).</li>
+  <li><code>manifiesto.titulo</code>: título del manifiesto.</li>
+  <li><code>manifiesto.creado_en</code>: fecha de creación de esa versión (ISO 8601).</li>
+  <li><code>manifiesto.version_portafolio</code>: versión del portafolio vigente cuando se guardó (se omite si no había).</li>
+  <li><code>manifiesto.secciones</code>: las 5 secciones fijas, cada una como texto.</li>
+</ul>
+<table>
+  <thead><tr><th>Sección de <code>secciones</code></th><th>Descripción</th></tr></thead>
+  <tbody>
+    <tr><td><code>filosofia</code></td><td>Filosofía de inversión.</td></tr>
+    <tr><td><code>digo_vs_tengo</code></td><td>Lo que dice frente a lo que realmente tiene.</td></tr>
+    <tr><td><code>me_formo</code></td><td>Cómo se informa y forma criterio.</td></tr>
+    <tr><td><code>principios</code></td><td>Principios que sigue.</td></tr>
+    <tr><td><code>puntos_ciegos</code></td><td>Puntos ciegos reconocidos.</td></tr>
+  </tbody>
+</table>
+
+<h3>Respuesta <code>200 OK</code> (sin manifiesto)</h3>
+<p>Si el inversionista aún no tiene un manifiesto guardado:</p>
+<pre><code>{ "inversionista": { "id": "a1b2c3d4-..." }, "manifiesto": null }</code></pre>
+
+<h3>Errores</h3>
+<table>
+  <thead><tr><th>Código</th><th><code>error</code></th><th>Cuándo</th></tr></thead>
+  <tbody>
+    <tr><td><code>401</code></td><td><code>invalid_token</code></td><td>Token ausente, inválido o expirado. También si se envía un <code>refresh_token</code> aquí: solo sirve el token de acceso.</td></tr>
+    <tr><td><code>403</code></td><td><code>forbidden</code></td><td>El token es de una cuenta que no es de inversionista (p. ej. admin): no tiene manifiesto.</td></tr>
+    <tr><td><code>405</code></td><td><code>method_not_allowed</code></td><td>Se usó un método distinto de <code>GET</code>.</td></tr>
+  </tbody>
+</table>
+<p>Cada error trae también <code>error_description</code> con el detalle en español.</p>
+
+<h3>Ejemplo (curl)</h3>
+<pre><code>curl -s https://&lt;tu-worker&gt;.workers.dev/api/manifiesto \
+  -H "Authorization: Bearer $TOKEN"</code></pre>
+
 <h2>Flujo completo (ejemplo)</h2>
 <pre><code>BASE="https://&lt;tu-worker&gt;.workers.dev"
 
@@ -270,8 +332,9 @@ RESP=$(curl -s -X POST "$BASE/api/auth/login" \
 TOKEN=$(echo "$RESP"   | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
 REFRESH=$(echo "$RESP" | python3 -c 'import sys,json; print(json.load(sys.stdin)["refresh_token"])')
 
-# 2) Portafolio con el token de acceso
+# 2) Portafolio y manifiesto con el token de acceso
 curl -s "$BASE/api/portafolio" -H "Authorization: Bearer $TOKEN"
+curl -s "$BASE/api/manifiesto" -H "Authorization: Bearer $TOKEN"
 
 # 3) Cuando el acceso expire, renueva con el refresh (y guarda el nuevo refresh)
 curl -s -X POST "$BASE/api/auth/refresh" \
@@ -296,7 +359,7 @@ curl -s -X POST "$BASE/api/auth/refresh" \
 </ul>
 
 <footer>
-  API de SABBI · documentación pública de los servicios de autenticación y portafolio.
+  API de SABBI · documentación pública de los servicios de autenticación, portafolio y manifiesto.
 </footer>
 </div>
 </body>
