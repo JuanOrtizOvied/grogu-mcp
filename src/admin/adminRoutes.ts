@@ -546,7 +546,7 @@ function investorsPage(list: InvestorSummary[], reseteo: string | null = null, e
             </tr>`;
           })
           .join('');
-  const editar = editable ? list.filter((i) => i.activo !== null).map(investorEditDialog).join('\n') : '';
+  const editar = editable ? list.filter((i) => i.activo !== null).map((i) => investorEditDialog(i)).join('\n') : '';
   return `<h1>Inversionistas</h1>
 ${error ? `<div class="banner err" role="alert">${esc(error)}</div>` : ''}
 ${mensajeReseteo(reseteo)}
@@ -574,11 +574,12 @@ function investorRowActions(i: InvestorSummary, editable: boolean): string {
 }
 
 /** Per-row modal to edit an investor's identity (the same access-token fields). */
-function investorEditDialog(i: InvestorSummary): string {
+function investorEditDialog(i: InvestorSummary, volver?: string): string {
   return modal(
     `dlg-editar-inv-${i.userId}`,
     `Editar ${personName(i)}`,
     `<form class="card" method="post" action="/admin/investors/${encodeURIComponent(i.userId)}/editar">
+  ${volver ? `<input type="hidden" name="volver" value="${esc(volver)}">` : ''}
   <label>Nombre *<input name="nombre" required value="${esc(i.nombre ?? '')}"></label>
   <label>Apellidos *<input name="apellidos" required value="${esc(i.apellidos ?? '')}"></label>
   <label>Email<input name="email" type="email" value="${esc(i.tokenEmail ?? '')}"></label>
@@ -970,8 +971,9 @@ ${campoBusqueda('tabla-admins')}
 </form>`;
 }
 
-function investorDetailPage(d: InvestorDetail, reseteo: string | null, acceso: string | null): string {
+function investorDetailPage(d: InvestorDetail, reseteo: string | null, acceso: string | null, editable = false): string {
   const i = d.investor;
+  const puedeEditar = editable && i.activo !== null;
   const hayFilosofia = !!d.manifesto || d.conversacion.turnos.length > 0 || d.conversacion.temas.length > 0;
   return `<h1>${esc(personName(i))}</h1>
 <p><a href="/admin/investors">← Volver a inversionistas</a></p>
@@ -983,7 +985,7 @@ ${section('Identidad', `<dl>
   <dt>Subject</dt><dd><code>${esc(i.oauth_sub)}</code></dd>
   <dt>Primer uso</dt><dd>${esc(i.created_at)}</dd>
   <dt>Token</dt><dd>${tokenStatus(i.activo)}</dd>
-</dl>`)}
+</dl>${puedeEditar ? `<p><button type="button" data-open="dlg-editar-inv-${esc(i.userId)}">Editar</button></p>${investorEditDialog(i, 'detalle')}` : ''}`)}
 ${section('Acceso del inversionista', accesoSection(i.userId, d.acceso))}
 ${section(
   'Portafolio',
@@ -1152,7 +1154,8 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
     if (!inv) return errorPage('No se encontró el inversionista a editar.', 404);
     const actualizado = await deps.updateAccessToken(inv.investor.oauth_sub, identity);
     if (!actualizado) return errorPage('Este inversionista no tiene un acceso que editar.', 404);
-    return redirect('/admin/investors');
+    const volver = String(f.get('volver') ?? '');
+    return redirect(volver === 'detalle' ? `/admin/investors/${encodeURIComponent(userId)}` : '/admin/investors');
   }
 
   const resetMatch = /^\/admin\/investors\/([^/]+)\/resetear\/([^/]+)$/.exec(pathname);
@@ -1245,7 +1248,7 @@ export async function handleAdmin(request: Request, deps: AdminDeps): Promise<Re
         404,
       );
     }
-    return vista('Inversionista', investorDetailPage(detail, searchParams.get('reseteo'), searchParams.get('acceso')));
+    return vista('Inversionista', investorDetailPage(detail, searchParams.get('reseteo'), searchParams.get('acceso'), !!deps.updateAccessToken));
   }
 
   if (pathname === '/admin/tokens' && method === 'POST') {

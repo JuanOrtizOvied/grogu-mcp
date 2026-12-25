@@ -826,6 +826,20 @@ describe('reset portfolio / philosophy', () => {
   const ver = async (deps: AdminDeps, url: string, method = 'GET') =>
     handleAdmin(new Request(url, { method, headers: { Cookie: await login(deps) } }), deps);
 
+  it('offers an Editar modal on the detail page that returns to the ficha', async () => {
+    const { deps } = fakeDeps({ getInvestor: async () => detalle(), updateAccessToken: vi.fn(async () => null) });
+    const body = await (await ver(deps, 'https://x/admin/investors/u1')).text();
+    expect(body).toContain('data-open="dlg-editar-inv-u1"');
+    expect(body).toContain('id="dlg-editar-inv-u1"');
+    expect(body).toContain('name="volver" value="detalle"');
+  });
+
+  it('hides the detail Editar when editing is not wired', async () => {
+    const { deps } = fakeDeps({ getInvestor: async () => detalle() });
+    const body = await (await ver(deps, 'https://x/admin/investors/u1')).text();
+    expect(body).not.toContain('data-open="dlg-editar-inv-u1"');
+  });
+
   it('offers both resets, each with a confirmation, and lists what is inactive', async () => {
     const { deps } = fakeDeps({ getInvestor: async () => detalle() });
     const body = await (await ver(deps, 'https://x/admin/investors/u1')).text();
@@ -1150,6 +1164,14 @@ describe('inversionistas: edit and per-row resets', () => {
     expect(res.status).toBe(303);
     expect(res.headers.get('Location')).toBe('/admin/investors');
     expect(update).toHaveBeenCalledWith('tok_aaa', { nombre: 'Juan Carlos', apellidos: 'Pérez', email: 'jc@sabbi.io', empresa: 'SABBI', notas: null });
+  });
+
+  it('returns to the ficha when the edit came from the detail page', async () => {
+    const update = vi.fn(async () => ({ subject: 'tok_aaa', nombre: 'X', apellidos: 'Y', email: null, empresa: null, notas: null, activo: true, token_enc: null }));
+    const { deps } = base({ updateAccessToken: update });
+    const res = await handleAdmin(form('https://x/admin/investors/u1/editar', { nombre: 'X', apellidos: 'Y', volver: 'detalle' }, await login(deps)), deps);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('Location')).toBe('/admin/investors/u1');
   });
 
   it('rejects an investor edit without name and does not update', async () => {
